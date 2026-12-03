@@ -7,9 +7,36 @@ function avisar(texto, perigo = false) {
   aviso.querySelector(".icone").textContent = perigo ? "error" : "info";
   aviso.querySelector(".texto").textContent = texto;
   aviso.classList.toggle("perigo", perigo);
-  aviso.classList.add("visivel");
+  aviso.hidePopover(); // reabrir o coloca acima de um modal aberto depois dele
+  aviso.showPopover();
   clearTimeout(fimDoAviso);
-  fimDoAviso = setTimeout(() => aviso.classList.remove("visivel"), 6000);
+  fimDoAviso = setTimeout(() => aviso.hidePopover(), 6000);
+}
+
+/** Abre o modal e devolve "ok" se ele foi confirmado. */
+function abrir(modal) {
+  modal.returnValue = "";
+  const erro = modal.querySelector(".erro");
+  if (erro) erro.hidden = true;
+  modal.showModal();
+  return new Promise((fechou) => {
+    modal.addEventListener("close", () => fechou(modal.returnValue), { once: true });
+  });
+}
+
+function recusar(modal, motivo) {
+  const erro = modal.querySelector(".erro");
+  erro.textContent = motivo;
+  erro.hidden = false;
+  modal.animate(
+    { translate: ["0", "-9px", "8px", "-5px", "3px", "0"] },
+    { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400 },
+  );
+}
+
+for (const modal of document.querySelectorAll("dialog")) {
+  for (const botao of modal.querySelectorAll(".fechar, .cancelar")) botao.onclick = () => modal.close("");
+  modal.addEventListener("pointerdown", (evento) => { if (evento.target === modal) modal.close(""); });
 }
 
 function formatarDuracao(segundos) {
@@ -43,6 +70,38 @@ async function carregar() {
   if (danificadas.length) avisar(`Não foi possível ler: ${danificadas.join(", ")}.`, true);
 }
 
+async function nomear() {
+  const modal = $("#nomear");
+  modal.querySelector("input").value = "";
+  while (await abrir(modal) !== "ok") {
+    if (await abrir($("#descartar")) === "ok") return api().descartar();
+  }
+  carregar();
+}
+
+$("#nomear form").onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#nomear");
+  const motivo = await api().salvar(evento.target.nome.value);
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
+
+$("#gravar").onclick = () => api().gravar();
+
+/** Chamada pelo Python. Os eventos estão descritos em App. */
+function aoNotificar(evento, dados) {
+  if (evento === "aviso") avisar(dados);
+  if (evento === "fim" && dados.aviso) avisar(dados.aviso);
+  if (evento === "fim" && dados.nomear) nomear();
+}
+
+async function iniciar() {
+  const atalhos = await api().atalhos();
+  $("#gravar .tecla").textContent = atalhos.gravar.nome;
+  carregar();
+}
+
 let fimDaRolagem;
 addEventListener("scroll", () => {
   const barra = $("#rolagem");
@@ -54,5 +113,5 @@ addEventListener("scroll", () => {
   fimDaRolagem = setTimeout(() => barra.classList.remove("visivel"), 900);
 });
 
-if (window.pywebview?.api?.listar) carregar();
-else addEventListener("pywebviewready", carregar);
+if (window.pywebview?.api?.listar) iniciar();
+else addEventListener("pywebviewready", iniciar);

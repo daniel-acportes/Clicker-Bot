@@ -20,7 +20,48 @@
     <div id="lista"></div>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
-  <div id="aviso" role="status"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
+  <div id="flutuantes">
+    <button id="gravar" class="flutuante" aria-label="Gravar" aria-describedby="sobre-gravar">
+      <span class="rotulo" id="sobre-gravar">
+        <strong>Gravar <span class="tecla"></span></strong>
+        Tudo que você digitar, inclusive senhas, fica salvo em texto legível.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">radio_button_checked</span></span>
+    </button>
+  </div>
+  <div id="aviso" role="status" popover="manual"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
+
+  <dialog id="nomear" aria-labelledby="titulo-nomear">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">save</span>
+        <h2 id="titulo-nomear">Nova gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Abrir o caixa"></label>
+      <p class="dica">O que você digitou durante a gravação, inclusive senhas, fica salvo em texto legível.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="descartar" class="perigo" aria-labelledby="titulo-descartar">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-descartar">Descartar gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>A gravação que você acabou de fazer será perdida.</p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Voltar</button>
+        <button class="botao principal" value="ok">Descartar</button>
+      </footer>
+    </form>
+  </dialog>
 
   <template id="modelo-gravacao">
     <button class="gravacao">

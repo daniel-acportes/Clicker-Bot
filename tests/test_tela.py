@@ -56,3 +56,60 @@ def test_fontes_carregam_sem_internet(abrir, criar):
         "document.fonts.ready.then(f => [...f].filter(x => x.status === 'loaded').map(x => x.family))"
     )
     assert {"Rajdhani", "Material Symbols Outlined"} <= {f.strip('"') for f in carregadas}
+
+
+def gravar(dispositivo):
+    dispositivo.atalho_de_gravar()
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()
+
+
+def test_grava_pelo_botao_e_salva(abrir, dispositivo, app):
+    pagina = abrir()
+    pagina.get_by_role("button", name="Gravar").click()
+    expect(pagina.get_by_text("Nenhuma gravação ainda")).to_be_visible()
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()
+    modal = pagina.get_by_role("dialog", name="Nova gravação")
+    expect(modal).to_contain_text("senhas")
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal.get_by_role("alert")).to_be_visible()
+    modal.get_by_label("Nome").fill("Caixa")
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    expect(pagina.get_by_role("button", name="Caixa")).to_have_attribute("aria-pressed", "true")
+
+
+def test_aviso_de_senhas_no_botao_de_gravar(abrir):
+    pagina = abrir()
+    aviso = pagina.locator("#gravar .rotulo")
+    expect(aviso).to_have_css("opacity", "0")
+    pagina.get_by_role("button", name="Gravar").hover()
+    expect(aviso).to_have_css("opacity", "1")
+    expect(aviso).to_contain_text("Ctrl+F9")
+    expect(aviso).to_contain_text("senhas")
+
+
+def test_cancelar_o_nome_pede_confirmacao(abrir, dispositivo, app):
+    pagina = abrir()
+    gravar(dispositivo)
+    nomear = pagina.get_by_role("dialog", name="Nova gravação")
+    descartar = pagina.get_by_role("dialog", name="Descartar gravação")
+    nomear.get_by_label("Nome").fill("Caixa")
+    pagina.keyboard.press("Escape")
+    descartar.get_by_role("button", name="Voltar").click()
+    expect(nomear.get_by_label("Nome")).to_have_value("Caixa")
+    nomear.get_by_role("button", name="Cancelar").click()
+    descartar.get_by_role("button", name="Descartar").click()
+    expect(descartar).to_be_hidden()
+    assert app.salvar("x")
+    assert app.listar()["gravacoes"] == []
+
+
+def test_avisa_que_nada_foi_gravado(abrir, dispositivo):
+    pagina = abrir()
+    dispositivo.atalho_de_gravar()
+    dispositivo.atalho_de_gravar()
+    expect(pagina.get_by_role("status")).to_contain_text("Nada foi gravado")

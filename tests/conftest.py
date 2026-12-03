@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from queue import Empty, SimpleQueue
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -18,7 +19,47 @@ ETAPAS = [
 
 
 class DispositivoFalso:
-    pass
+    """Faz o papel do Windows: os métodos de baixo são o que o usuário faz no computador."""
+
+    def __init__(self):
+        self.relogio = 100.0
+        self.tela = [1920, 1080]
+        self.ao_capturar = None
+
+    def agora(self):
+        return self.relogio
+
+    def resolucao(self):
+        return self.tela
+
+    def definir_atalhos(self, atalhos, ao_atalho):
+        self.atalhos, self.ao_atalho = atalhos, ao_atalho
+
+    def iniciar_captura(self, ao_capturar):
+        self.ao_capturar = ao_capturar
+
+    def parar_captura(self):
+        self.ao_capturar = None
+
+    def passar(self, segundos):
+        self.relogio += segundos
+
+    def tecla(self, vk, pressionar):
+        if self.ao_capturar:
+            self.ao_capturar({"tipo": "tecla", "vk": vk, "scan": vk, "estendida": False, "pressionar": pressionar})
+
+    def botao(self, botao, pressionar, x=10, y=20):
+        if self.ao_capturar:
+            self.ao_capturar({"tipo": "botao", "botao": botao, "pressionar": pressionar, "x": x, "y": y})
+
+    def atalho_de_gravar(self):
+        """Ctrl+F9: o F9 não chega à captura, mas o Ctrl chega."""
+        self.tecla(CTRL, True)
+        self.ao_atalho("gravar")
+        self.tecla(CTRL, False)
+
+
+CTRL = 0xA2
 
 
 @pytest.fixture
@@ -27,8 +68,28 @@ def dispositivo():
 
 
 @pytest.fixture
-def app(dispositivo, tmp_path):
-    return App(dispositivo, tmp_path)
+def notificacoes():
+    return SimpleQueue()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes):
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]))
+
+
+@pytest.fixture
+def notificadas(notificacoes):
+    """Devolve o que o App avisou desde a última chamada."""
+
+    def notificadas():
+        itens = []
+        try:
+            while True:
+                itens.append(notificacoes.get_nowait())
+        except Empty:
+            return itens
+
+    return notificadas
 
 
 @pytest.fixture
@@ -58,7 +119,7 @@ def navegador():
 
 
 @pytest.fixture
-def abrir(navegador, app):
+def abrir(navegador, app, notificadas):
     """Abre a tela ligada ao App real, no lugar da ponte do pywebview."""
     contextos = []
 
@@ -67,8 +128,12 @@ def abrir(navegador, app):
         contextos.append(contexto)
         pagina = contexto.new_page()
         pagina.expose_function("chamarApp", lambda metodo, args: getattr(app, metodo)(*args))
+        pagina.expose_function("notificadas", notificadas)
         pagina.add_init_script(
-            """window.pywebview = { api: new Proxy({}, {
+            """setInterval(async () => {
+                for (const [evento, dados] of await window.notificadas()) aoNotificar(evento, dados);
+            }, 30);
+            window.pywebview = { api: new Proxy({}, {
                 get: (_, metodo) => (...args) => window.chamarApp(metodo, args) }) };"""
         )
         pagina.goto(PAGINA.as_uri())

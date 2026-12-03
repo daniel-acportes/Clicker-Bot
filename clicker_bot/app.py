@@ -1,5 +1,7 @@
 import json
 import math
+import os
+from threading import RLock
 
 CAMPOS = {
     "botao": {"botao": str, "pressionar": bool, "x": int, "y": int},
@@ -7,6 +9,11 @@ CAMPOS = {
     "tecla": {"vk": int, "scan": int, "estendida": bool, "pressionar": bool},
 }
 BOTOES = {"left", "right", "middle", "x1", "x2"}
+MODIFICADORES = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}  # Shift, Ctrl e Alt
+ATALHOS = {
+    "gravar": {"nome": "Ctrl+F9", "vk": 0x78, "modificadores": ["ctrl"]},
+    "executar": {"nome": "F9", "vk": 0x78, "modificadores": []},
+}
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 
 
@@ -32,13 +39,45 @@ def ler(arquivo):
     return dados
 
 
-class App:
-    """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página."""
+def identidade(etapa):
+    return etapa["botao"] if etapa["tipo"] == "botao" else (etapa["vk"], etapa["scan"], etapa["estendida"])
 
-    def __init__(self, dispositivo, pasta):
+
+def arrumar(etapas, fim):
+    """Tira as teclas do atalho e garante que todo apertar tenha o seu soltar."""
+    presas, saida = {}, []
+    for etapa in etapas:
+        if etapa["tipo"] != "rolagem":
+            if etapa["pressionar"]:
+                presas.setdefault(identidade(etapa), etapa)
+            elif presas.pop(identidade(etapa), None) is None:
+                continue  # foi apertada antes de a gravação começar
+        saida.append(etapa)
+    # Modificadores apertados por último e ainda presos são os do atalho que parou a gravação.
+    while saida and saida[-1].get("vk") in MODIFICADORES and identidade(saida[-1]) in presas:
+        saida.pop()
+    return saida + [
+        etapa | {"tempo": fim, "pressionar": False}
+        for etapa in presas.values()
+        if any(etapa is outra for outra in saida)
+    ]
+
+
+class App:
+    """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
+
+    `notificar(evento, dados)` não pode bloquear. Eventos: "inicio", "fim" e "aviso".
+    """
+
+    def __init__(self, dispositivo, pasta, notificar):
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
+        self._notificar = notificar
+        self._trava = RLock()
         self._selecionada = None
+        self._etapas = None  # lista enquanto grava
+        self._sem_nome = None  # gravação terminada que ainda não foi salva
+        dispositivo.definir_atalhos(ATALHOS, self._ao_atalho)
 
     def listar(self):
         gravacoes, danificadas = [], []
@@ -55,3 +94,74 @@ class App:
 
     def selecionar(self, nome):
         self._selecionada = nome
+
+    def atalhos(self):
+        return ATALHOS
+
+    def gravar(self):
+        """Começa a gravar ou, se já estiver gravando, termina."""
+        with self._trava:
+            if self._etapas is not None:
+                self._terminar_gravacao()
+            elif self._sem_nome:
+                self._notificar("aviso", "Dê um nome à gravação antes de começar outra.")
+            else:
+                etapas = self._etapas = []
+                self._inicio = self._dispositivo.agora()
+                self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
+                self._notificar("inicio")
+
+    def salvar(self, nome):
+        """Salva a gravação que acabou de ser feita. Devolve o motivo, se for recusada."""
+        with self._trava:
+            if not self._sem_nome:
+                return "Não há gravação para salvar."
+            nome = nome.strip()
+            if not nome:
+                return "Informe um nome para a gravação."
+            if any(c in nome for c in "/\\:") or os.path.isreserved(nome):
+                return 'O Windows não aceita esse nome. Evite \\ / : * ? " < > | e ponto no final.'
+            try:
+                self._gravacoes.mkdir(exist_ok=True)
+                with open(self._gravacoes / f"{nome}.json", "x", encoding="utf-8") as arquivo:
+                    json.dump(self._sem_nome, arquivo, indent=1)
+            except FileExistsError:
+                return "Já existe uma gravação com esse nome."
+            except OSError:
+                return "Não foi possível salvar. Tente um nome mais curto."
+            self._sem_nome = None
+            self._selecionada = nome
+
+    def descartar(self):
+        self._sem_nome = None
+
+    def fechar(self):
+        """Diz se o app pode fechar sem perder uma gravação."""
+        with self._trava:
+            if self._etapas is not None:
+                self._terminar_gravacao()
+            if self._sem_nome:
+                self._notificar("aviso", "Salve ou descarte a gravação antes de fechar.")
+            return not self._sem_nome
+
+    def _ao_atalho(self, nome):
+        if nome == "gravar":
+            self.gravar()
+
+    def _tempo(self):
+        return round(self._dispositivo.agora() - self._inicio, 4)
+
+    def _terminar_gravacao(self):
+        self._dispositivo.parar_captura()
+        duracao = self._tempo()
+        etapas, self._etapas = arrumar(self._etapas, duracao), None
+        if not etapas:
+            self._notificar("fim", {"aviso": "Nada foi gravado."})
+            return
+        self._sem_nome = {
+            "resolucao": self._dispositivo.resolucao(),
+            "duracao": duracao,
+            "ajustes": {"velocidade": 1, "ciclos": None},
+            "etapas": etapas,
+        }
+        self._notificar("fim", {"nomear": True})

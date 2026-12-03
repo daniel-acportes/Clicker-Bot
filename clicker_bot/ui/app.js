@@ -89,6 +89,53 @@ $("#nomear form").onsubmit = async (evento) => {
 
 $("#gravar").onclick = () => api().gravar();
 
+const PADRAO = { velocidade: 1, ciclos: null };
+
+function mostrarVelocidade() {
+  const campo = $("#velocidade");
+  const { min, max } = campo;
+  campo.style.setProperty("--p", `${(campo.value - min) / (max - min) * 100}%`);
+  $("#ajustes output").textContent = `${String(Number(campo.value)).replace(".", ",")}×`;
+}
+
+const formulario = $("#ajustes form");
+
+function preencher({ velocidade, ciclos }) {
+  formulario.velocidade.value = velocidade;
+  formulario.ciclos.value = ciclos ?? "";
+  formulario.modo.value = ciclos === null ? "parar" : "numero";
+  mostrarVelocidade();
+  $("#ajustes .ciclos").inert = ciclos === null;
+}
+
+$("#velocidade").oninput = mostrarVelocidade;
+for (const radio of formulario.modo) {
+  radio.onchange = () => {
+    $("#ajustes .ciclos").inert = radio.value === "parar";
+    if (!formulario.ciclos.value) formulario.ciclos.value = 1;
+  };
+}
+$("#ajustes .restaurar").onclick = () => preencher(PADRAO);
+
+formulario.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#ajustes");
+  const ciclos = formulario.modo.value === "parar" ? null : Number(formulario.ciclos.value);
+  const motivo = await api().salvar_ajustes(Number(formulario.velocidade.value), ciclos);
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
+
+async function executar() {
+  const ajustes = await api().ajustes();
+  // Sem ajustes (nada selecionado, gravando ou executando), o App avisa ou para.
+  if (!ajustes) return api().executar();
+  preencher(ajustes);
+  if (await abrir($("#ajustes")) === "ok") api().executar();
+}
+
+$("#executar").onclick = executar;
+
 /** Chamada pelo Python. Os eventos estão descritos em App. */
 function aoNotificar(evento, dados) {
   if (evento === "aviso") avisar(dados);
@@ -99,6 +146,7 @@ function aoNotificar(evento, dados) {
 async function iniciar() {
   const atalhos = await api().atalhos();
   $("#gravar .tecla").textContent = atalhos.gravar.nome;
+  $("#executar .tecla").textContent = atalhos.executar.nome;
   carregar();
 }
 

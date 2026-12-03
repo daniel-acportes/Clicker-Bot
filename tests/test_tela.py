@@ -1,4 +1,9 @@
+import time
+
+import pytest
 from playwright.sync_api import expect
+
+from conftest import ETAPAS as ETAPAS_DO_TESTE
 
 
 def test_pasta_vazia_convida_a_gravar(abrir):
@@ -113,3 +118,133 @@ def test_avisa_que_nada_foi_gravado(abrir, dispositivo):
     dispositivo.atalho_de_gravar()
     dispositivo.atalho_de_gravar()
     expect(pagina.get_by_role("status")).to_contain_text("Nada foi gravado")
+
+
+def abrir_popup(pagina):
+    pagina.get_by_role("button", name="Executar", exact=True).click()
+    return pagina.get_by_role("dialog", name="Executar gravação")
+
+
+def test_executar_sem_selecao_avisa_e_nao_abre_popup(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    modal = abrir_popup(pagina)
+    expect(pagina.get_by_role("status")).to_contain_text("Selecione uma gravação")
+    expect(modal).to_be_hidden()
+
+
+def test_botao_de_executar_mostra_o_atalho_no_hover(abrir):
+    pagina = abrir()
+    rotulo = pagina.locator("#executar .rotulo")
+    expect(rotulo).to_have_css("opacity", "0")
+    pagina.get_by_role("button", name="Executar", exact=True).hover()
+    expect(rotulo).to_have_css("opacity", "1")
+    expect(rotulo).to_contain_text("F9")
+
+
+def test_popup_abre_sem_executar_e_com_o_padrao(abrir, criar, dispositivo):
+    criar("g")
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    expect(modal).to_be_visible()
+    expect(modal.get_by_label("Velocidade")).to_have_value("1")
+    expect(modal.locator("output")).to_have_text("1×")
+    expect(modal.get_by_role("radio", name="Até parar")).to_be_checked()
+    assert dispositivo.enviadas == []
+
+
+def test_popup_abre_com_os_ajustes_salvos(abrir, criar):
+    criar("g", ajustes={"velocidade": 1.5, "ciclos": 7})
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    expect(modal.locator("output")).to_have_text("1,5×")
+    expect(modal.get_by_role("radio", name="Quantidade")).to_be_checked()
+    expect(modal.get_by_label("Ciclos")).to_have_value("7")
+
+
+def test_velocidade_vai_de_0_2_a_4_em_passos_de_0_1(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    campo = abrir_popup(pagina).get_by_label("Velocidade")
+    assert campo.evaluate("c => [c.min, c.max, c.step]") == ["0.2", "4", "0.1"]
+    campo.focus()
+    pagina.keyboard.press("Home")
+    expect(pagina.locator("dialog[open] output")).to_have_text("0,2×")
+    pagina.keyboard.press("ArrowRight")
+    expect(pagina.locator("dialog[open] output")).to_have_text("0,3×")
+    pagina.keyboard.press("End")
+    expect(pagina.locator("dialog[open] output")).to_have_text("4×")
+
+
+def test_confirmar_salva_e_comeca(abrir, criar, app, dispositivo):
+    criar("g")
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    modal.get_by_label("Velocidade").fill("2.5")
+    modal.get_by_role("radio", name="Quantidade").check()
+    modal.get_by_label("Ciclos").fill("2")
+    modal.get_by_role("button", name="Começar").click()
+    expect(modal).to_be_hidden()
+    prazo = time.monotonic() + 3
+    while len(dispositivo.enviadas) < 2 * len(ETAPAS_DO_TESTE):
+        assert time.monotonic() < prazo, "a execução não começou"
+        time.sleep(0.01)
+    app.fechar()
+    assert app.ajustes() == {"velocidade": 2.5, "ciclos": 2}
+
+
+def test_cancelar_nao_muda_nada(abrir, criar, app, dispositivo):
+    criar("g", ajustes={"velocidade": 1.5, "ciclos": 7})
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    modal.get_by_label("Velocidade").fill("3")
+    modal.get_by_role("button", name="Cancelar").click()
+    expect(modal).to_be_hidden()
+    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+    assert dispositivo.enviadas == []
+    modal = abrir_popup(pagina)
+    modal.get_by_label("Velocidade").fill("3")
+    pagina.keyboard.press("Escape")
+    expect(modal).to_be_hidden()
+    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+
+
+def test_restaurar_volta_os_campos_sem_salvar(abrir, criar, app):
+    criar("g", ajustes={"velocidade": 1.5, "ciclos": 7})
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    modal.get_by_role("button", name="Restaurar").click()
+    expect(modal.locator("output")).to_have_text("1×")
+    expect(modal.get_by_role("radio", name="Até parar")).to_be_checked()
+    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+
+
+@pytest.mark.parametrize("valor", ["0", "100", "2.5", ""])
+def test_ciclos_invalidos_sao_recusados_no_popup(abrir, criar, app, dispositivo, valor):
+    criar("g")
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    modal.get_by_role("radio", name="Quantidade").check()
+    modal.get_by_label("Ciclos").fill(valor)
+    modal.get_by_role("button", name="Começar").click()
+    expect(modal.get_by_role("alert")).to_be_visible()
+    expect(modal).to_be_visible()
+    assert app.ajustes() == {"velocidade": 1, "ciclos": None}
+    assert dispositivo.enviadas == []
+
+
+def test_foco_vai_para_a_velocidade_e_o_tab_percorre_o_popup(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    pagina.get_by_role("button", name="g 1:12").click()
+    modal = abrir_popup(pagina)
+    expect(modal.get_by_label("Velocidade")).to_be_focused()
+    pagina.keyboard.press("Tab")
+    expect(modal.get_by_role("radio", name="Até parar")).to_be_focused()

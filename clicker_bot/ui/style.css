@@ -176,6 +176,62 @@ dialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top:
 .perigo .botao.principal { background: transparent; color: var(--danger-soft-color); border-color: var(--danger-color); }
 .perigo .botao.principal:hover { box-shadow: 0 0 18px 1px color-mix(in srgb, var(--danger-color) 35%, transparent); }
 
+/* popup de execução */
+.linha { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.linha label { margin: 0; }
+.linha output { font-size: 28px; font-weight: 600; line-height: 1; color: var(--text-color); text-shadow: 0 0 14px rgba(var(--glow-rgb), .45); }
+dialog input[type="range"] {
+  --p: 0%; -webkit-appearance: none; appearance: none; height: 28px; margin: 0 0 22px; padding: 0;
+  border: 0; border-radius: 999px; background: transparent; box-shadow: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 8px; border-radius: 999px;
+  background: linear-gradient(to right, var(--primary-color) var(--p), rgba(var(--ink-rgb), .14) var(--p));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 50%;
+  border: 2px solid var(--primary-color); background: var(--tile-gradient); box-shadow: var(--glow-soft);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out);
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(.94); transition-duration: .18s; }
+dialog input[type="range"]:focus-visible { box-shadow: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: var(--glow-strong), 0 0 0 4px var(--background-dark-color), 0 0 0 6px rgba(var(--ink-rgb), .7); }
+fieldset { margin: 0 0 16px; padding: 0; border: 0; min-width: 0; }
+legend {
+  padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 600; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--terciary-color);
+}
+fieldset:focus-within legend { color: var(--text-color); }
+.segmentado {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px;
+  border: 1px solid var(--border-medium); background: rgba(var(--ink-rgb), .04);
+}
+dialog .segmentado label {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; margin: 0;
+  border-radius: 999px; font-size: 18px; font-weight: 600; letter-spacing: .02em; text-transform: none;
+  color: var(--secondary-color); cursor: pointer;
+  transition: background-color .3s ease, color .3s ease, transform .4s var(--ease-spring), box-shadow .4s var(--ease-out);
+}
+.segmentado .icone { font-size: 20px; }
+dialog .segmentado input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.segmentado label:hover { color: var(--text-color); transform: translateY(-1px); }
+.segmentado label:has(:checked) { background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-soft); }
+.segmentado label:has(:focus-visible) { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
+.ciclos {
+  display: grid; grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows .5s var(--ease-spring), opacity .4s var(--ease-out);
+}
+.ciclos[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
+.ciclos > div { min-height: 0; overflow: hidden; padding: 4px 4px 0; margin: -4px -4px 0; }
+.ciclos label { margin-bottom: 0; }
+.ciclos input { -moz-appearance: textfield; appearance: textfield; }
+.ciclos input::-webkit-inner-spin-button { opacity: .7; }
+dialog .erro { margin-top: 16px; }
+dialog footer .restaurar { margin-right: auto; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; color: var(--secondary-color); }
+.restaurar .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
+.restaurar:hover .icone { transform: rotate(-180deg); }
+
 @keyframes entrar { from { opacity: 0; transform: translateY(14px) scale(.92); } }
 
 @media (prefers-reduced-motion: reduce) {

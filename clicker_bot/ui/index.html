@@ -21,6 +21,13 @@
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <div id="flutuantes">
+    <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
+      <span class="rotulo" id="sobre-executar">
+        <strong>Executar <span class="tecla"></span></strong>
+        Escolha a velocidade e os ciclos da gravação selecionada antes de começar.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">play_arrow</span></span>
+    </button>
     <button id="gravar" class="flutuante" aria-label="Gravar" aria-describedby="sobre-gravar">
       <span class="rotulo" id="sobre-gravar">
         <strong>Gravar <span class="tecla"></span></strong>
@@ -44,6 +51,41 @@
       <footer>
         <button type="button" class="botao cancelar">Cancelar</button>
         <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="ajustes" aria-labelledby="titulo-ajustes">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">play_arrow</span>
+        <h2 id="titulo-ajustes">Executar gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="linha">
+        <label for="velocidade">Velocidade</label>
+        <output for="velocidade"></output>
+      </div>
+      <input type="range" id="velocidade" name="velocidade" min="0.2" max="4" step="0.1" autofocus>
+      <fieldset>
+        <legend>Repetição</legend>
+        <div class="segmentado">
+          <label><input type="radio" name="modo" value="parar" checked>
+            <span class="icone" aria-hidden="true">all_inclusive</span>Até parar</label>
+          <label><input type="radio" name="modo" value="numero">
+            <span class="icone" aria-hidden="true">tag</span>Quantidade</label>
+        </div>
+      </fieldset>
+      <div class="ciclos" inert>
+        <div>
+          <label>Quantidade de ciclos<input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
+        </div>
+      </div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao restaurar"><span class="icone" aria-hidden="true">restart_alt</span>Restaurar</button>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Começar</button>
       </footer>
     </form>
   </dialog>

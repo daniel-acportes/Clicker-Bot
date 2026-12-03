@@ -19,16 +19,24 @@ ATALHOS = {
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 
 
+def ajustes_validos(velocidade, ciclos):
+    """Velocidade de 0,2 a 4 em passos de 0,1; ciclos nulo (até parar) ou inteiro de 1 a 99."""
+    return (
+        type(velocidade) in (int, float)
+        and 0.2 <= velocidade <= 4
+        and math.isclose(velocidade * 10, round(velocidade * 10), abs_tol=1e-9)
+        and (ciclos is None or type(ciclos) is int and 1 <= ciclos <= 99)
+    )
+
+
 def ler(arquivo):
     """Devolve o conteúdo da gravação ou lança um dos ERROS_DE_LEITURA."""
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
     largura, altura = dados["resolucao"]
-    velocidade, ciclos = dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"]
     valida = (
         type(largura) is type(altura) is int
         and 0 <= dados["duracao"] < math.inf
-        and 0.2 <= velocidade <= 4
-        and (ciclos is None or type(ciclos) is int and 1 <= ciclos <= 99)
+        and ajustes_validos(dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"])
         and all(
             0 <= etapa["tempo"] <= dados["duracao"]
             and all(type(etapa[campo]) is tipo for campo, tipo in CAMPOS[etapa["tipo"]].items())
@@ -144,6 +152,39 @@ class App:
             self._execucao = Thread(target=self._rodar, args=(dados, self._parar), daemon=True)
             self._notificar("inicio")
             self._execucao.start()
+
+    def ajustes(self):
+        """Ajustes da gravação selecionada, ou None se não há como abrir o popup de execução."""
+        with self._trava:
+            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecionada:
+                return None
+            try:
+                return ler(self._gravacoes / f"{self._selecionada}.json")["ajustes"]
+            except ERROS_DE_LEITURA:
+                return None
+
+    def salvar_ajustes(self, velocidade, ciclos):
+        """Salva os ajustes na gravação selecionada. Devolve o motivo, se forem recusados."""
+        if not ajustes_validos(velocidade, ciclos):
+            return "A velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
+        with self._trava:
+            if not self._selecionada:
+                return "Selecione uma gravação."
+            arquivo = self._gravacoes / f"{self._selecionada}.json"
+            temporario = arquivo.with_name(arquivo.name + ".tmp")  # não termina em .json: não é listado
+            try:
+                dados = ler(arquivo)
+            except ERROS_DE_LEITURA:
+                return "Não foi possível ler a gravação selecionada."
+            dados["ajustes"] = {"velocidade": round(velocidade, 1), "ciclos": ciclos}
+            try:
+                with open(temporario, "w", encoding="utf-8") as saida:
+                    json.dump(dados, saida, indent=1)
+                os.replace(temporario, arquivo)
+            except OSError:
+                with suppress(OSError):
+                    temporario.unlink()
+                return "Não foi possível salvar os ajustes."
 
     def salvar(self, nome):
         """Salva a gravação que acabou de ser feita. Devolve o motivo, se for recusada."""

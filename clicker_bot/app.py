@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 from contextlib import suppress
 from itertools import count
 from threading import Event, RLock, Thread
@@ -16,6 +17,8 @@ ATALHOS = {
     "gravar": {"nome": "Ctrl+F9", "vk": 0x78, "modificadores": ["ctrl"]},
     "executar": {"nome": "F9", "vk": 0x78, "modificadores": []},
 }
+MODOS = {"escuro", "claro", "sistema"}
+TEMA_PADRAO = {"modo": "sistema", "cor": None}
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
@@ -84,6 +87,21 @@ def mesmo_atalho(a, b):
     return a["vk"] == b["vk"] and set(a["modificadores"]) == set(b["modificadores"])
 
 
+def motivo_do_tema(modo, cor):
+    """Por que o tema não serve, ou None."""
+    if not (isinstance(modo, str) and modo in MODOS):
+        return "Escolha o modo: escuro, claro ou sistema."
+    if cor is not None and not (isinstance(cor, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", cor)):
+        return "Use uma cor no formato #RRGGBB."
+
+
+def tema_salvo(salvo):
+    """O tema lido do config.json; qualquer coisa fora do formato vale como o padrão."""
+    if isinstance(salvo, dict) and salvo.keys() == TEMA_PADRAO.keys() and not motivo_do_tema(**salvo):
+        return {"modo": salvo["modo"], "cor": salvo["cor"] and salvo["cor"].lower()}
+    return TEMA_PADRAO
+
+
 def ler_config(arquivo):
     """Conteúdo do config.json; ausente ou danificado vale como vazio."""
     try:
@@ -141,7 +159,9 @@ class App:
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
         self._execucao = None  # thread enquanto executa
-        salvos = ler_config(self._config).get("atalhos")
+        config = ler_config(self._config)
+        self._tema = tema_salvo(config.get("tema"))
+        salvos = config.get("atalhos")
         self._atalhos = ATALHOS  # nunca alterado: cada troca cria outro dicionário
         if (
             isinstance(salvos, dict)
@@ -170,6 +190,22 @@ class App:
 
     def atalhos(self):
         return self._atalhos
+
+    def tema(self):
+        return dict(self._tema)
+
+    def salvar_tema(self, modo, cor):
+        """Salva o modo ("escuro", "claro" ou "sistema") e a cor de destaque ("#rrggbb" ou None).
+        Devolve o motivo, se forem recusados."""
+        if motivo := motivo_do_tema(modo, cor):
+            return motivo
+        novo = {"modo": modo, "cor": cor and cor.lower()}
+        with self._trava:
+            try:
+                escrever_json(self._config, ler_config(self._config) | {"tema": novo})
+            except OSError:
+                return "Não foi possível salvar o tema."
+            self._tema = novo
 
     def escolher_atalho(self, qual):
         """Espera o usuário apertar o novo atalho de `qual`; o resultado chega em "atalho".

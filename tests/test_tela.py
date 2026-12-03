@@ -1,4 +1,6 @@
+import re
 import time
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -741,3 +743,427 @@ def test_opcoes_nao_cobrem_o_titulo_nem_os_tiles(abrir_parado, criar, largura):
             or opcoes["y"] + opcoes["height"] <= outro["y"] or outro["y"] + outro["height"] <= opcoes["y"]
         )
         assert separados
+
+
+# ---- temas ----
+
+CORES = {  # a grade do modal: nome -> hexadecimal
+    "Cinza": "#7d8189", "Vermelho": "#e5484d", "Laranja": "#d55f24", "Âmbar": "#b0770b",
+    "Amarelo": "#938004", "Lima": "#6f8e16", "Verde": "#379745", "Esmeralda": "#0f9774", "Turquesa": "#138ea8",
+    "Azul": "#3b7ef0", "Índigo": "#6a6ff0", "Violeta": "#9061f0", "Rosa": "#d94b90", "Magenta": "#c64ad6",
+}  # fmt: skip
+FUNDO = {"dark": "rgb(32, 32, 32)", "light": "rgb(236, 236, 236)"}
+LEITURA_DO_ACCENT = "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"
+
+
+def abrir_temas(pagina):
+    pagina.get_by_role("button", name="Temas").click()
+    return pagina.get_by_role("dialog", name="Temas")
+
+
+def luminancia(cor):
+    if cor.startswith("#"):
+        cor = [int(cor[i : i + 2], 16) for i in (1, 3, 5)]
+    else:  # rgb(r, g, b) ou, para color-mix, color(srgb r g b) com os canais de 0 a 1
+        canais = [float(n) for n in re.findall(r"[\d.]+", cor)[:3]]
+        cor = [c * 255 for c in canais] if cor.startswith("color(srgb") else canais
+    r, g, b = [(c / 255 / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4) for c in cor]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contraste(a, b):
+    claro, escuro = sorted((luminancia(a), luminancia(b)), reverse=True)
+    return (claro + 0.05) / (escuro + 0.05)
+
+
+def matiz(hexa):
+    import colorsys
+
+    return colorsys.rgb_to_hsv(*[int(hexa[i : i + 2], 16) / 255 for i in (1, 3, 5)])[0]
+
+
+def estilo(pagina, seletor, propriedade):
+    return pagina.locator(seletor).first.evaluate(f"e => getComputedStyle(e).{propriedade}")
+
+
+def test_botao_de_temas_e_redondo_com_paleta_ao_lado_do_de_atalhos(abrir_parado):
+    pagina = abrir_parado(viewport={"width": 1000, "height": 700})
+    botao = pagina.get_by_role("button", name="Temas")
+    caixa, atalhos = botao.bounding_box(), pagina.get_by_role("button", name="Atalhos").bounding_box()
+    assert (caixa["width"], caixa["height"]) == (44, 44) and caixa["y"] == atalhos["y"]
+    assert abs(abs(caixa["x"] - atalhos["x"]) - 54) <= 1  # 44 + o espaço entre os dois
+    expect(botao).to_have_class("redondo icone")
+    expect(botao).to_have_text("palette")
+    expect(pagina.locator("#opcoes")).to_contain_text("keyboard")
+
+
+def test_modal_tem_modo_cores_hexadecimal_cancelar_e_salvar(abrir_parado):
+    pagina = abrir_parado()
+    modal = abrir_temas(pagina)
+    expect(modal.get_by_role("heading", name="Temas")).to_be_visible()
+    for modo in ("Escuro", "Claro", "Sistema"):
+        expect(modal.get_by_role("radio", name=modo)).to_be_attached()
+    expect(modal.get_by_role("radio", name="Sistema")).to_be_checked()
+    nomes = [n.get_attribute("aria-label") for n in modal.locator(".cores input").all()]
+    assert nomes == ["Padrão", *CORES]  # a padrão vem primeiro
+    expect(modal.get_by_role("radio", name="Padrão")).to_be_checked()
+    expect(modal.get_by_role("textbox", name="Hexadecimal")).to_have_attribute("placeholder", "#RRGGBB")
+    expect(modal.get_by_role("button", name="Cancelar")).to_be_visible()
+    expect(modal.get_by_role("button", name="Salvar")).to_be_visible()
+
+
+def test_modal_mostra_o_tema_salvo(abrir_parado, app):
+    app.salvar_tema("claro", "#3b7ef0")
+    modal = abrir_temas(abrir_parado())
+    expect(modal.get_by_role("radio", name="Claro")).to_be_checked()
+    expect(modal.get_by_role("radio", name="Azul")).to_be_checked()
+    expect(modal.get_by_role("textbox", name="Hexadecimal")).to_have_value("#3b7ef0")
+
+
+def test_cor_fora_da_grade_nao_marca_nenhuma(abrir_parado, app):
+    app.salvar_tema("escuro", "#123456")
+    modal = abrir_temas(abrir_parado())
+    expect(modal.locator(".cores input:checked")).to_have_count(0)
+    expect(modal.get_by_role("textbox", name="Hexadecimal")).to_have_value("#123456")
+
+
+def test_o_modo_escolhido_aparece_na_hora_e_vale_depois_de_reabrir(abrir_parado, app):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "light")
+    expect(pagina.locator("body")).to_have_css("background-color", FUNDO["light"])
+    assert app.tema()["modo"] == "sistema"  # só vale depois de salvar
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema() == {"modo": "claro", "cor": None}
+    outra = abrir_parado(color_scheme="dark")
+    expect(outra.locator("html")).to_have_attribute("data-theme", "light")
+    expect(outra.locator("body")).to_have_css("background-color", FUNDO["light"])
+
+
+@pytest.mark.parametrize("modo, esperado", [("Escuro", "dark"), ("Sistema", "light")])
+def test_modo_escuro_ignora_o_sistema_e_sistema_o_segue(abrir_parado, app, modo, esperado):
+    pagina = abrir_parado(color_scheme="light")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Escuro").check(force=True)
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+    modal.get_by_role("radio", name=modo).check(force=True)
+    expect(pagina.locator("html")).to_have_attribute("data-theme", esperado)
+
+
+def test_modo_sistema_acompanha_o_windows_e_o_fixo_nao(abrir_parado, app):
+    app.salvar_tema("sistema", "#3b7ef0")
+    pagina = abrir_parado(color_scheme="dark")
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+    pagina.emulate_media(color_scheme="light")
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "light")
+    app.salvar_tema("escuro", "#3b7ef0")
+    fixo = abrir_parado(color_scheme="light")
+    expect(fixo.locator("html")).to_have_attribute("data-theme", "dark")
+    fixo.emulate_media(color_scheme="dark")
+    fixo.emulate_media(color_scheme="light")
+    fixo.wait_for_timeout(100)
+    expect(fixo.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+@pytest.mark.parametrize("como", ["Cancelar", "Fechar", "Esc", "fora"])
+def test_cancelar_esc_fechar_e_clicar_fora_voltam_ao_tema_salvo(abrir_parado, app, como):
+    app.salvar_tema("escuro", None)
+    pagina = abrir_parado(color_scheme="light")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    modal.get_by_role("radio", name="Azul").check(force=True)
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "light")
+    expect(pagina.locator("html")).to_have_attribute("data-accent", "")
+    if como == "Esc":
+        pagina.keyboard.press("Escape")
+    elif como == "fora":
+        pagina.mouse.click(5, 300)
+    elif como == "Fechar":
+        modal.get_by_role("button", name="Fechar").click()
+    else:
+        modal.get_by_role("button", name="Cancelar").click()
+    expect(modal).to_be_hidden()
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+    expect(pagina.locator("html")).not_to_have_attribute("data-accent", "")
+    assert app.tema() == {"modo": "escuro", "cor": None}
+    modal = abrir_temas(pagina)  # reabrir mostra o salvo, não a prévia descartada
+    expect(modal.get_by_role("radio", name="Escuro")).to_be_checked()
+    expect(modal.get_by_role("radio", name="Padrão")).to_be_checked()
+
+
+def test_cor_da_grade_aparece_na_hora_preenche_o_hexadecimal_e_salva(abrir_parado, app):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Azul").check(force=True)
+    expect(modal.get_by_role("textbox", name="Hexadecimal")).to_have_value("#3b7ef0")
+    expect(pagina.locator("html")).to_have_attribute("data-accent", "")
+    assert pagina.evaluate(LEITURA_DO_ACCENT) == "#3b7ef0"
+    assert pagina.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim()") == "59, 126, 240"
+    modal.get_by_role("radio", name="Padrão").check(force=True)
+    expect(modal.get_by_role("textbox", name="Hexadecimal")).to_have_value("")
+    expect(pagina.locator("html")).not_to_have_attribute("data-accent", "")
+    modal.get_by_role("radio", name="Verde").check(force=True)
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema() == {"modo": "sistema", "cor": "#379745"}
+
+
+def test_hexadecimal_digitado_vale_na_hora_e_marca_a_da_grade(abrir_parado, app):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    campo = modal.get_by_role("textbox", name="Hexadecimal")
+    campo.fill("#E5484D")
+    assert pagina.evaluate(LEITURA_DO_ACCENT) == "#e5484d"
+    expect(modal.get_by_role("radio", name="Vermelho")).to_be_checked()
+    campo.fill("#123abc")
+    assert pagina.evaluate(LEITURA_DO_ACCENT) == "#123abc" or contraste(pagina.evaluate(LEITURA_DO_ACCENT), FUNDO["dark"]) >= 3
+    expect(modal.locator(".cores input:checked")).to_have_count(0)
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema()["cor"] == "#123abc"
+
+
+@pytest.mark.parametrize("texto", ["azul", "#12", "#12345", "#gggggg", "12 34 5"])
+def test_hexadecimal_invalido_e_recusado_no_modal_acima_dos_botoes(abrir_parado, app, texto):
+    pagina = abrir_parado()
+    modal = abrir_temas(pagina)
+    modal.get_by_role("textbox", name="Hexadecimal").fill(texto)
+    modal.get_by_role("button", name="Salvar").click()
+    erro = modal.get_by_role("alert")
+    expect(erro).to_contain_text("#RRGGBB")
+    expect(modal).to_be_visible()
+    assert erro.bounding_box()["y"] + erro.bounding_box()["height"] <= modal.get_by_role("button", name="Salvar").bounding_box()["y"]
+    assert app.tema() == PADRAO_DO_TEMA
+    modal.get_by_role("radio", name="Azul").check(force=True)  # corrigir esconde o erro
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema()["cor"] == "#3b7ef0"
+
+
+PADRAO_DO_TEMA = {"modo": "sistema", "cor": None}
+
+
+def test_hexadecimal_aceita_sem_o_jogo_da_velha_e_vazio_e_a_cor_padrao(abrir_parado, app):
+    app.salvar_tema("escuro", "#3b7ef0")
+    pagina = abrir_parado()
+    modal = abrir_temas(pagina)
+    campo = modal.get_by_role("textbox", name="Hexadecimal")
+    campo.fill("e5484d")
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema()["cor"] == "#e5484d"
+    modal = abrir_temas(pagina)
+    modal.get_by_role("textbox", name="Hexadecimal").fill("")
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    assert app.tema()["cor"] is None
+
+
+def test_cor_de_pouco_contraste_e_ajustada_so_na_tela_e_avisada_no_modal(abrir_parado, app):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    nota = modal.get_by_role("status")
+    expect(nota).to_be_hidden()
+    modal.get_by_role("textbox", name="Hexadecimal").fill("#2a2a8c")
+    aplicada = pagina.evaluate(LEITURA_DO_ACCENT)
+    assert aplicada != "#2a2a8c" and contraste(aplicada, FUNDO["dark"]) >= 3
+    assert abs(matiz(aplicada) - matiz("#2a2a8c")) < 0.02  # mesmo matiz, só mais clara
+    assert luminancia(aplicada) > luminancia("#2a2a8c")
+    expect(nota).to_be_visible()
+    expect(nota).to_contain_text("ajustad")
+    modal.get_by_role("radio", name="Claro").check(force=True)  # no claro a mesma cor serve: sem ajuste
+    assert pagina.evaluate(LEITURA_DO_ACCENT) == "#2a2a8c"
+    expect(nota).to_be_hidden()
+    modal.get_by_role("radio", name="Escuro").check(force=True)  # volta o ajuste
+    assert pagina.evaluate(LEITURA_DO_ACCENT) == aplicada
+    expect(nota).to_be_visible()
+    modal.get_by_role("button", name="Salvar").click()
+    assert app.tema()["cor"] == "#2a2a8c"  # a cor salva é a escolhida
+    reaberta = abrir_parado(color_scheme="dark")
+    assert reaberta.evaluate(LEITURA_DO_ACCENT) == aplicada
+    expect(abrir_temas(reaberta).get_by_role("textbox", name="Hexadecimal")).to_have_value("#2a2a8c")
+
+
+def test_cor_clara_demais_e_escurecida_no_modo_claro(abrir_parado, app):
+    app.salvar_tema("claro", "#ffeb3b")
+    pagina = abrir_parado()
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "light")
+    aplicada = pagina.evaluate(LEITURA_DO_ACCENT)
+    assert contraste(aplicada, FUNDO["light"]) >= 3 and luminancia(aplicada) < luminancia("#ffeb3b")
+    assert abs(matiz(aplicada) - matiz("#ffeb3b")) < 0.02
+    expect(abrir_temas(pagina).get_by_role("status")).to_contain_text("ajustad")
+
+
+def test_toda_cor_da_grade_fica_legivel_nos_dois_modos(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_temas(pagina)
+    resultado = pagina.evaluate(
+        r"""(cores) => {
+        const canais = (c) => c.match(/[\d.]+/g).slice(0, 3).map((v) => (c.startsWith("color(srgb") ? v * 255 : +v) / 255);
+        const lum = (c) => { const [r, g, b] = canais(c).map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const razao = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const piores = [];
+        for (const modo of ["escuro", "claro"]) for (const cor of cores) {
+          aplicar({ modo, cor });
+          const css = (seletor) => getComputedStyle(document.querySelector(seletor));
+          const fundo = css("body").backgroundColor;
+          piores.push([modo, cor, razao(css("#temas .botao.principal").color, css("#temas .botao.principal").backgroundColor),
+            razao(css(".tile .face").color, css("#temas .botao.principal").backgroundColor), // o tile é da cor do destaque
+            razao(css("h1").borderTopColor, fundo), razao(css("body").color, fundo)]);
+        }
+        return piores;
+      }""",
+        list(CORES.values()),
+    )
+    ruins = [r for r in resultado if min(r[2:]) < 3]
+    assert not ruins, ruins
+
+
+def test_destaque_tinge_borda_botao_ativo_tile_e_brilho_nos_dois_modos(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    modal = abrir_temas(pagina)
+    for modo, tema in (("Escuro", "dark"), ("Claro", "light")):
+        modal.get_by_role("radio", name=modo).check(force=True)
+        modal.get_by_role("radio", name="Laranja").check(force=True)
+        accent = pagina.evaluate(LEITURA_DO_ACCENT)
+        rgb = "rgb({}, {}, {})".format(*[int(accent[i : i + 2], 16) for i in (1, 3, 5)])
+        assert estilo(pagina, "h1", "borderTopColor") == rgb
+        assert estilo(pagina, "#temas .botao.principal", "backgroundColor") == rgb
+        assert estilo(pagina, "#temas .segmentado label:has(:checked)", "backgroundColor") == rgb
+        assert rgb in estilo(pagina, ".tile .face", "backgroundImage")
+        assert rgb.replace("rgb", "rgba").replace(")", ", ") in estilo(pagina, "h1", "textShadow")
+        assert pagina.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--glow-rgb').trim()") == rgb[4:-1]
+        assert estilo(pagina, ".tile .face", "color") != rgb  # o ícone usa a cor legível sobre o destaque
+
+
+def test_icone_sobre_o_tile_colorido_segue_o_modo(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Laranja").check(force=True)
+    modal.get_by_role("radio", name="Escuro").check(force=True)
+    escuro = estilo(pagina, ".tile .face", "color")
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    claro = estilo(pagina, ".tile .face", "color")
+    assert luminancia(escuro) < 0.2 < luminancia(claro)  # escuro no escuro, claro no claro (ref. 12 e 13)
+
+
+def test_nota_de_ajuste_some_ao_voltar_para_a_cor_padrao(abrir_parado):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("textbox", name="Hexadecimal").fill("#101010")
+    expect(modal.get_by_role("status")).to_be_visible()
+    modal.get_by_role("radio", name="Padrão").check(force=True)
+    expect(modal.get_by_role("status")).to_be_hidden()
+
+
+def abrir_com_tema_pendente(navegador, app, notificadas, **opcoes):
+    """Abre a tela com a resposta de `tema()` presa até `window.liberar()`: o que se vê antes dela."""
+    contexto = navegador.new_context(offline=True, **opcoes)
+    pagina = contexto.new_page()
+    pagina.expose_function("chamarApp", lambda metodo, args: getattr(app, metodo)(*args))
+    pagina.expose_function("notificadas", notificadas)
+    pagina.add_init_script(
+        """window.pywebview = { api: new Proxy({}, { get: (_, metodo) => (...args) => metodo === "tema"
+            ? new Promise((certo, errado) => { window.liberar = certo; window.falhar = errado; })
+            : window.chamarApp(metodo, args) }) };"""
+    )
+    pagina.goto(PAGINA_PRINCIPAL.as_uri())
+    return contexto, pagina
+
+
+PAGINA_PRINCIPAL = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
+
+
+def test_sem_flash_a_pagina_nao_pinta_antes_de_saber_o_tema(navegador, app, notificadas, criar):
+    criar("g")
+    contexto, pagina = abrir_com_tema_pendente(navegador, app, notificadas, color_scheme="light")
+    try:
+        pagina.wait_for_function("typeof window.liberar === 'function'")
+        pagina.wait_for_timeout(200)
+        assert pagina.evaluate("document.documentElement.dataset.theme") is None
+        assert estilo(pagina, "body", "visibility") == "hidden"
+        assert estilo(pagina, "body", "backgroundColor") == "rgba(0, 0, 0, 0)"  # deixa ver a cor da janela
+        pagina.evaluate("liberar({ modo: 'escuro', cor: null })")
+        expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+        assert estilo(pagina, "body", "visibility") == "visible"
+        # a primeira aplicação não anima: já nasce na cor final
+        assert estilo(pagina, "body", "backgroundColor") == FUNDO["dark"]
+        assert pagina.evaluate("document.getAnimations().filter(a => a instanceof CSSTransition).length") == 0
+    finally:
+        contexto.close()
+
+
+def test_se_a_api_falhar_ao_devolver_o_tema_a_pagina_aparece_seguindo_o_sistema(navegador, app, notificadas):
+    contexto, pagina = abrir_com_tema_pendente(navegador, app, notificadas, color_scheme="light")
+    try:
+        pagina.wait_for_function("typeof window.falhar === 'function'")
+        pagina.evaluate("falhar(new Error('sem tema'))")
+        expect(pagina.locator("html")).to_have_attribute("data-theme", "light")
+        expect(pagina.locator("body")).to_be_visible()
+        expect(pagina.locator("body")).to_have_css("background-color", FUNDO["light"])
+        pagina.emulate_media(color_scheme="dark")
+        expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+    finally:
+        contexto.close()
+
+
+def test_troca_de_tema_anima_por_uns_0_4_s_e_a_primeira_nao(abrir, app):
+    app.salvar_tema("escuro", None)
+    pagina = abrir()
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    duracoes = pagina.evaluate(
+        """document.getAnimations().filter(a => a instanceof CSSTransition && a.effect.target === document.body
+            && a.transitionProperty === 'background-color').map(a => a.effect.getComputedTiming().duration)"""
+    )
+    assert duracoes == [400]
+    pagina.wait_for_timeout(600)
+    expect(pagina.locator("body")).to_have_css("background-color", FUNDO["light"])
+    assert pagina.evaluate("'animando' in document.documentElement.dataset") is False
+
+
+def test_troca_de_tema_respeita_reduced_motion(abrir_parado):
+    pagina = abrir_parado(color_scheme="dark")
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    expect(pagina.locator("body")).to_have_css("background-color", FUNDO["light"])
+    assert pagina.evaluate("document.getAnimations().filter(a => a instanceof CSSTransition && a.effect.target === document.body).length") == 0
+
+
+def test_modal_de_temas_fecha_com_animacao_de_saida_mesmo_trocando_o_tema(abrir, app):
+    app.salvar_tema("escuro", None)
+    pagina = abrir()
+    modal = abrir_temas(pagina)
+    modal.get_by_role("radio", name="Claro").check(force=True)
+    modal.get_by_role("button", name="Cancelar").click()  # desfaz a prévia ao fechar
+    pagina.wait_for_timeout(60)
+    assert float(estilo(pagina, "#temas", "opacity")) > 0  # ainda saindo, não sumiu de repente
+    expect(modal).to_be_hidden()
+    expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
+
+
+def test_com_destaque_os_outros_modais_o_menu_e_o_aviso_continuam_legiveis(abrir_parado, criar, app):
+    criar("g")
+    pagina = abrir_parado(color_scheme="dark")
+    resultado = []
+    for modo, cor in (("escuro", "#3b7ef0"), ("claro", "#d55f24"), ("escuro", "#101010"), ("claro", "#ffeb3b")):
+        pagina.evaluate("([modo, cor]) => aplicar({ modo, cor })", [modo, cor])
+        fundo = estilo(pagina, "body", "backgroundColor")
+        for seletor in ("#renomear h2", "#renomear .botao.principal", "#excluir h2", "#atalhos .escolha", "#aviso",
+                        "#menu .acao:not(.destrutiva)", "#executar", ".nome"):  # fmt: skip
+            sobre = estilo(pagina, seletor, "backgroundColor")
+            texto = estilo(pagina, seletor, "color")
+            if seletor in ("#renomear .botao.principal",):
+                fundo_do_texto = sobre
+            else:
+                fundo_do_texto = fundo
+            resultado.append((modo, cor, seletor, round(contraste(texto, fundo_do_texto), 1)))
+    ruins = [r for r in resultado if r[3] < 3]
+    assert not ruins, ruins

@@ -1,5 +1,6 @@
 import ctypes
 import json
+import time
 import winreg
 import winsound
 from concurrent.futures import ThreadPoolExecutor
@@ -14,8 +15,11 @@ RAIZ = Path(__file__).parent.parent
 SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_RESTORE = 6, 7, 9
 
 
-def cor_de_fundo():
-    """Cor da janela antes da primeira pintura, para não piscar no tema errado."""
+def cor_de_fundo(modo):
+    """Cor da janela antes da primeira pintura, para não piscar no tema errado.
+    Só o modo "sistema" depende do Windows."""
+    if modo != "sistema":
+        return "#ECECEC" if modo == "claro" else "#202020"
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
@@ -44,6 +48,15 @@ def mostrar(evento, dados):
     janela.run_js(f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})")
 
 
+def mostrar_com_tema():
+    """O WebView2 pinta um fundo próprio antes da página: a janela só aparece depois do tema."""
+    limite = time.monotonic() + 3
+    while time.monotonic() < limite and not janela.evaluate_js("!!document.documentElement.dataset.theme"):
+        time.sleep(0.02)
+    time.sleep(0.1)  # tempo de a página pintar
+    janela.show()
+
+
 fila = ThreadPoolExecutor(1)
 app = App(Dispositivo(), RAIZ, lambda evento, dados=None: fila.submit(mostrar, evento, dados))
 janela = webview.create_window(
@@ -52,7 +65,9 @@ janela = webview.create_window(
     js_api=app,
     width=1000,
     height=720,
-    background_color=cor_de_fundo(),
+    background_color=cor_de_fundo(app.tema()["modo"]),
+    hidden=True,
 )
+janela.events.loaded += mostrar_com_tema
 janela.events.closing += app.fechar
 webview.start()

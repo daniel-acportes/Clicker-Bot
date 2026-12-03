@@ -4,12 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width">
   <title>Clicker-Bot</title>
-  <script>
-    const sistemaClaro = matchMedia("(prefers-color-scheme: light)");
-    const aplicarTema = () => { document.documentElement.dataset.theme = sistemaClaro.matches ? "light" : "dark"; };
-    aplicarTema();
-    sistemaClaro.addEventListener("change", aplicarTema);
-  </script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,6 +21,7 @@
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
+    <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
   </div>
   <div id="flutuantes">
@@ -165,6 +160,59 @@
       <p class="erro" role="alert" hidden></p>
       <footer>
         <button type="button" class="botao principal cancelar">Fechar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="temas" aria-labelledby="titulo-temas">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">palette</span>
+        <h2 id="titulo-temas">Temas</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <fieldset>
+        <legend>Modo</legend>
+        <div class="segmentado">
+          <label><input type="radio" name="modo" value="escuro">
+            <span class="icone" aria-hidden="true">dark_mode</span>Escuro</label>
+          <label><input type="radio" name="modo" value="claro">
+            <span class="icone" aria-hidden="true">light_mode</span>Claro</label>
+          <label><input type="radio" name="modo" value="sistema">
+            <span class="icone" aria-hidden="true">brightness_auto</span>Sistema</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Cor</legend>
+        <div class="cores">
+          <label><input type="radio" name="cor" value="" aria-label="Padrão"><span class="amostra padrao"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#7d8189" aria-label="Cinza"><span class="amostra" style="--cor: #7d8189"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#e5484d" aria-label="Vermelho"><span class="amostra" style="--cor: #e5484d"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#d55f24" aria-label="Laranja"><span class="amostra" style="--cor: #d55f24"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#b0770b" aria-label="Âmbar"><span class="amostra" style="--cor: #b0770b"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#938004" aria-label="Amarelo"><span class="amostra" style="--cor: #938004"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#6f8e16" aria-label="Lima"><span class="amostra" style="--cor: #6f8e16"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#379745" aria-label="Verde"><span class="amostra" style="--cor: #379745"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#0f9774" aria-label="Esmeralda"><span class="amostra" style="--cor: #0f9774"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#138ea8" aria-label="Turquesa"><span class="amostra" style="--cor: #138ea8"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#3b7ef0" aria-label="Azul"><span class="amostra" style="--cor: #3b7ef0"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#6a6ff0" aria-label="Índigo"><span class="amostra" style="--cor: #6a6ff0"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#9061f0" aria-label="Violeta"><span class="amostra" style="--cor: #9061f0"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#d94b90" aria-label="Rosa"><span class="amostra" style="--cor: #d94b90"><span class="icone" aria-hidden="true">check</span></span></label>
+          <label><input type="radio" name="cor" value="#c64ad6" aria-label="Magenta"><span class="amostra" style="--cor: #c64ad6"><span class="icone" aria-hidden="true">check</span></span></label>
+        </div>
+      </fieldset>
+      <label class="hex">Hexadecimal
+        <span class="campo-hex">
+          <span class="amostra padrao" aria-hidden="true"></span>
+          <input name="hex" placeholder="#RRGGBB" maxlength="7" autocomplete="off" spellcheck="false">
+        </span>
+      </label>
+      <p class="dica nota" role="status" hidden></p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
       </footer>
     </form>
   </dialog>

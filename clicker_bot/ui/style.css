@@ -10,7 +10,15 @@ body {
   margin: 0; min-height: 100vh;
   background: var(--background-dark-color); color: var(--text-color);
   font: 500 18px Rajdhani, sans-serif; letter-spacing: .02em;
-  transition: background-color .4s ease, color .4s ease;
+}
+/* sem tema conhecido a página não pinta nada: a janela mostra a própria cor de fundo (ver app.js) */
+html:not([data-theme]) { visibility: hidden; }
+html:not([data-theme]) body { background: transparent; }
+/* a troca de tema (~0,4 s) só vale enquanto o app.js mantém data-animando; a primeira aplicação não a tem.
+   dialog e #aviso têm a própria lista, com a entrada e a saída. */
+html[data-animando] :not(dialog, #aviso) {
+  transition: background-color .4s ease, color .4s ease, border-color .4s ease, box-shadow .4s ease,
+    text-shadow .4s ease, -webkit-text-stroke-color .4s ease, outline-color .4s ease;
 }
 button { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 [hidden] { display: none !important; }
@@ -62,6 +70,7 @@ h1 {
   display: grid; place-items: center; width: 130px; height: 130px; border-radius: 32px;
   background: var(--tile-gradient); color: var(--duo-ink);
 }
+:root[data-accent] .face { color: var(--accent-on); } /* nunca a cor do destaque sobre o destaque */
 .face .icone { font-size: 64px; transition: transform .5s var(--ease-spring); }
 .gravacao:is(:hover, :has(:focus-visible)) .tile {
   border-color: var(--primary-color); transform: translateY(-6px);
@@ -202,11 +211,12 @@ dialog, #aviso, .rotulo {
   inset: auto auto 120px 50%; margin: 0; max-width: min(640px, calc(100vw - 48px)); color: var(--text-color);
   align-items: center; gap: 10px; padding: 12px 20px 12px 16px; border-radius: 999px;
   opacity: 0; transform: translate(-50%, 10px) scale(.95);
-  transition: opacity .25s var(--ease-in-out), transform .25s var(--ease-in-out), display .25s allow-discrete, overlay .25s allow-discrete;
+  transition: opacity .25s var(--ease-in-out), transform .25s var(--ease-in-out), display .25s allow-discrete, overlay .25s allow-discrete,
+    background-color .4s ease, color .4s ease, border-color .4s ease;
 }
 #aviso:popover-open {
   display: flex; opacity: 1; transform: translate(-50%, 0);
-  transition: opacity .5s var(--ease-out), transform .5s var(--ease-spring);
+  transition: opacity .5s var(--ease-out), transform .5s var(--ease-spring), background-color .4s ease, color .4s ease, border-color .4s ease;
 }
 @starting-style { #aviso:popover-open { opacity: 0; transform: translate(-50%, 14px) scale(.92); } }
 body:has(dialog[open]) #aviso { inset: 28px auto auto 50%; }
@@ -215,11 +225,13 @@ body:has(dialog[open]) #aviso { inset: 28px auto auto 50%; }
 dialog {
   width: min(440px, calc(100vw - 48px)); padding: 0; border-radius: 28px; color: var(--text-color);
   opacity: 0; transform: translateY(10px) scale(.95);
-  transition: opacity .25s var(--ease-in-out), transform .25s var(--ease-in-out), display .25s allow-discrete, overlay .25s allow-discrete;
+  transition: opacity .25s var(--ease-in-out), transform .25s var(--ease-in-out), display .25s allow-discrete, overlay .25s allow-discrete,
+    background-color .4s ease, color .4s ease, border-color .4s ease;
 }
 dialog[open] {
   opacity: 1; transform: none;
-  transition: opacity .5s var(--ease-out), transform .5s var(--ease-spring), display .5s allow-discrete, overlay .5s allow-discrete;
+  transition: opacity .5s var(--ease-out), transform .5s var(--ease-spring), display .5s allow-discrete, overlay .5s allow-discrete,
+    background-color .4s ease, color .4s ease, border-color .4s ease;
 }
 @starting-style { dialog[open] { opacity: 0; transform: translateY(14px) scale(.92); } }
 dialog::backdrop { background: var(--overlay-color); backdrop-filter: blur(10px); opacity: 0; transition: opacity .25s ease, display .25s allow-discrete, overlay .25s allow-discrete; }
@@ -295,7 +307,7 @@ legend {
 }
 fieldset:focus-within legend { color: var(--text-color); }
 .segmentado {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 999px;
   border: 1px solid var(--border-medium); background: rgba(var(--ink-rgb), .04);
 }
 dialog .segmentado label {
@@ -335,6 +347,37 @@ dialog footer .restaurar { margin-right: auto; padding: 0 12px 0 10px; display: 
 .escolha.capturando {
   border-color: var(--primary-color); background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-strong);
 }
+
+/* modal de temas */
+.cores { display: grid; grid-template-columns: repeat(5, 1fr); row-gap: 10px; justify-items: center; }
+dialog .cores label {
+  position: relative; display: grid; place-items: center; width: 56px; height: 56px; margin: 0; cursor: pointer;
+}
+dialog .cores input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.amostra {
+  position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%;
+  background: var(--cor); border: 1px solid var(--border-medium);
+  transition: transform .5s var(--ease-spring), box-shadow .45s var(--ease-out), background-color .3s ease;
+}
+/* a cor padrão (sem destaque) é uma amostra partida: branco e grafite, as duas pontas dos modos */
+.amostra.padrao { background: linear-gradient(135deg, #fff 50%, #1a1a1a 50%); }
+.amostra .icone {
+  font-size: 26px; color: var(--oposite-text-color); opacity: 0; transform: scale(.4);
+  transition: opacity .25s ease, transform .4s var(--ease-spring);
+}
+.amostra.padrao .icone { color: #fff; mix-blend-mode: difference; } /* visível nas duas metades */
+.cores label:hover .amostra {
+  transform: translateY(-2px) scale(1.08); box-shadow: 0 0 16px 1px color-mix(in srgb, var(--cor, var(--text-color)) 60%, transparent);
+}
+.cores label:active .amostra { transform: scale(.94); transition-duration: .18s; }
+.cores label:has(:checked) .amostra { box-shadow: 0 0 0 3px var(--primary-dark-color), 0 0 0 5px var(--text-color); }
+.cores label:has(:checked) .icone { opacity: 1; transform: none; }
+.cores label:has(:focus-visible) .amostra { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 8px; }
+.campo-hex { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.campo-hex input { margin-top: 0; flex: 1; text-transform: lowercase; }
+.campo-hex input::placeholder { text-transform: none; letter-spacing: .08em; }
+.nota { margin: -4px 0 0; }
+dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 
 @keyframes gota-entrar {
   from { opacity: 0; transform: translateY(calc(var(--sentido, 1) * (var(--i) + 1) * 44px)) scale(.45); }

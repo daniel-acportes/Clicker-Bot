@@ -1,0 +1,77 @@
+:root {
+  /* superfície e texto (escuro) */
+  --background-dark-color: #202020;
+  --primary-dark-color: #333333;
+  --primary-dark-opacity-color: #333333C4;   /* vidro */
+  --primary-color: #FFF;                      /* destaque / bordas ativas */
+  --text-color: #FFF;
+  --secondary-color: #D6D6D6;
+  --terciary-color: #A7A7A7;
+  --placeholder-color: #8a8a8a;
+  --oposite-text-color: #000;
+
+  /* traço, brilho, tile */
+  --ink-rgb: 255, 255, 255;                   /* bordas e véus */
+  --glow-rgb: 214, 214, 214;                  /* brilhos */
+  --border-soft: rgba(var(--ink-rgb), .12);
+  --border-medium: rgba(var(--ink-rgb), .28);
+  --glow-soft: 0 0 18px 1px rgba(var(--glow-rgb), .35);
+  --glow-strong: 0 0 26px 4px rgba(var(--glow-rgb), .5);
+  --tile-color: #e7e6e6;
+  --tile-gradient: linear-gradient(135deg, #f2f2f2 0%, var(--tile-color) 63%, #d0cece 100%);
+  --face-color: #f2f2f2;                      /* face de botão ativo */
+  --on-face-color: #1c1c1c;
+  --shadow-color: #0c0c0c;
+  --hover-strong-color: #3c3c3c;
+  --overlay-color: rgba(10, 10, 10, .45);
+  --option-bg-color: #2a2a2a;
+
+  /* perigo */
+  --danger-color: #e5484d;
+  --danger-soft-color: #ff8a8d;
+  --error-text-color: #ff9c9f;
+
+  /* tons duotone dos ícones sobre tile */
+  --duo-ink: var(--background-dark-color);
+  --duo-paper: var(--tile-color);
+  --duo-mid: color-mix(in srgb, var(--duo-ink) 55%, var(--duo-paper));
+
+  /* movimento */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --header-height: 75px;
+  color-scheme: dark;
+}
+
+/* claro = inversão total */
+:root[data-theme="light"] {
+  --primary-color: #1A1A1A;  --secondary-color: #3A3A3A;  --terciary-color: #5E5E5E;
+  --primary-dark-color: #F7F7F7;  --primary-dark-opacity-color: #F7F7F7C4;
+  --background-dark-color: #ECECEC;
+  --text-color: #141414;  --oposite-text-color: #FFF;
+  --danger-soft-color: #c9363b;
+  --ink-rgb: 0, 0, 0;  --glow-rgb: 70, 70, 70;
+  --tile-color: #2e2e2e;
+  --tile-gradient: linear-gradient(135deg, #3a3a3a 0%, var(--tile-color) 63%, #222222 100%);
+  --face-color: #1f1f1f;  --on-face-color: #f2f2f2;
+  --shadow-color: rgba(0,0,0,.28);  --hover-strong-color: #e2e2e2;
+  --overlay-color: rgba(60,60,60,.25);
+  --placeholder-color: #7a7a7a;  --option-bg-color: #f4f4f4;
+  --error-text-color: #b3262b;
+  color-scheme: light;
+}
+
+/* cor de destaque escolhida: o app define --accent, --accent-rgb e --accent-on (cor legível sobre o accent) */
+:root[data-accent] {
+  --primary-color: var(--accent);
+  --text-color: color-mix(in srgb, var(--accent) 80%, var(--accent-default));
+  --secondary-color: color-mix(in srgb, var(--accent) 70%, var(--accent-default));
+  --ink-rgb: var(--accent-rgb);  --glow-rgb: var(--accent-rgb);
+  --tile-color: var(--accent);
+  --tile-gradient: linear-gradient(135deg,
+      color-mix(in srgb, var(--accent) 86%, #FFF) 0%, var(--tile-color) 63%,
+      color-mix(in srgb, var(--accent) 84%, #000) 100%);
+  --face-color: var(--accent);  --on-face-color: var(--accent-on);
+}

@@ -1,0 +1,6 @@
+pywebview==6.2.1
+pynput==1.8.2
+
+# testes
+pytest==9.2.0
+playwright==1.65.3

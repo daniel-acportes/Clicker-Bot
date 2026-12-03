@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Clicker-Bot</title>
+  <script>
+    const sistemaClaro = matchMedia("(prefers-color-scheme: light)");
+    const aplicarTema = () => { document.documentElement.dataset.theme = sistemaClaro.matches ? "light" : "dark"; };
+    aplicarTema();
+    sistemaClaro.addEventListener("change", aplicarTema);
+  </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Gravações</h1>
+    <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
+    <div id="lista"></div>
+  </main>
+  <div id="rolagem" aria-hidden="true"></div>
+  <div id="aviso" role="status"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
+
+  <template id="modelo-gravacao">
+    <button class="gravacao">
+      <span class="tile">
+        <span class="face"><span class="icone" aria-hidden="true">ads_click</span></span>
+        <span class="selo icone" aria-hidden="true">check</span>
+      </span>
+      <span class="nome"></span>
+      <span class="detalhes"></span>
+    </button>
+  </template>
+  <script src="app.js"></script>
+</body>
+</html>

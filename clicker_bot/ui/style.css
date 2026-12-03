@@ -28,6 +28,17 @@ h1 {
   -webkit-text-stroke: 1px var(--primary-color);
   text-shadow: 0 0 14px rgba(var(--glow-rgb), .8);
 }
+@media (max-width: 520px) { main { padding-top: 88px; } } /* abaixo de #opcoes */
+#opcoes { position: absolute; top: 20px; right: 28px; display: flex; gap: 10px; }
+.redondo {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-size: 24px;
+  color: var(--text-color); background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  box-shadow: 0 5px 5px -1px var(--shadow-color), inset 0 1px 0 rgba(var(--ink-rgb), .08);
+  transition: transform .5s var(--ease-spring), box-shadow .45s var(--ease-out), border-color .35s ease;
+}
+.redondo:is(:hover, :focus-visible) { border-color: var(--primary-color); transform: translateY(-2px); box-shadow: var(--glow-soft); }
+.redondo:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
 #vazio { text-align: center; color: var(--terciary-color); }
 #lista { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
 
@@ -311,6 +322,19 @@ dialog .erro { margin-top: 16px; }
 dialog footer .restaurar { margin-right: auto; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; color: var(--secondary-color); }
 .restaurar .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
 .restaurar:hover .icone { transform: rotate(-180deg); }
+
+/* modal de atalhos */
+.atalho { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; font-size: 20px; font-weight: 600; }
+.escolha {
+  min-width: 190px; height: 44px; padding: 0 20px; border-radius: 999px; font-weight: 600;
+  border: 1px solid var(--border-medium); background: rgba(var(--ink-rgb), .04);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease, background-color .3s ease;
+}
+.escolha:hover { transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+.escolha:active { transform: scale(.97); transition-duration: .18s; }
+.escolha.capturando {
+  border-color: var(--primary-color); background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-strong);
+}
 
 @keyframes gota-entrar {
   from { opacity: 0; transform: translateY(calc(var(--sentido, 1) * (var(--i) + 1) * 44px)) scale(.45); }

@@ -28,7 +28,9 @@ def cor_de_fundo():
 
 def mostrar(evento, dados):
     user32, alca = ctypes.windll.user32, janela.native.Handle.ToInt32()
-    if evento == "inicio":
+    if evento == "atalho":  # só a página precisa saber: sem som e sem mexer na janela
+        pass
+    elif evento == "inicio":
         winsound.Beep(880, 120)
         # O minimizar comum ativa outra janela mesmo quando o app não está na frente.
         na_frente = user32.GetForegroundWindow() == alca

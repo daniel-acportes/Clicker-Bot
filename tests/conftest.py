@@ -28,6 +28,8 @@ class DispositivoFalso:
         self.enviadas = []  # (instante, etapa)
         self.travar_a_partir_de = None  # instante em que a espera só acaba quando mandam parar
         self.falhar_no_envio = None  # número (de 0) do envio que lança erro, uma única vez
+        self.ao_escolher = None  # espera a próxima tecla, como o dispositivo real
+        self.ocupados = set()  # nomes de atalhos que outro programa já usa
 
     def agora(self):
         return self.relogio
@@ -43,6 +45,20 @@ class DispositivoFalso:
 
     def parar_captura(self):
         self.ao_capturar = None
+
+    def escolher_atalho(self, ao_escolher):
+        self.ao_escolher = ao_escolher
+
+    def cancelar_escolha(self):
+        self.ao_escolher = None
+
+    def atalho_livre(self, atalho):
+        return atalho["nome"] not in self.ocupados
+
+    def pressionar_atalho(self, nome, vk, *modificadores):
+        """O usuário aperta uma combinação enquanto o App espera a escolha."""
+        ao_escolher, self.ao_escolher = self.ao_escolher, None
+        ao_escolher({"nome": nome, "vk": vk, "modificadores": list(modificadores)})
 
     def esperar(self, instante, parar):
         if self.travar_a_partir_de is not None and instante >= self.travar_a_partir_de:

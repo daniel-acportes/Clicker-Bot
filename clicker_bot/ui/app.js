@@ -330,17 +330,60 @@ async function executar() {
 
 $("#executar").onclick = executar;
 
+/* escolher os atalhos */
+const modalAtalhos = $("#atalhos");
+let atuais = null; // atalhos em vigor, como o App os devolveu
+let escolhendo = null; // botão da linha que espera a tecla
+
+function mostrarAtalhos(atalhos = atuais) {
+  atuais = atalhos;
+  escolhendo = null;
+  for (const botao of modalAtalhos.querySelectorAll(".escolha")) {
+    botao.textContent = atalhos[botao.dataset.qual].nome;
+    botao.classList.remove("capturando");
+  }
+  $("#gravar .tecla").textContent = atalhos.gravar.nome;
+  $("#executar .tecla").textContent = atalhos.executar.nome;
+}
+
+function cancelarEscolha() {
+  if (!escolhendo) return;
+  mostrarAtalhos();
+  api().cancelar_escolha();
+}
+
+for (const botao of modalAtalhos.querySelectorAll(".escolha")) {
+  botao.onclick = async () => {
+    if (escolhendo === botao) return;
+    mostrarAtalhos(); // trocar de linha desfaz a anterior; o App troca a espera
+    modalAtalhos.querySelector(".erro").hidden = true;
+    escolhendo = botao;
+    botao.textContent = "Pressione o novo atalho…";
+    botao.classList.add("capturando");
+    const motivo = await api().escolher_atalho(botao.dataset.qual);
+    if (motivo) {
+      mostrarAtalhos();
+      recusar(modalAtalhos, motivo);
+    }
+  };
+}
+$("#abrir-atalhos").onclick = () => abrir(modalAtalhos);
+modalAtalhos.addEventListener("close", cancelarEscolha);
+addEventListener("blur", cancelarEscolha);
+
 /** Chamada pelo Python. Os eventos estão descritos em App. */
 function aoNotificar(evento, dados) {
   if (evento === "aviso") avisar(dados);
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && dados.nomear) nomear();
+  if (evento === "atalho") {
+    mostrarAtalhos(dados.atalhos);
+    if (dados.erro && modalAtalhos.open) recusar(modalAtalhos, dados.erro);
+  }
 }
 
 async function iniciar() {
-  const atalhos = await api().atalhos();
-  $("#gravar .tecla").textContent = atalhos.gravar.nome;
-  $("#executar .tecla").textContent = atalhos.executar.nome;
+  mostrarAtalhos(await api().atalhos());
   carregar();
 }
 

@@ -18,6 +18,12 @@ VK_PACKET = 0xE7
 TECLA_DESCE = {0x0100, 0x0104}
 # O Alt direito fica de fora: no teclado brasileiro ele é o AltGr, usado para digitar.
 MODIFICADORES = {0xA0: "shift", 0xA1: "shift", 0xA2: "ctrl", 0xA3: "ctrl", 0xA4: "alt"}
+TECLAS_MODIFICADORAS = {0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}  # inclusive o AltGr
+VK_ESC, VK_SEM_FUNCAO = 0x1B, 0xE8
+ORDEM = ("ctrl", "alt", "shift")
+NOME_DA_TECLA = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift"}
+MOD_DO_HOTKEY = {"alt": 0x1, "ctrl": 0x2, "shift": 0x4}
+MOD_NOREPEAT, ID_DO_TESTE = 0x4000, 0x1C1C
 BOTOES = {
     0x0201: ("left", True), 0x0202: ("left", False),
     0x0204: ("right", True), 0x0205: ("right", False),
@@ -45,6 +51,7 @@ class Dispositivo:
         self._atalhos = {}
         self._ao_atalho = None
         self._ao_capturar = None
+        self._ao_escolher = None
         self._modificadores = set()
         self._engolidas = set()
         self._mouse = None
@@ -96,6 +103,21 @@ class Dispositivo:
     def definir_atalhos(self, atalhos, ao_atalho):
         self._atalhos, self._ao_atalho = atalhos, ao_atalho
 
+    def escolher_atalho(self, ao_escolher):
+        """A próxima tecla que não seja modificador é engolida e entregue como atalho."""
+        self._ao_escolher = ao_escolher
+
+    def cancelar_escolha(self):
+        self._ao_escolher = None
+
+    def atalho_livre(self, atalho):
+        """Tenta registrar o atalho no Windows: falha se outro programa já o usa."""
+        mods = sum(MOD_DO_HOTKEY[m] for m in atalho["modificadores"]) | MOD_NOREPEAT
+        if not user32.RegisterHotKey(None, ID_DO_TESTE, mods, atalho["vk"]):
+            return False
+        user32.UnregisterHotKey(None, ID_DO_TESTE)  # na mesma thread que registrou
+        return True
+
     def iniciar_captura(self, ao_capturar):
         self._ao_capturar = ao_capturar
         self._mouse = mouse.Listener(win32_event_filter=self._evento_do_mouse)
@@ -106,11 +128,37 @@ class Dispositivo:
         self._ao_capturar = None
         self._mouse.stop()
 
-    def _combina(self, atalho):
+    def _apertados(self):
         # As duas fontes juntas ignoram o Ctrl que a própria execução aperta e o que ficou
         # marcado porque o soltar aconteceu na tela de bloqueio.
-        apertados = {MODIFICADORES[vk] for vk in self._modificadores if user32.GetAsyncKeyState(vk) & 0x8000}
-        return apertados == set(atalho["modificadores"])
+        return {MODIFICADORES[vk] for vk in self._modificadores if user32.GetAsyncKeyState(vk) & 0x8000}
+
+    def _combina(self, atalho):
+        return self._apertados() == set(atalho["modificadores"])
+
+    def _sem_menu(self, atalho):
+        """O Alt de um atalho chega ao programa em foco e, ao soltar, abriria a barra de menus:
+        uma tecla sem função no meio impede isso."""
+        if "alt" in atalho["modificadores"]:
+            itens = [
+                INPUT(type=1, value=INPUT_union(ki=KEYBDINPUT(VK_SEM_FUNCAO, 0, flags, 0, MARCA)))
+                for flags in (0, TECLA_SOLTA)
+            ]
+            SendInput(2, (INPUT * 2)(*itens), ctypes.sizeof(INPUT))
+
+    def _disparar(self, nome, atalho, ao_atalho):
+        self._sem_menu(atalho)
+        ao_atalho(nome)
+
+    def _escolhida(self, ao_escolher, vk, scan, estendida, apertados):
+        buffer = ctypes.create_unicode_buffer(64)
+        user32.GetKeyNameTextW((scan << 16) | (estendida << 24), buffer, 64)
+        # shortcut: o nome vem do layout do teclado; Pause e poucas outras saem com nome estranho, só na tela
+        tecla = buffer.value or f"0x{vk:02X}"
+        mods = [m for m in ORDEM if m in apertados]
+        atalho = {"nome": "+".join([NOME_DA_TECLA[m] for m in mods] + [tecla]), "vk": vk, "modificadores": mods}
+        self._sem_menu(atalho)
+        ao_escolher(atalho)
 
     # Os dois métodos abaixo rodam dentro do hook: o Windows o remove se demorarem.
 
@@ -121,11 +169,20 @@ class Dispositivo:
             return False
         if vk in MODIFICADORES:
             (self._modificadores.add if desce else self._modificadores.discard)(vk)
+        escolher, ao_atalho = self._ao_escolher, self._ao_atalho  # outra thread pode zerá-los a qualquer hora
         if desce and vk not in self._engolidas:
-            for nome, atalho in self._atalhos.items():
-                if vk == atalho["vk"] and self._combina(atalho):
-                    self._engolidas.add(vk)
-                    Thread(target=self._ao_atalho, args=(nome,), daemon=True).start()
+            if escolher:  # escolhendo, nenhum atalho dispara
+                if vk not in TECLAS_MODIFICADORAS:
+                    self._ao_escolher, apertados = None, self._apertados()
+                    if vk != VK_ESC or apertados:  # o Esc sozinho só cancela e chega à página
+                        self._engolidas.add(vk)
+                        args = (escolher, vk, scan, bool(dados.flags & 1), apertados)
+                        Thread(target=self._escolhida, args=args, daemon=True).start()
+            elif ao_atalho:
+                for nome, atalho in self._atalhos.items():
+                    if vk == atalho["vk"] and self._combina(atalho):
+                        self._engolidas.add(vk)
+                        Thread(target=self._disparar, args=(nome, atalho, ao_atalho), daemon=True).start()
         if vk in self._engolidas:
             if not desce:
                 self._engolidas.discard(vk)

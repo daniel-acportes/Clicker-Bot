@@ -17,6 +17,7 @@ ATALHOS = {
     "executar": {"nome": "F9", "vk": 0x78, "modificadores": []},
 }
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
+TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
 
 def ajustes_validos(velocidade, ciclos):
@@ -47,6 +48,49 @@ def ler(arquivo):
     if not valida:
         raise ValueError(f"gravação inválida: {arquivo.name}")
     return dados
+
+
+def escrever_json(arquivo, dados):
+    """Grava por um temporário e troca de uma vez: uma falha nunca deixa o arquivo pela metade."""
+    temporario = arquivo.with_name(arquivo.name + ".tmp")  # não termina em .json: não é listado
+    try:
+        with open(temporario, "w", encoding="utf-8") as saida:
+            json.dump(dados, saida, indent=1)
+        os.replace(temporario, arquivo)
+    except OSError:
+        with suppress(OSError):
+            temporario.unlink()
+        raise
+
+
+def digita(atalho):
+    """Tecla que escreve algo sem Ctrl ou Alt: dispararia o atalho a cada texto digitado."""
+    return atalho["vk"] in TECLAS_QUE_DIGITAM and not {"ctrl", "alt"} & set(atalho["modificadores"])
+
+
+def atalho_valido(atalho):
+    return (
+        isinstance(atalho, dict)
+        and atalho.keys() == {"nome", "vk", "modificadores"}
+        and type(atalho["nome"]) is str and 0 < len(atalho["nome"]) <= 40
+        and type(atalho["vk"]) is int and 0 < atalho["vk"] < 0xFF
+        and type(atalho["modificadores"]) is list
+        and all(m in ("ctrl", "alt", "shift") for m in atalho["modificadores"])
+        and not digita(atalho)
+    )
+
+
+def mesmo_atalho(a, b):
+    return a["vk"] == b["vk"] and set(a["modificadores"]) == set(b["modificadores"])
+
+
+def ler_config(arquivo):
+    """Conteúdo do config.json; ausente ou danificado vale como vazio."""
+    try:
+        dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def motivo_do_nome(nome):
@@ -90,13 +134,23 @@ class App:
     def __init__(self, dispositivo, pasta, notificar):
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
+        self._config = pasta / "config.json"
         self._notificar = notificar
         self._trava = RLock()
         self._selecionada = None
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
         self._execucao = None  # thread enquanto executa
-        dispositivo.definir_atalhos(ATALHOS, self._ao_atalho)
+        salvos = ler_config(self._config).get("atalhos")
+        self._atalhos = ATALHOS  # nunca alterado: cada troca cria outro dicionário
+        if (
+            isinstance(salvos, dict)
+            and salvos.keys() == ATALHOS.keys()
+            and all(atalho_valido(a) for a in salvos.values())
+            and not mesmo_atalho(*salvos.values())
+        ):
+            self._atalhos = salvos
+        dispositivo.definir_atalhos(self._atalhos, self._ao_atalho)
 
     def listar(self):
         gravacoes, danificadas = [], []
@@ -115,7 +169,20 @@ class App:
         self._selecionada = nome
 
     def atalhos(self):
-        return ATALHOS
+        return self._atalhos
+
+    def escolher_atalho(self, qual):
+        """Espera o usuário apertar o novo atalho de `qual`; o resultado chega em "atalho".
+        Devolve o motivo, se não dá para escolher agora."""
+        with self._trava:
+            if qual not in ATALHOS:
+                return "Atalho desconhecido."
+            if self._etapas is not None or self._execucao:
+                return "Não dá para trocar um atalho durante uma gravação ou execução."
+            self._dispositivo.escolher_atalho(lambda atalho: self._escolhido(qual, atalho))
+
+    def cancelar_escolha(self):
+        self._dispositivo.cancelar_escolha()
 
     def gravar(self):
         """Começa a gravar ou, se já estiver gravando, termina."""
@@ -179,19 +246,14 @@ class App:
             if not self._selecionada:
                 return "Selecione uma gravação."
             arquivo = self._gravacoes / f"{self._selecionada}.json"
-            temporario = arquivo.with_name(arquivo.name + ".tmp")  # não termina em .json: não é listado
             try:
                 dados = ler(arquivo)
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler a gravação selecionada."
             dados["ajustes"] = {"velocidade": round(velocidade, 1), "ciclos": ciclos}
             try:
-                with open(temporario, "w", encoding="utf-8") as saida:
-                    json.dump(dados, saida, indent=1)
-                os.replace(temporario, arquivo)
+                escrever_json(arquivo, dados)
             except OSError:
-                with suppress(OSError):
-                    temporario.unlink()
                 return "Não foi possível salvar os ajustes."
 
     def salvar(self, nome):
@@ -279,6 +341,28 @@ class App:
             self.gravar()
         elif nome == "executar":
             self.executar()
+
+    def _escolhido(self, qual, atalho):
+        """Roda numa thread do dispositivo: valida, aplica e salva o atalho que o usuário apertou."""
+        with self._trava:
+            outro = next(a for k, a in self._atalhos.items() if k != qual)
+            if digita(atalho):
+                erro = "Letras, números, espaço e pontuação precisam de Ctrl ou Alt."
+            elif mesmo_atalho(atalho, outro):
+                erro = f"Esse atalho já é o de {'executar' if qual == 'gravar' else 'gravar'}."
+            elif not self._dispositivo.atalho_livre(atalho):
+                erro = "Esse atalho já é usado por outro programa."
+            else:
+                erro = None
+                novos = self._atalhos | {qual: atalho}
+                try:
+                    escrever_json(self._config, ler_config(self._config) | {"atalhos": novos})
+                except OSError:
+                    erro = "Não foi possível salvar o atalho."
+                else:
+                    self._atalhos = novos
+                    self._dispositivo.definir_atalhos(novos, self._ao_atalho)
+            self._notificar("atalho", {"atalhos": self._atalhos, "erro": erro})
 
     def _tempo(self):
         return round(self._dispositivo.agora() - self._inicio, 4)

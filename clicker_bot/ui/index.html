@@ -26,6 +26,9 @@
     <div id="lista"></div>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
+  <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
+    <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
+  </div>
   <div id="flutuantes">
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
       <span class="rotulo" id="sobre-executar">
@@ -139,6 +142,29 @@
       <footer>
         <button type="button" class="botao cancelar" autofocus>Voltar</button>
         <button class="botao principal">Excluir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="atalhos" aria-labelledby="titulo-atalhos">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">keyboard</span>
+        <h2 id="titulo-atalhos">Atalhos</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="atalho" role="group" aria-label="Gravar">
+        <span aria-hidden="true">Gravar</span>
+        <button type="button" class="escolha" data-qual="gravar"></button>
+      </div>
+      <div class="atalho" role="group" aria-label="Executar">
+        <span aria-hidden="true">Executar</span>
+        <button type="button" class="escolha" data-qual="executar"></button>
+      </div>
+      <p class="dica">Clique em um atalho e aperte a nova combinação. Letras, números e espaço precisam de Ctrl ou Alt.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao principal cancelar">Fechar</button>
       </footer>
     </form>
   </dialog>

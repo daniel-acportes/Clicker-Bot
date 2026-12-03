@@ -618,3 +618,126 @@ def test_gota_com_reduced_motion_so_aparece_no_lugar(abrir, criar):
     expect(engrenagem(pagina, "g")).to_have_css("opacity", "1")
     expect(item(pagina, "g").locator(".gota")).to_be_hidden()
     assert pagina.evaluate("document.getAnimations().length") == 0
+
+
+# --- escolher os atalhos ---
+
+
+def abrir_atalhos(pagina):
+    pagina.get_by_role("button", name="Atalhos").click()
+    return pagina.get_by_role("dialog", name="Atalhos")
+
+
+def espera_cancelada(pagina, dispositivo):
+    """O cancelamento chega ao App por uma chamada assíncrona da página."""
+    for _ in range(100):
+        if dispositivo.ao_escolher is None:
+            return True
+        pagina.wait_for_timeout(20)
+    return False
+
+
+def linha_de(modal, acao):
+    return modal.get_by_role("group", name=acao).get_by_role("button")
+
+
+def test_botao_de_atalhos_e_redondo_de_44px_no_canto_superior_direito(abrir_parado):
+    pagina = abrir_parado(viewport={"width": 1000, "height": 700})
+    botao = pagina.get_by_role("button", name="Atalhos")
+    caixa = botao.bounding_box()
+    assert (caixa["width"], caixa["height"]) == (44, 44)
+    assert caixa["y"] < 40 and 1000 - (caixa["x"] + 44) < 40
+    expect(botao).to_have_css("border-radius", "50%")
+    expect(botao).to_have_text("keyboard")  # ícone Material Symbols
+
+
+def test_modal_mostra_os_dois_atalhos_atuais(abrir_parado):
+    modal = abrir_atalhos(abrir_parado())
+    expect(linha_de(modal, "Gravar")).to_have_text("Ctrl+F9")
+    expect(linha_de(modal, "Executar")).to_have_text("F9")
+
+
+def test_captura_o_novo_atalho_e_atualiza_a_tela(abrir_parado, dispositivo, app):
+    pagina = abrir_parado()
+    modal = abrir_atalhos(pagina)
+    gravar = linha_de(modal, "Gravar")
+    gravar.click()
+    expect(gravar).to_have_text("Pressione o novo atalho…")
+    expect(gravar).to_have_class("escolha capturando")
+    dispositivo.pressionar_atalho("Ctrl+F10", 0x79, "ctrl")
+    expect(gravar).to_have_text("Ctrl+F10")
+    expect(gravar).not_to_have_class("capturando")
+    expect(pagina.locator("#gravar .tecla")).to_have_text("Ctrl+F10")
+    expect(pagina.locator("#executar .tecla")).to_have_text("F9")
+    assert app.atalhos()["gravar"]["nome"] == "Ctrl+F10"
+
+
+def test_atalho_recusado_mostra_o_motivo_e_mantem_o_anterior(abrir_parado, dispositivo):
+    pagina = abrir_parado()
+    modal = abrir_atalhos(pagina)
+    gravar = linha_de(modal, "Gravar")
+    gravar.click()
+    dispositivo.pressionar_atalho("A", 0x41)
+    expect(modal.get_by_role("alert")).to_contain_text("Ctrl ou Alt")
+    expect(gravar).to_have_text("Ctrl+F9")
+    gravar.click()  # tentar de novo esconde o erro
+    expect(modal.get_by_role("alert")).to_be_hidden()
+    dispositivo.ocupados = {"Ctrl+F10"}
+    dispositivo.pressionar_atalho("Ctrl+F10", 0x79, "ctrl")
+    expect(modal.get_by_role("alert")).to_contain_text("outro programa")
+    expect(pagina.locator("#gravar .tecla")).to_have_text("Ctrl+F9")
+
+
+def test_esc_cancela_a_escolha_e_fecha_o_modal(abrir_parado, dispositivo):
+    pagina = abrir_parado()
+    modal = abrir_atalhos(pagina)
+    linha_de(modal, "Gravar").click()
+    expect(linha_de(modal, "Gravar")).to_have_text("Pressione o novo atalho…")
+    pagina.keyboard.press("Escape")
+    expect(modal).to_be_hidden()
+    assert espera_cancelada(pagina, dispositivo)
+
+
+def test_fechar_trocar_de_linha_ou_perder_o_foco_cancela(abrir_parado, dispositivo):
+    pagina = abrir_parado()
+    modal = abrir_atalhos(pagina)
+    gravar, executar = linha_de(modal, "Gravar"), linha_de(modal, "Executar")
+    gravar.click()
+    executar.click()  # trocar de linha
+    expect(gravar).to_have_text("Ctrl+F9")
+    expect(executar).to_have_text("Pressione o novo atalho…")
+    pagina.evaluate("dispatchEvent(new Event('blur'))")  # a janela perdeu o foco
+    expect(executar).to_have_text("F9")
+    assert espera_cancelada(pagina, dispositivo)
+    gravar.click()
+    modal.get_by_role("button", name="Fechar", exact=True).first.click()
+    expect(modal).to_be_hidden()
+    assert espera_cancelada(pagina, dispositivo)
+
+
+def test_nao_escolhe_durante_a_gravacao(abrir_parado, app, dispositivo):
+    pagina = abrir_parado()
+    modal = abrir_atalhos(pagina)
+    app.gravar()
+    linha_de(modal, "Gravar").click()
+    expect(modal.get_by_role("alert")).to_contain_text("durante")
+    expect(linha_de(modal, "Gravar")).to_have_text("Ctrl+F9")
+    assert dispositivo.ao_escolher is None
+
+
+@pytest.mark.parametrize("largura", [320, 480, 1000])
+def test_opcoes_nao_cobrem_o_titulo_nem_os_tiles(abrir_parado, criar, largura):
+    criar("g")
+    pagina = abrir_parado(viewport={"width": largura, "height": 600})
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_visible()
+
+    def caixa(seletor):
+        return pagina.locator(seletor).first.bounding_box()
+
+    opcoes = caixa("#opcoes")
+    for outro in (caixa("h1"), caixa(".tile")):
+        separados = (
+            opcoes["x"] + opcoes["width"] <= outro["x"] or outro["x"] + outro["width"] <= opcoes["x"]
+            or opcoes["y"] + opcoes["height"] <= outro["y"] or outro["y"] + outro["height"] <= opcoes["y"]
+        )
+        assert separados

@@ -4,6 +4,7 @@ import time
 import winreg
 import winsound
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 import webview
@@ -30,18 +31,23 @@ def cor_de_fundo(modo):
     return "#ECECEC" if claro else "#202020"
 
 
+def bipe(frequencia):
+    with suppress(RuntimeError):  # sem saída de som, o app continua
+        winsound.Beep(frequencia, 120)
+
+
 def mostrar(evento, dados):
     user32, alca = ctypes.windll.user32, janela.native.Handle.ToInt32()
     if evento == "atalho":  # só a página precisa saber: sem som e sem mexer na janela
         pass
     elif evento == "inicio":
-        winsound.Beep(880, 120)
         # O minimizar comum ativa outra janela mesmo quando o app não está na frente.
         na_frente = user32.GetForegroundWindow() == alca
         user32.ShowWindow(alca, SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
+        bipe(880)
     else:
         if evento == "fim":
-            winsound.Beep(587, 120)
+            bipe(587)
         if user32.IsIconic(alca):  # em uma janela maximizada, restaurar a diminuiria
             user32.ShowWindow(alca, SW_RESTORE)
         user32.SetForegroundWindow(alca)
@@ -70,4 +76,6 @@ janela = webview.create_window(
 )
 janela.events.loaded += mostrar_com_tema
 janela.events.closing += app.fechar
+janela.events.restored += app.janela_voltou
+janela.events.maximized += app.janela_voltou
 webview.start()

@@ -516,6 +516,7 @@ $("#abrir-temas").onclick = async () => {
 
 /** Chamada pelo Python. Os eventos estão descritos em App. */
 function aoNotificar(evento, dados) {
+  if (evento === "inicio" && $("#ajustes").open) $("#ajustes").close(""); // a seleção pode mudar
   if (evento === "aviso") avisar(dados);
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && dados.nomear) nomear();

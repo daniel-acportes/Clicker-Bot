@@ -359,13 +359,15 @@ dialog .cores input { position: absolute; inset: 0; width: 100%; height: 100%; m
   background: var(--cor); border: 1px solid var(--border-medium);
   transition: transform .5s var(--ease-spring), box-shadow .45s var(--ease-out), background-color .3s ease;
 }
-/* a cor padrão (sem destaque) é uma amostra partida: branco e grafite, as duas pontas dos modos */
-.amostra.padrao { background: linear-gradient(135deg, #fff 50%, #1a1a1a 50%); }
+/* a cor padrão (sem destaque) é uma amostra partida: as duas pontas do modo atual */
+.amostra.padrao { background: linear-gradient(135deg, var(--accent-default, var(--text-color)) 50%, var(--oposite-text-color) 50%); }
 .amostra .icone {
   font-size: 26px; color: var(--oposite-text-color); opacity: 0; transform: scale(.4);
   transition: opacity .25s ease, transform .4s var(--ease-spring);
 }
-.amostra.padrao .icone { color: #fff; mix-blend-mode: difference; } /* visível nas duas metades */
+/* branco nos dois modos: com "difference", o ✓ aparece nas duas metades */
+.amostra.padrao .icone { color: var(--accent-default, var(--text-color)); mix-blend-mode: difference; }
+:root[data-theme="light"] .amostra.padrao .icone { color: var(--oposite-text-color); }
 .cores label:hover .amostra {
   transform: translateY(-2px) scale(1.08); box-shadow: 0 0 16px 1px color-mix(in srgb, var(--cor, var(--text-color)) 60%, transparent);
 }

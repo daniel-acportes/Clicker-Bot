@@ -1,9 +1,11 @@
 import time
+from concurrent.futures import Future
 from queue import Empty
 from threading import Thread
 
 import pytest
 
+from clicker_bot.app import App
 from conftest import ETAPAS
 
 A = 65
@@ -176,3 +178,27 @@ def test_nao_envia_nada_e_avisa_quando_nao_pode_executar(app, criar, dispositivo
     assert [n[0] for n in notificadas()] == ["aviso"]
     assert dispositivo.enviadas == []
     assert app.fechar() is not None  # nada ficou executando
+
+
+def test_espera_a_janela_sair_da_frente_antes_de_enviar(dispositivo, tmp_path, criar):
+    janela = Future()
+    app = App(dispositivo, tmp_path, lambda evento, dados=None: janela)
+    criar("g", ajustes={"velocidade": 1, "ciclos": 1})
+    app.selecionar("g")
+    app.executar()
+    time.sleep(0.05)
+    assert dispositivo.enviadas == []
+    janela.set_result(None)
+    ate(lambda: len(dispositivo.enviadas) == len(ETAPAS))
+
+
+def test_parar_antes_de_a_janela_sair_da_frente_nao_trava(dispositivo, tmp_path, criar):
+    app = App(dispositivo, tmp_path, lambda evento, dados=None: Future())
+    criar("g")
+    app.selecionar("g")
+    app.executar()
+    fechando = Thread(target=app.fechar, daemon=True)
+    fechando.start()
+    fechando.join(2)
+    assert not fechando.is_alive()
+    assert dispositivo.enviadas == []

@@ -1167,3 +1167,14 @@ def test_com_destaque_os_outros_modais_o_menu_e_o_aviso_continuam_legiveis(abrir
             resultado.append((modo, cor, seletor, round(contraste(texto, fundo_do_texto), 1)))
     ruins = [r for r in resultado if r[3] < 3]
     assert not ruins, ruins
+
+
+def test_gravar_pelo_atalho_fecha_o_popup_de_execucao(abrir_parado, criar, app, dispositivo):
+    criar("a")
+    app.selecionar("a")
+    pagina = abrir_parado()
+    pagina.get_by_role("button", name="Executar").click()
+    popup = pagina.get_by_role("dialog", name="Executar gravação")
+    expect(popup).to_be_visible()
+    dispositivo.atalho_de_gravar()
+    expect(popup).to_be_hidden()

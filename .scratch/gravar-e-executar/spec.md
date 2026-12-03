@@ -62,6 +62,7 @@ Um app de Windows que grava o que o usuário faz com o mouse e o teclado, salva 
 - O atalho não chega ao programa em foco, e entradas geradas por uma execução não disparam atalhos.
 - Gravar e executar são exclusivos: durante um, o atalho do outro é ignorado.
 - Uma gravação sem etapas não é salva, e o app avisa.
+- Abrir a janela do app durante uma gravação a termina, e o clique que a trouxe de volta não vira etapa. Sem isso, a execução repetiria os cliques feitos no próprio app.
 - O nome da gravação é o nome do arquivo JSON, em `gravacoes/`. O arquivo contém resolução, duração total, ajustes (velocidade; ciclos, com nulo para "até parar") e a lista de etapas com tempo em segundos desde o início.
 - Os ajustes padrão são velocidade 1× e rodar até parar. A velocidade varia em passos de 0,1 e divide todos os intervalos.
 - O popup aparece ao executar pelo botão. O atalho começa direto, com os ajustes salvos.

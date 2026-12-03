@@ -53,6 +53,7 @@ class Dispositivo:
         self._ao_capturar = None
         self._ao_escolher = None
         self._modificadores = set()
+        self._soltas = set()  # modificadores que a execução soltou com o usuário ainda os apertando
         self._engolidas = set()
         self._mouse = None
         self._teclado = keyboard.Listener(win32_event_filter=self._tecla)
@@ -71,6 +72,11 @@ class Dispositivo:
     def enviar(self, etapa):
         if etapa["tipo"] == "tecla":
             vk, scan, flags = etapa["vk"], etapa["scan"], TECLA_ESTENDIDA * etapa["estendida"]
+            if vk in self._modificadores:
+                if not etapa["pressionar"]:
+                    self._soltas.add(vk)
+                elif vk not in self._soltas and not user32.GetAsyncKeyState(vk) & 0x8000:
+                    self._modificadores.discard(vk)  # o usuário o soltou na tela de bloqueio
             flags |= 0 if etapa["pressionar"] else TECLA_SOLTA
             if vk == VK_PACKET:
                 vk, flags = 0, flags | TECLA_UNICODE
@@ -131,7 +137,11 @@ class Dispositivo:
     def _apertados(self):
         # As duas fontes juntas ignoram o Ctrl que a própria execução aperta e o que ficou
         # marcado porque o soltar aconteceu na tela de bloqueio.
-        return {MODIFICADORES[vk] for vk in self._modificadores if user32.GetAsyncKeyState(vk) & 0x8000}
+        return {
+            MODIFICADORES[vk]
+            for vk in self._modificadores.copy()  # a execução o altera em outra thread
+            if vk in self._soltas or user32.GetAsyncKeyState(vk) & 0x8000
+        }
 
     def _combina(self, atalho):
         return self._apertados() == set(atalho["modificadores"])
@@ -168,6 +178,7 @@ class Dispositivo:
         if dados.dwExtraInfo == MARCA or (scan > 0xFF and vk != VK_PACKET):
             return False
         if vk in MODIFICADORES:
+            self._soltas.discard(vk)
             (self._modificadores.add if desce else self._modificadores.discard)(vk)
         escolher, ao_atalho = self._ao_escolher, self._ao_atalho  # outra thread pode zerá-los a qualquer hora
         if desce and vk not in self._engolidas:

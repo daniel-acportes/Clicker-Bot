@@ -133,3 +133,39 @@ def test_fechar_nao_perde_gravacao_sem_nome(app, dispositivo):
     assert app.fechar() is False
     assert app.salvar("a") is None
     assert app.fechar() is True
+
+
+def test_voltar_ao_app_termina_a_gravacao_sem_o_clique_que_o_trouxe(app, gravar_a, dispositivo, tmp_path):
+    dispositivo.atalho_de_gravar()
+    dispositivo.tecla(A, True)
+    dispositivo.tecla(A, False)
+    dispositivo.botao("left", True, 900, 1070)
+    dispositivo.botao("left", False, 900, 1070)
+    app.janela_voltou()
+    app.salvar("a")
+    assert teclas(salva(tmp_path, "a")["etapas"]) == [(A, True), (A, False)]
+
+
+def test_janela_voltar_sem_gravacao_nao_faz_nada(app, notificadas):
+    app.janela_voltou()
+    assert notificadas() == []
+
+
+def test_falha_ao_salvar_nao_ocupa_o_nome(app, gravar_a, monkeypatch, tmp_path):
+    gravar_a()
+
+    def disco_cheio(dados, arquivo, **_):
+        arquivo.write("{")
+        raise OSError("disco cheio")
+
+    with monkeypatch.context() as m:
+        m.setattr(json, "dump", disco_cheio)
+        assert app.salvar("a")
+    assert list((tmp_path / "gravacoes").iterdir()) == []
+    assert app.salvar("a") is None
+
+
+@pytest.mark.parametrize("nome", [".", ".."])
+def test_recusa_nome_so_de_pontos(app, gravar_a, nome):
+    gravar_a()
+    assert app.salvar(nome)

@@ -146,3 +146,9 @@ def test_modificador_estranho_no_config_nao_impede_o_app_de_abrir(dispositivo, t
     config = {"atalhos": {"gravar": ruim, "executar": ruim}}
     (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
     assert App(dispositivo, tmp_path, print).atalhos() == ATALHOS
+
+
+@pytest.mark.parametrize("vk", [0x2E, 0x25, 0x24, 0x22])
+def test_recusa_tecla_de_edicao_sozinha(app, dispositivo, vk):
+    escolher(app, dispositivo, "executar", "Delete", vk)
+    assert app.atalhos() == PADRAO

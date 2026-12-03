@@ -20,7 +20,7 @@ ATALHOS = {
 MODOS = {"escuro", "claro", "sistema"}
 TEMA_PADRAO = {"modo": "sistema", "cor": None}
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
-TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
+TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
 
 def ajustes_validos(velocidade, ciclos):
@@ -53,13 +53,14 @@ def ler(arquivo):
     return dados
 
 
-def escrever_json(arquivo, dados):
+def escrever_json(arquivo, dados, novo=False):
     """Grava por um temporário e troca de uma vez: uma falha nunca deixa o arquivo pela metade."""
     temporario = arquivo.with_name(arquivo.name + ".tmp")  # não termina em .json: não é listado
     try:
         with open(temporario, "w", encoding="utf-8") as saida:
             json.dump(dados, saida, indent=1)
-        os.replace(temporario, arquivo)
+        # no Windows, os.rename recusa um destino que já existe
+        (os.rename if novo else os.replace)(temporario, arquivo)
     except OSError:
         with suppress(OSError):
             temporario.unlink()
@@ -115,7 +116,7 @@ def motivo_do_nome(nome):
     """Por que o nome (já sem espaços nas pontas) não serve para uma gravação, ou None."""
     if not nome:
         return "Informe um nome para a gravação."
-    if any(c in nome for c in "/\\:") or os.path.isreserved(nome):
+    if any(c in nome for c in "/\\:") or nome.endswith(".") or os.path.isreserved(nome):
         return 'O Windows não aceita esse nome. Evite \\ / : * ? " < > | e ponto no final.'
 
 
@@ -143,10 +144,19 @@ def arrumar(etapas, fim):
     ]
 
 
+def sem_ultimo_gesto(etapas):
+    """Tira o clique, ou o Alt+Tab, que trouxe o app de volta."""
+    if etapas and etapas[-1].get("pressionar") is False:
+        for i in reversed(range(len(etapas) - 1)):
+            if etapas[i]["tipo"] != "rolagem" and identidade(etapas[i]) == identidade(etapas[-1]):
+                return etapas[:i]
+    return etapas
+
+
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear. Eventos: "inicio", "fim" e "aviso".
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" e "aviso".
     """
 
     def __init__(self, dispositivo, pasta, notificar):
@@ -260,8 +270,7 @@ class App:
                 self._notificar("aviso", aviso)
                 return
             self._parar = Event()
-            self._execucao = Thread(target=self._rodar, args=(dados, self._parar), daemon=True)
-            self._notificar("inicio")
+            self._execucao = Thread(target=self._rodar, args=(dados, self._parar, self._notificar("inicio")), daemon=True)
             self._execucao.start()
 
     def ajustes(self):
@@ -302,8 +311,7 @@ class App:
                 return motivo
             try:
                 self._gravacoes.mkdir(exist_ok=True)
-                with open(self._gravacoes / f"{nome}.json", "x", encoding="utf-8") as arquivo:
-                    json.dump(self._sem_nome, arquivo, indent=1)
+                escrever_json(self._gravacoes / f"{nome}.json", self._sem_nome, novo=True)
             except FileExistsError:
                 return "Já existe uma gravação com esse nome."
             except OSError:
@@ -355,6 +363,12 @@ class App:
                 self._selecionada = None
             return erro
 
+    def janela_voltou(self):
+        """Abrir o app durante a gravação a termina: os cliques nele não fazem parte da tarefa."""
+        with self._trava:
+            if self._etapas is not None:
+                self._terminar_gravacao(pelo_app=True)
+
     def descartar(self):
         self._sem_nome = None
 
@@ -367,7 +381,7 @@ class App:
             execucao.join()  # sem segurar a trava: a execução a pede ao terminar
         with self._trava:
             if self._etapas is not None:
-                self._terminar_gravacao()
+                self._terminar_gravacao(pelo_app=True)
             if self._sem_nome:
                 self._notificar("aviso", "Salve ou descarte a gravação antes de fechar.")
             return not self._sem_nome
@@ -383,7 +397,7 @@ class App:
         with self._trava:
             outro = next(a for k, a in self._atalhos.items() if k != qual)
             if digita(atalho):
-                erro = "Letras, números, espaço e pontuação precisam de Ctrl ou Alt."
+                erro = "Teclas usadas para digitar ou editar texto precisam de Ctrl ou Alt."
             elif mesmo_atalho(atalho, outro):
                 erro = f"Esse atalho já é o de {'executar' if qual == 'gravar' else 'gravar'}."
             elif not self._dispositivo.atalho_livre(atalho):
@@ -403,10 +417,12 @@ class App:
     def _tempo(self):
         return round(self._dispositivo.agora() - self._inicio, 4)
 
-    def _terminar_gravacao(self):
+    def _terminar_gravacao(self, pelo_app=False):
         self._dispositivo.parar_captura()
         duracao = self._tempo()
-        etapas, self._etapas = arrumar(self._etapas, duracao), None
+        # um hook em andamento ainda pode acrescentar uma etapa depois do fim
+        etapas, self._etapas = [etapa for etapa in self._etapas if etapa["tempo"] <= duracao], None
+        etapas = arrumar(sem_ultimo_gesto(etapas) if pelo_app else etapas, duracao)
         if not etapas:
             self._notificar("fim", {"aviso": "Nada foi gravado."})
             return
@@ -418,7 +434,10 @@ class App:
         }
         self._notificar("fim", {"nomear": True})
 
-    def _rodar(self, dados, parar):
+    def _rodar(self, dados, parar, janela):
+        # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
+        while janela and not janela.done() and not parar.wait(0.01):
+            pass
         presas, aviso = {}, {}
         try:
             self._tocar(dados, parar, presas)

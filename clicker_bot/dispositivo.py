@@ -1,11 +1,13 @@
 """Mouse e teclado reais do Windows. Sem regra de negócio: fora da suíte, conferido à mão."""
 
 import ctypes
+import math
 import time
 from contextlib import contextmanager
 from threading import Thread
 
 from pynput import keyboard, mouse
+from pynput._util.win32 import INPUT, INPUT_union, KEYBDINPUT, MOUSEINPUT, SendInput
 
 user32 = ctypes.windll.user32
 user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -23,6 +25,10 @@ BOTOES = {
 }  # fmt: skip
 BOTOES_X = {0x020B: True, 0x020C: False}
 RODAS = {0x020A: "dy", 0x020E: "dx"}
+# Flags do SendInput: (apertar, soltar) de cada botão e o mouseData dos extras.
+ENVIO_BOTOES = {"left": (0x2, 0x4, 0), "right": (0x8, 0x10, 0), "middle": (0x20, 0x40, 0), "x1": (0x80, 0x100, 1), "x2": (0x80, 0x100, 2)}
+MOVER, RODA, RODA_H, VIRTUAL, ABSOLUTO = 0x1, 0x800, 0x1000, 0x4000, 0x8000
+TECLA_ESTENDIDA, TECLA_SOLTA, TECLA_UNICODE = 0x1, 0x2, 0x4
 
 
 @contextmanager
@@ -47,6 +53,40 @@ class Dispositivo:
 
     def agora(self):
         return time.perf_counter()
+
+    def esperar(self, instante, parar):
+        """Espera até `instante` ou até `parar` ser acionado."""
+        # O Event.wait é impreciso no Windows: ele cobre o grosso e o sleep, os últimos 20 ms.
+        parar.wait(instante - self.agora() - 0.02)
+        while not parar.is_set() and (resto := instante - self.agora()) > 0:
+            time.sleep(min(resto, 0.002))
+
+    def enviar(self, etapa):
+        if etapa["tipo"] == "tecla":
+            vk, scan, flags = etapa["vk"], etapa["scan"], TECLA_ESTENDIDA * etapa["estendida"]
+            flags |= 0 if etapa["pressionar"] else TECLA_SOLTA
+            if vk == VK_PACKET:
+                vk, flags = 0, flags | TECLA_UNICODE
+            itens = [INPUT(type=1, value=INPUT_union(ki=KEYBDINPUT(vk, scan, flags, 0, MARCA)))]
+        else:
+            with pixels_fisicos():
+                x0, y0, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+            mover = MOUSEINPUT(
+                math.ceil((etapa["x"] - x0) * 65536 / largura),
+                math.ceil((etapa["y"] - y0) * 65536 / altura),
+                0, MOVER | ABSOLUTO | VIRTUAL, 0, MARCA,
+            )  # fmt: skip
+            if etapa["tipo"] == "rolagem":
+                agir = [(RODA, etapa["dy"]), (RODA_H, etapa["dx"])]
+            else:
+                apertar, soltar, extra = ENVIO_BOTOES[etapa["botao"]]
+                agir = [(apertar if etapa["pressionar"] else soltar, extra)]
+            itens = [INPUT(type=0, value=INPUT_union(mi=mover))] + [
+                INPUT(type=0, value=INPUT_union(mi=MOUSEINPUT(0, 0, dados & 0xFFFFFFFF, flags, 0, MARCA)))
+                for flags, dados in agir
+                if dados or flags < RODA  # não manda rolagem de zero
+            ]
+        SendInput(len(itens), (INPUT * len(itens))(*itens), ctypes.sizeof(INPUT))
 
     def resolucao(self):
         """Tamanho da área de trabalho inteira, com todos os monitores."""

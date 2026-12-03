@@ -25,6 +25,9 @@ class DispositivoFalso:
         self.relogio = 100.0
         self.tela = [1920, 1080]
         self.ao_capturar = None
+        self.enviadas = []  # (instante, etapa)
+        self.travar_a_partir_de = None  # instante em que a espera só acaba quando mandam parar
+        self.falhar_no_envio = None  # número (de 0) do envio que lança erro, uma única vez
 
     def agora(self):
         return self.relogio
@@ -40,6 +43,18 @@ class DispositivoFalso:
 
     def parar_captura(self):
         self.ao_capturar = None
+
+    def esperar(self, instante, parar):
+        if self.travar_a_partir_de is not None and instante >= self.travar_a_partir_de:
+            parar.wait(5)
+        elif not parar.is_set():
+            self.relogio = max(self.relogio, instante)
+
+    def enviar(self, etapa):
+        if self.falhar_no_envio == len(self.enviadas):
+            self.falhar_no_envio = None
+            raise OSError("falha ao enviar")
+        self.enviadas.append((self.relogio, etapa))
 
     def passar(self, segundos):
         self.relogio += segundos

@@ -1,7 +1,9 @@
 import json
 import math
 import os
-from threading import RLock
+from contextlib import suppress
+from itertools import count
+from threading import Event, RLock, Thread
 
 CAMPOS = {
     "botao": {"botao": str, "pressionar": bool, "x": int, "y": int},
@@ -77,6 +79,7 @@ class App:
         self._selecionada = None
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
+        self._execucao = None  # thread enquanto executa
         dispositivo.definir_atalhos(ATALHOS, self._ao_atalho)
 
     def listar(self):
@@ -103,6 +106,8 @@ class App:
         with self._trava:
             if self._etapas is not None:
                 self._terminar_gravacao()
+            elif self._execucao:
+                return
             elif self._sem_nome:
                 self._notificar("aviso", "Dê um nome à gravação antes de começar outra.")
             else:
@@ -110,6 +115,35 @@ class App:
                 self._inicio = self._dispositivo.agora()
                 self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
                 self._notificar("inicio")
+
+    def executar(self):
+        """Começa a executar a gravação selecionada ou, se já estiver executando, para."""
+        with self._trava:
+            if self._execucao:
+                self._parar.set()
+                return
+            if self._etapas is not None:
+                return
+            dados = aviso = None
+            if self._sem_nome:
+                aviso = "Dê um nome à gravação antes de executar."
+            elif not self._selecionada:
+                aviso = "Selecione uma gravação para executar."
+            else:
+                try:
+                    dados = ler(self._gravacoes / f"{self._selecionada}.json")
+                except ERROS_DE_LEITURA:
+                    aviso = "Não foi possível ler a gravação selecionada."
+                else:
+                    if dados["resolucao"] != self._dispositivo.resolucao():
+                        aviso = "A resolução da tela mudou desde a gravação."
+            if aviso:
+                self._notificar("aviso", aviso)
+                return
+            self._parar = Event()
+            self._execucao = Thread(target=self._rodar, args=(dados, self._parar), daemon=True)
+            self._notificar("inicio")
+            self._execucao.start()
 
     def salvar(self, nome):
         """Salva a gravação que acabou de ser feita. Devolve o motivo, se for recusada."""
@@ -138,6 +172,11 @@ class App:
     def fechar(self):
         """Diz se o app pode fechar sem perder uma gravação."""
         with self._trava:
+            execucao = self._execucao
+        if execucao:
+            self._parar.set()
+            execucao.join()  # sem segurar a trava: a execução a pede ao terminar
+        with self._trava:
             if self._etapas is not None:
                 self._terminar_gravacao()
             if self._sem_nome:
@@ -147,6 +186,8 @@ class App:
     def _ao_atalho(self, nome):
         if nome == "gravar":
             self.gravar()
+        elif nome == "executar":
+            self.executar()
 
     def _tempo(self):
         return round(self._dispositivo.agora() - self._inicio, 4)
@@ -165,3 +206,36 @@ class App:
             "etapas": etapas,
         }
         self._notificar("fim", {"nomear": True})
+
+    def _rodar(self, dados, parar):
+        presas, aviso = {}, {}
+        try:
+            self._tocar(dados, parar, presas)
+        except Exception as erro:
+            aviso = {"aviso": f"A execução parou por um erro: {erro}"}
+        for etapa in presas.values():
+            with suppress(Exception):  # um soltar que falha não pode impedir os outros
+                self._dispositivo.enviar(etapa | {"pressionar": False})
+        with self._trava:
+            self._execucao = None
+        self._notificar("fim", aviso)
+
+    def _tocar(self, dados, parar, presas):
+        dispositivo, velocidade = self._dispositivo, dados["ajustes"]["velocidade"]
+        ciclos = dados["ajustes"]["ciclos"]
+        inicio, duracao = dispositivo.agora(), dados["duracao"]
+        for ciclo in count() if ciclos is None else range(ciclos):
+            base = inicio + ciclo * duracao / velocidade
+            for etapa in dados["etapas"]:
+                dispositivo.esperar(base + etapa["tempo"] / velocidade, parar)
+                if parar.is_set():
+                    return
+                dispositivo.enviar(etapa)
+                if etapa["tipo"] != "rolagem":
+                    if etapa["pressionar"]:
+                        presas[identidade(etapa)] = etapa
+                    else:
+                        presas.pop(identidade(etapa), None)
+            dispositivo.esperar(base + duracao / velocidade, parar)
+            if parar.is_set():
+                return

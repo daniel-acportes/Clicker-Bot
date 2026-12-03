@@ -248,3 +248,373 @@ def test_foco_vai_para_a_velocidade_e_o_tab_percorre_o_popup(abrir, criar):
     expect(modal.get_by_label("Velocidade")).to_be_focused()
     pagina.keyboard.press("Tab")
     expect(modal.get_by_role("radio", name="Até parar")).to_be_focused()
+
+
+# --- menu de ações (renomear e excluir) ---
+
+
+def item(pagina, nome):
+    return pagina.locator(f'.gravacao[data-nome="{nome}"]')
+
+
+def engrenagem(pagina, nome):
+    return item(pagina, nome).get_by_role("button", name="Ações")
+
+
+def menu(pagina):
+    return pagina.get_by_role("menu")
+
+
+@pytest.fixture
+def abrir_parado(abrir):
+    """Abre a tela com reduced-motion: sem animação o Playwright não espera os elementos assentarem.
+    Os testes da animação e do reduced-motion em si usam `abrir` direto."""
+    return lambda **opcoes: abrir(reduced_motion="reduce", **opcoes)
+
+
+def abrir_menu(pagina, nome, rolar=False):
+    item(pagina, nome).get_by_role("button", name=f"{nome} 1:12").hover()
+    if rolar:
+        engrenagem(pagina, nome).scroll_into_view_if_needed()
+        pagina.wait_for_timeout(150)  # rolar fecha o menu: deixa o evento de rolagem passar antes do clique
+    engrenagem(pagina, nome).click()
+    expect(menu(pagina).get_by_role("menuitem", name="Renomear")).to_be_visible()
+    return menu(pagina)
+
+
+def test_engrenagem_desgruda_do_tile_no_hover_e_no_foco(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    gota = engrenagem(pagina, "g")
+    expect(gota).to_have_css("opacity", "0")  # espera a lista aparecer
+    item(pagina, "g").get_by_role("button", name="g 1:12").hover()
+    expect(gota).to_have_css("opacity", "1")
+    pagina.mouse.move(0, 0)
+    expect(gota).to_have_css("opacity", "0")
+    pagina.keyboard.press("Tab")
+    pagina.keyboard.press("Tab")
+    expect(gota).to_be_focused()
+    expect(gota).to_have_css("opacity", "1")
+
+
+def test_engrenagem_abre_renomear_e_excluir_com_a_destrutiva_em_vermelho(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    aberto = abrir_menu(pagina, "g")
+    expect(engrenagem(pagina, "g")).to_have_attribute("aria-expanded", "true")
+    expect(aberto.get_by_role("menuitem")).to_have_text(["editRenomear", "deleteExcluir"])
+    excluir = aberto.get_by_role("menuitem", name="Excluir")
+    expect(excluir).to_have_css("border-color", "rgb(229, 72, 77)")
+    expect(aberto.get_by_role("menuitem", name="Renomear")).not_to_have_css("border-color", "rgb(229, 72, 77)")
+
+
+def test_botao_direito_abre_o_menu_sem_selecionar(abrir_parado, criar, app):
+    criar("g")
+    pagina = abrir_parado()
+    pagina.get_by_role("button", name="g 1:12").click(button="right")
+    expect(menu(pagina).get_by_role("menuitem", name="Excluir")).to_be_visible()
+    assert app.listar()["selecionada"] is None
+
+
+def test_toque_longo_abre_o_menu_sem_selecionar(abrir, criar, app):
+    criar("g")
+    pagina = abrir()
+    tile = pagina.get_by_role("button", name="g 1:12")
+    tile.hover()
+    pagina.mouse.down()
+    pagina.wait_for_timeout(300)
+    expect(menu(pagina)).to_be_hidden()
+    pagina.wait_for_timeout(300)
+    expect(menu(pagina).get_by_role("menuitem", name="Renomear")).to_be_visible()
+    pagina.mouse.up()
+    expect(menu(pagina)).to_be_visible()
+    assert app.listar()["selecionada"] is None
+
+
+def test_clique_curto_continua_selecionando(abrir_parado, criar, app):
+    criar("g")
+    pagina = abrir_parado()
+    pagina.get_by_role("button", name="g 1:12").click()
+    expect(menu(pagina)).to_be_hidden()
+    assert app.listar()["selecionada"] == "g"
+
+
+def test_esc_fecha_o_menu_e_devolve_o_foco_a_engrenagem(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    abrir_menu(pagina, "g")
+    pagina.keyboard.press("Escape")
+    expect(menu(pagina)).to_be_hidden()
+    expect(engrenagem(pagina, "g")).to_be_focused()
+    expect(engrenagem(pagina, "g")).to_have_attribute("aria-expanded", "false")
+
+
+def test_clicar_fora_fecha_o_menu(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g")
+    pagina.mouse.click(900, 500)
+    expect(menu(pagina)).to_be_hidden()
+
+
+def test_menu_funciona_so_pelo_teclado(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    expect(engrenagem(pagina, "g")).to_be_attached()
+    pagina.keyboard.press("Tab")
+    pagina.keyboard.press("Tab")
+    pagina.keyboard.press("Enter")
+    renomear = menu(pagina).get_by_role("menuitem", name="Renomear")
+    excluir = menu(pagina).get_by_role("menuitem", name="Excluir")
+    expect(renomear).to_be_focused()
+    pagina.keyboard.press("ArrowDown")
+    expect(excluir).to_be_focused()
+    pagina.keyboard.press("Enter")
+    expect(pagina.get_by_role("dialog", name="Excluir gravação")).to_be_visible()
+
+
+@pytest.mark.parametrize("viewport", [{"width": 1000, "height": 720}, {"width": 420, "height": 300}])
+def test_menu_nao_fica_cortado_nem_sob_os_botoes_flutuantes(abrir_parado, criar, viewport):
+    for n in range(12):
+        criar(f"gravacao {n:02}")
+    pagina = abrir_parado(viewport=viewport)
+    for nome in ("gravacao 00", "gravacao 05", "gravacao 11"):
+        item(pagina, nome).scroll_into_view_if_needed()
+        # o último tile da linha e o fim da página são os casos de borda
+        abrir_menu(pagina, nome, rolar=True)
+        caixa = menu(pagina).bounding_box()
+        assert caixa["x"] >= 0 and caixa["y"] >= 0, (nome, caixa)
+        assert caixa["x"] + caixa["width"] <= viewport["width"], (nome, caixa)
+        assert caixa["y"] + caixa["height"] <= viewport["height"], (nome, caixa)
+        for opcao in menu(pagina).get_by_role("menuitem").all():
+            c = opcao.bounding_box()
+            sob = pagina.evaluate(
+                "([x, y]) => !!document.elementFromPoint(x, y).closest('#menu')",
+                [c["x"] + c["width"] / 2, c["y"] + c["height"] / 2],
+            )
+            assert sob, f"{nome}: o item do menu está coberto"
+        pagina.keyboard.press("Escape")
+        expect(menu(pagina)).to_be_hidden()
+
+
+def test_ultimo_tile_da_linha_com_menu_perto_da_borda_direita(abrir_parado, criar):
+    for n in range(6):
+        criar(f"g{n}")
+    pagina = abrir_parado(viewport={"width": 400, "height": 700})
+    # duas por linha: g1 é o último da linha e fica rente à borda direita
+    abrir_menu(pagina, "g1")
+    caixa = menu(pagina).bounding_box()
+    assert 0 <= caixa["x"] and caixa["x"] + caixa["width"] <= 400
+
+
+def test_renomear_pelo_menu_mantem_selecao_e_ordem(abrir_parado, criar, app, tmp_path):
+    criar("b", ajustes={"velocidade": 2, "ciclos": 4})
+    criar("c")
+    pagina = abrir_parado()
+    pagina.get_by_role("button", name="b 1:12").click()
+    abrir_menu(pagina, "b").get_by_role("menuitem", name="Renomear").click()
+    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    campo = modal.get_by_label("Nome")
+    expect(campo).to_have_value("b")
+    expect(campo).to_be_focused()
+    assert campo.evaluate("c => [c.selectionStart, c.selectionEnd]") == [0, 1]
+    campo.fill("z")
+    modal.get_by_role("button", name="Renomear").click()
+    expect(modal).to_be_hidden()
+    expect(pagina.locator(".gravacao .nome")).to_have_text(["c", "z"])
+    expect(pagina.get_by_role("button", name="z 1:12")).to_have_attribute("aria-pressed", "true")
+    assert (tmp_path / "gravacoes" / "z.json").exists() and not (tmp_path / "gravacoes" / "b.json").exists()
+    assert app.listar()["selecionada"] == "z"
+    assert app.ajustes() == {"velocidade": 2, "ciclos": 4}
+
+
+def test_renomear_recusado_fica_no_modal_com_erro(abrir_parado, criar, tmp_path):
+    criar("g")
+    criar("outra")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Renomear").click()
+    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    for novo, trecho in (("", "Informe um nome"), ("a:b", "Windows"), ("OUTRA", "Já existe")):
+        modal.get_by_label("Nome").fill(novo)
+        modal.get_by_role("button", name="Renomear").click()
+        expect(modal.get_by_role("alert")).to_contain_text(trecho)
+        expect(modal).to_be_visible()
+        assert (tmp_path / "gravacoes" / "g.json").exists()
+
+
+def test_renomear_cancelar_nao_muda_nada(abrir_parado, criar, tmp_path):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Renomear").click()
+    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    modal.get_by_label("Nome").fill("outro")
+    pagina.keyboard.press("Escape")
+    expect(modal).to_be_hidden()
+    assert (tmp_path / "gravacoes" / "g.json").exists()
+
+
+def test_excluir_pede_confirmacao_em_tom_de_perigo_com_o_nome(abrir_parado, criar, tmp_path):
+    criar("Caixa")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "Caixa").get_by_role("menuitem", name="Excluir").click()
+    modal = pagina.get_by_role("dialog", name="Excluir gravação")
+    expect(modal).to_have_class("perigo")
+    expect(modal).to_contain_text("Caixa")
+    modal.get_by_role("button", name="Voltar").click()
+    expect(modal).to_be_hidden()
+    assert (tmp_path / "gravacoes" / "Caixa.json").exists()
+    expect(pagina.get_by_role("button", name="Caixa 1:12")).to_be_visible()
+
+
+def test_excluir_confirmado_apaga_e_limpa_a_selecao(abrir_parado, criar, app, tmp_path):
+    criar("a")
+    criar("b")
+    pagina = abrir_parado()
+    pagina.get_by_role("button", name="a 1:12").click()
+    pagina.wait_for_timeout(800)  # termina a animação de entrada
+    primeiro = item(pagina, "a").bounding_box()
+    abrir_menu(pagina, "a").get_by_role("menuitem", name="Excluir").click()
+    modal = pagina.get_by_role("dialog", name="Excluir gravação")
+    modal.get_by_role("button", name="Excluir").click()
+    expect(modal).to_be_hidden()
+    expect(item(pagina, "a")).to_have_count(0)
+    assert not (tmp_path / "gravacoes" / "a.json").exists()
+    assert app.listar()["selecionada"] is None
+    expect(pagina.get_by_role("button", name="b 1:12")).to_have_attribute("aria-pressed", "false")
+    pagina.wait_for_timeout(800)
+    assert item(pagina, "b").bounding_box()["x"] == pytest.approx(primeiro["x"], abs=1)
+
+
+def test_excluir_a_ultima_volta_ao_convite(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Excluir").click()
+    pagina.get_by_role("dialog", name="Excluir gravação").get_by_role("button", name="Excluir").click()
+    expect(pagina.get_by_text("Nenhuma gravação ainda")).to_be_visible()
+
+
+def test_excluir_com_erro_avisa_no_modal(abrir_parado, criar, tmp_path):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Excluir").click()
+    modal = pagina.get_by_role("dialog", name="Excluir gravação")
+    with open(tmp_path / "gravacoes" / "g.json", encoding="utf-8"):
+        modal.get_by_role("button", name="Excluir").click()
+        expect(modal.get_by_role("alert")).to_contain_text("em uso")
+    assert (tmp_path / "gravacoes" / "g.json").exists()
+
+
+def test_menu_respeita_reduced_motion(abrir, criar):
+    criar("g")
+    pagina = abrir(reduced_motion="reduce")
+    abrir_menu(pagina, "g")
+    expect(menu(pagina).get_by_role("menuitem", name="Excluir")).to_have_css("opacity", "1")
+    pagina.keyboard.press("Escape")
+    expect(menu(pagina)).to_be_hidden()
+
+
+# --- aparência da engrenagem e da gota ---
+
+
+def test_tile_so_tem_contorno_com_foco_visivel(abrir_parado, criar):
+    criar("a")
+    criar("b")
+    pagina = abrir_parado()
+    tiles = pagina.locator(".tile")
+    expect(tiles).to_have_count(2)
+    for tile in tiles.all():
+        expect(tile).to_have_css("outline-style", "none")
+    pagina.keyboard.press("Tab")
+    expect(tiles.first).to_have_css("outline-style", "solid")
+    expect(tiles.last).to_have_css("outline-style", "none")
+
+
+def test_engrenagem_anuncia_a_gravacao_sem_mudar_o_nome(abrir_parado, criar):
+    criar("a")
+    criar("b")
+    pagina = abrir_parado()
+    for nome in "ab":
+        gota = engrenagem(pagina, nome)
+        expect(gota).to_have_attribute("aria-label", "Ações")
+        expect(gota).to_have_attribute("aria-description", nome)
+
+
+def test_engrenagem_fica_solta_do_tile_sem_cortar_nem_cobrir_o_vizinho(abrir_parado, criar):
+    for n in range(6):
+        criar(f"g{n}")
+    pagina = abrir_parado(viewport={"width": 400, "height": 700})  # duas por linha: g1 é o último e fica rente à borda
+    for nome, vizinho in (("g0", "g1"), ("g1", "g3")):
+        item(pagina, nome).get_by_role("button", name=f"{nome} 1:12").hover()
+        gota = engrenagem(pagina, nome).bounding_box()
+        tile = item(pagina, nome).locator(".tile").bounding_box()
+        assert gota["x"] >= tile["x"] + tile["width"] * 0.7 and gota["y"] >= tile["y"] + tile["height"] - 8, (gota, tile)
+        assert gota["x"] + gota["width"] <= 400
+        for outro in pagina.locator(".tile").all():
+            c = outro.bounding_box()
+            if c == tile:
+                continue
+            sobrepoe = gota["x"] < c["x"] + c["width"] and c["x"] < gota["x"] + gota["width"]
+            sobrepoe = sobrepoe and gota["y"] < c["y"] + c["height"] and c["y"] < gota["y"] + gota["height"]
+            assert not sobrepoe, f"a engrenagem de {nome} cobre outro tile"
+
+
+def test_ponteiro_vai_do_tile_a_engrenagem_sem_perder_o_hover(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    tile = item(pagina, "g").get_by_role("button", name="g 1:12")
+    tile.hover()
+    g = engrenagem(pagina, "g").bounding_box()
+    alvo = (g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
+    pagina.mouse.move(*alvo, steps=25)
+    pagina.wait_for_timeout(100)
+    expect(engrenagem(pagina, "g")).to_have_css("opacity", "1")
+    engrenagem(pagina, "g").click(position={"x": g["width"] / 2, "y": g["height"] / 2})
+    expect(menu(pagina)).to_be_visible()
+
+
+def test_gota_usa_filtro_goo_so_numa_camada_decorativa_atras_do_conteudo(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    item(pagina, "g").get_by_role("button", name="g 1:12").hover()
+    r = pagina.evaluate(
+        """() => {
+            const i = document.querySelector('.gravacao'), gota = i.querySelector('.gota');
+            const f = document.querySelector('filter#goo');
+            const css = getComputedStyle(gota);
+            return {
+                ariaHidden: gota.getAttribute('aria-hidden'), eventos: css.pointerEvents, filtro: css.filter,
+                primitivas: [...f.children].map(c => c.localName),
+                conteudoDentro: gota.contains(i.querySelector('.selecionar')) || !!gota.querySelector('.face, .nome, .icone'),
+                atras: +css.zIndex < +getComputedStyle(i.querySelector('.selecionar')).zIndex,
+                conteudoComFiltro: [i.querySelector('.selecionar'), i.querySelector('.engrenagem')].map(e => getComputedStyle(e).filter),
+            };
+        }"""
+    )
+    assert r["ariaHidden"] == "true" and r["eventos"] == "none" and "#goo" in r["filtro"]
+    assert r["primitivas"] == ["feGaussianBlur", "feColorMatrix"]
+    assert not r["conteudoDentro"] and r["atras"]
+    assert r["conteudoComFiltro"] == ["none", "none"]
+
+
+def test_gota_estica_a_ponte_no_meio_da_animacao_e_some_no_fim(abrir, criar):
+    criar("g")
+    pagina = abrir()
+    item(pagina, "g").get_by_role("button", name="g 1:12").hover()
+    escala = """() => {
+        const m = new DOMMatrix(getComputedStyle(document.querySelector('.gota .raiz')).transform);
+        return m.a;
+    }"""
+    pagina.evaluate("document.getAnimations().forEach(a => { a.pause(); a.currentTime = 200; })")
+    assert pagina.evaluate(escala) > 0.9  # a raiz está inchada no meio da ida
+    pagina.evaluate("document.getAnimations().forEach(a => { a.currentTime = 700; })")
+    assert pagina.evaluate(escala) == 0  # ponte rompida: só sobra a engrenagem
+    expect(engrenagem(pagina, "g")).to_have_css("opacity", "1")
+
+
+def test_gota_com_reduced_motion_so_aparece_no_lugar(abrir, criar):
+    criar("g")
+    pagina = abrir(reduced_motion="reduce")
+    item(pagina, "g").get_by_role("button", name="g 1:12").hover()
+    expect(engrenagem(pagina, "g")).to_have_css("opacity", "1")
+    expect(item(pagina, "g").locator(".gota")).to_be_hidden()
+    assert pagina.evaluate("document.getAnimations().length") == 0

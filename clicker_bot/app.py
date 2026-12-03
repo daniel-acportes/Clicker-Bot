@@ -49,6 +49,14 @@ def ler(arquivo):
     return dados
 
 
+def motivo_do_nome(nome):
+    """Por que o nome (já sem espaços nas pontas) não serve para uma gravação, ou None."""
+    if not nome:
+        return "Informe um nome para a gravação."
+    if any(c in nome for c in "/\\:") or os.path.isreserved(nome):
+        return 'O Windows não aceita esse nome. Evite \\ / : * ? " < > | e ponto no final.'
+
+
 def identidade(etapa):
     return etapa["botao"] if etapa["tipo"] == "botao" else (etapa["vk"], etapa["scan"], etapa["estendida"])
 
@@ -192,10 +200,8 @@ class App:
             if not self._sem_nome:
                 return "Não há gravação para salvar."
             nome = nome.strip()
-            if not nome:
-                return "Informe um nome para a gravação."
-            if any(c in nome for c in "/\\:") or os.path.isreserved(nome):
-                return 'O Windows não aceita esse nome. Evite \\ / : * ? " < > | e ponto no final.'
+            if motivo := motivo_do_nome(nome):
+                return motivo
             try:
                 self._gravacoes.mkdir(exist_ok=True)
                 with open(self._gravacoes / f"{nome}.json", "x", encoding="utf-8") as arquivo:
@@ -206,6 +212,50 @@ class App:
                 return "Não foi possível salvar. Tente um nome mais curto."
             self._sem_nome = None
             self._selecionada = nome
+
+    def _arquivo(self, nome):
+        """Arquivo da gravação, ou None se o nome da página não é de uma gravação."""
+        if isinstance(nome, str) and not motivo_do_nome(nome):
+            return self._gravacoes / f"{nome}.json"
+
+    def renomear(self, nome, novo):
+        """Troca o nome de uma gravação. Devolve o motivo, se for recusado."""
+        with self._trava:
+            novo = novo.strip()
+            if motivo := motivo_do_nome(novo):
+                return motivo
+            origem = self._arquivo(nome)
+            if not origem or not origem.is_file():
+                return "Essa gravação não existe mais."
+            if novo != nome:
+                try:
+                    origem.rename(self._gravacoes / f"{novo}.json")  # recusa destino existente
+                except FileExistsError:
+                    return "Já existe uma gravação com esse nome."
+                except OSError:
+                    if not origem.exists():
+                        return "Essa gravação não existe mais."
+                    return "Não foi possível renomear. Ela pode estar em uso; tente um nome mais curto."
+            if self._selecionada == nome:
+                self._selecionada = novo
+
+    def excluir(self, nome):
+        """Apaga uma gravação. Devolve o motivo, se for recusado."""
+        with self._trava:
+            arquivo = self._arquivo(nome)
+            if not arquivo:
+                return "Essa gravação não existe mais."
+            try:
+                arquivo.unlink()
+            except FileNotFoundError:
+                erro = "Essa gravação não existe mais."
+            except OSError:
+                return "Não foi possível excluir. A gravação pode estar em uso."
+            else:
+                erro = None
+            if self._selecionada == nome:
+                self._selecionada = None
+            return erro
 
     def descartar(self):
         self._sem_nome = None

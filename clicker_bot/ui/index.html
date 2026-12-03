@@ -14,6 +14,12 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+    <filter id="goo" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="borrado"/>
+      <feColorMatrix in="borrado" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9"/>
+    </filter>
+  </svg>
   <main>
     <h1>Gravações</h1>
     <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
@@ -105,15 +111,60 @@
     </form>
   </dialog>
 
-  <template id="modelo-gravacao">
-    <button class="gravacao">
-      <span class="tile">
-        <span class="face"><span class="icone" aria-hidden="true">ads_click</span></span>
-        <span class="selo icone" aria-hidden="true">check</span>
-      </span>
-      <span class="nome"></span>
-      <span class="detalhes"></span>
+  <dialog id="renomear" aria-labelledby="titulo-renomear">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">edit</span>
+        <h2 id="titulo-renomear">Renomear gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <label>Nome<input name="nome" autocomplete="off" placeholder="Ex.: Abrir o caixa"></label>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Renomear</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="excluir" class="perigo" aria-labelledby="titulo-excluir">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-excluir">Excluir gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>A gravação <strong class="alvo"></strong> será excluída e não poderá ser recuperada.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Voltar</button>
+        <button class="botao principal">Excluir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="menu" role="menu" aria-label="Ações da gravação" popover="manual">
+    <button type="button" role="menuitem" class="acao" data-acao="renomear" style="--i: 0">
+      <span class="icone" aria-hidden="true">edit</span>Renomear
     </button>
+    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
+      <span class="icone" aria-hidden="true">delete</span>Excluir
+    </button>
+  </div>
+
+  <template id="modelo-gravacao">
+    <div class="gravacao">
+      <span class="gota" aria-hidden="true"><i class="raiz"></i><i class="bolha"></i></span>
+      <button type="button" class="selecionar">
+        <span class="tile">
+          <span class="face"><span class="icone" aria-hidden="true">ads_click</span></span>
+          <span class="selo icone" aria-hidden="true">check</span>
+        </span>
+        <span class="nome"></span>
+        <span class="detalhes"></span>
+      </button>
+      <button type="button" class="engrenagem icone" aria-label="Ações" aria-haspopup="menu" aria-expanded="false">settings</button>
+    </div>
   </template>
   <script src="app.js"></script>
 </body>

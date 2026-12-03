@@ -19,7 +19,7 @@ button { font: inherit; letter-spacing: inherit; color: inherit; background: non
   white-space: nowrap; font-feature-settings: "liga"; user-select: none;
 }
 
-main { padding: 44px 36px 120px; }
+main { padding: 44px 36px 200px; }
 h1 {
   width: fit-content; margin: 0 auto 40px; padding: 16px 36px;
   border: 2px solid var(--primary-color); border-radius: 999px;
@@ -32,11 +32,15 @@ h1 {
 #lista { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
 
 .gravacao {
-  width: 154px; display: flex; flex-direction: column; align-items: center; text-align: center;
+  position: relative; width: 154px;
   animation: entrar .5s var(--ease-spring) both; animation-delay: calc(var(--i) * 45ms);
 }
-.gravacao:focus-visible { outline: none; }
-.gravacao:focus-visible .tile { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
+.selecionar {
+  width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center;
+  touch-action: manipulation; -webkit-touch-callout: none; user-select: none;
+}
+.selecionar:focus-visible { outline: none; }
+.selecionar:focus-visible .tile { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
 .tile {
   position: relative; display: grid; place-items: center;
   width: 150px; height: 150px; border-radius: 37px; border: 2px solid transparent;
@@ -48,26 +52,102 @@ h1 {
   background: var(--tile-gradient); color: var(--duo-ink);
 }
 .face .icone { font-size: 64px; transition: transform .5s var(--ease-spring); }
-.gravacao:is(:hover, :focus-visible) .tile {
+.gravacao:is(:hover, :has(:focus-visible)) .tile {
   border-color: var(--primary-color); transform: translateY(-6px);
   box-shadow: 0 12px 26px -8px rgba(0, 0, 0, .7), 0 0 22px 1px rgba(var(--glow-rgb), .55);
 }
-.gravacao:is(:hover, :focus-visible) .face .icone { transform: scale(1.08); }
-.gravacao[aria-pressed="true"] .tile { border-color: var(--primary-color); box-shadow: var(--glow-strong); }
-.gravacao:active .tile { transform: translateY(-2px) scale(.97); transition-duration: .18s; }
+.gravacao:is(:hover, :has(:focus-visible)) .face .icone { transform: scale(1.08); }
+.selecionar[aria-pressed="true"] .tile { border-color: var(--primary-color); box-shadow: var(--glow-strong); }
+.selecionar:active .tile { transform: translateY(-2px) scale(.97); transition-duration: .18s; }
 .selo {
   position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%;
   display: grid; place-items: center; font-size: 18px;
   background: var(--face-color); color: var(--on-face-color);
   opacity: 0; transform: scale(.4); transition: opacity .25s ease, transform .4s var(--ease-spring);
 }
-.gravacao[aria-pressed="true"] .selo { opacity: 1; transform: none; }
-.nome { margin-top: 12px; max-width: 100%; font-size: 22px; line-height: 1.15; overflow-wrap: anywhere; }
+.selecionar[aria-pressed="true"] .selo { opacity: 1; transform: none; }
+.nome { margin-top: 14px; max-width: 100%; font-size: 22px; line-height: 1.15; overflow-wrap: anywhere; }
 .detalhes {
   margin-top: 4px; font-size: 16px; color: var(--terciary-color);
   opacity: 0; transform: translateY(-6px); transition: opacity .3s ease, transform .4s var(--ease-out);
 }
-.gravacao:is(:hover, :focus-visible) .detalhes { opacity: 1; transform: none; }
+.gravacao:is(:hover, :has(:focus-visible)) .detalhes { opacity: 1; transform: none; }
+
+
+/* menu em gota: a engrenagem desgruda do canto do tile como uma gota (filtro goo em #goo) */
+.selecionar { position: relative; z-index: 1; }
+.gota {
+  position: absolute; z-index: 0; left: -40px; top: -40px; width: 250px; height: 300px; display: none;
+  pointer-events: none; filter: url(#goo) drop-shadow(0 0 7px rgba(var(--glow-rgb), .55));
+}
+.viva .gota { display: block; }
+.gota i { position: absolute; border-radius: 50%; background: var(--primary-color); }
+.gota .raiz { left: 172px; top: 166px; width: 18px; height: 18px; transform: scale(0); }
+.gota .bolha { left: 170px; top: 198px; width: 38px; height: 38px; opacity: 0; }
+.engrenagem {
+  position: absolute; z-index: 2; left: 130px; top: 158px; display: grid; place-items: center;
+  width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--primary-color);
+  background: var(--primary-dark-color); box-shadow: var(--glow-soft); font-size: 21px; color: var(--text-color);
+  opacity: 0; pointer-events: none;
+  transition: scale .4s var(--ease-spring), rotate .5s var(--ease-spring), box-shadow .4s var(--ease-out);
+}
+.gravacao:is(:hover, :has(:focus-visible), .aberto) .engrenagem { opacity: 1; pointer-events: auto; }
+.engrenagem:hover { scale: 1.1; box-shadow: var(--glow-strong); }
+.engrenagem:active { scale: .94; transition-duration: .18s; }
+.gravacao.aberto .engrenagem { rotate: 90deg; box-shadow: var(--glow-strong); }
+.engrenagem:focus-visible { outline-offset: 4px; }
+
+/* sair do tile: a raiz estica a ponte, a gota se solta e a ponte rompe; voltar faz o caminho inverso */
+.gravacao:is(:hover, :has(:focus-visible), .aberto) .engrenagem { animation: gota-sai .46s var(--ease-out) both; }
+.gravacao:is(:hover, :has(:focus-visible), .aberto) .raiz { animation: raiz-sai .7s ease-in-out both; }
+.gravacao:is(:hover, :has(:focus-visible), .aberto) .bolha { animation: bolha-sai .7s ease-in-out both; }
+.viva:not(:hover, :has(:focus-visible), .aberto) .engrenagem { animation: gota-volta .45s var(--ease-in-out); }
+.viva:not(:hover, :has(:focus-visible), .aberto) .raiz { animation: raiz-volta .5s ease-in-out; }
+.viva:not(:hover, :has(:focus-visible), .aberto) .bolha { animation: bolha-volta .5s ease-in-out; }
+@keyframes gota-sai { from { opacity: 0; transform: translate(-8px, -42px) scale(.45); } 25% { opacity: 1; } }
+@keyframes gota-volta { from { opacity: 1; } 70% { opacity: 1; } to { opacity: 0; transform: translate(-8px, -42px) scale(.45); } }
+@keyframes raiz-sai { 0% { transform: scale(0); } 15%, 35% { transform: scale(1); } 65% { transform: scale(0); } }
+@keyframes raiz-volta { 0% { transform: scale(0); } 55% { transform: scale(1); } 100% { transform: scale(0); } }
+@keyframes bolha-sai {
+  0% { opacity: 1; transform: translate(-8px, -42px) scale(.45); animation-timing-function: var(--ease-out); }
+  65% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: none; }
+}
+@keyframes bolha-volta {
+  0% { opacity: 0; transform: none; }
+  15% { opacity: 1; }
+  90% { opacity: 1; transform: translate(-8px, -42px) scale(.45); }
+  100% { opacity: 0; transform: translate(-8px, -42px) scale(.45); }
+}
+@media (prefers-reduced-motion: reduce) { .gota { display: none !important; } }
+
+#menu {
+  inset: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; color: inherit;
+  min-width: 156px; flex-direction: column-reverse; gap: 8px;
+}
+#menu:popover-open { display: flex; }
+#menu { --sentido: 1; }
+#menu[data-sentido="abaixo"] { flex-direction: column; --sentido: -1; }
+.acao {
+  display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 18px 0 14px; border-radius: 999px;
+  background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(var(--ink-rgb), .07);
+  font-size: 17px; font-weight: 600; white-space: nowrap; color: var(--text-color);
+  animation: gota-entrar .5s var(--ease-spring) backwards; animation-delay: calc(var(--i) * 45ms + 40ms);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease;
+}
+.acao .icone { font-size: 20px; }
+.acao:is(:hover, :focus-visible) {
+  transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft);
+}
+.acao:active { transform: scale(.97); transition-duration: .18s; }
+.acao.destrutiva { color: var(--danger-soft-color); border-color: var(--danger-color); }
+.acao.destrutiva .icone { color: var(--danger-color); }
+.acao.destrutiva:is(:hover, :focus-visible) {
+  border-color: var(--danger-color); box-shadow: 0 0 18px 1px color-mix(in srgb, var(--danger-color) 35%, transparent);
+}
+#menu.saindo .acao { animation: gota-sair .25s var(--ease-in-out) forwards; animation-delay: calc(var(--i) * 25ms); }
 
 #rolagem {
   position: fixed; top: 0; right: 4px; width: 5px; border-radius: 999px;
@@ -232,6 +312,12 @@ dialog footer .restaurar { margin-right: auto; padding: 0 12px 0 10px; display: 
 .restaurar .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
 .restaurar:hover .icone { transform: rotate(-180deg); }
 
+@keyframes gota-entrar {
+  from { opacity: 0; transform: translateY(calc(var(--sentido, 1) * (var(--i) + 1) * 44px)) scale(.45); }
+}
+@keyframes gota-sair {
+  to { opacity: 0; transform: translateY(calc(var(--sentido, 1) * (var(--i) + 1) * 44px)) scale(.45); }
+}
 @keyframes entrar { from { opacity: 0; transform: translateY(14px) scale(.92); } }
 
 @media (prefers-reduced-motion: reduce) {

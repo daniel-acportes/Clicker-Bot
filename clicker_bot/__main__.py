@@ -36,7 +36,8 @@ def mostrar(evento, dados):
     else:
         if evento == "fim":
             winsound.Beep(587, 120)
-        user32.ShowWindow(alca, SW_RESTORE)
+        if user32.IsIconic(alca):  # em uma janela maximizada, restaurar a diminuiria
+            user32.ShowWindow(alca, SW_RESTORE)
         user32.SetForegroundWindow(alca)
     janela.run_js(f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})")
 

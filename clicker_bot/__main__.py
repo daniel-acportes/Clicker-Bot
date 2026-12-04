@@ -101,8 +101,8 @@ def mostrar(evento, dados):
             na_frente = user32.GetForegroundWindow() == alca()
             user32.ShowWindow(alca(), SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
         bipe(880)
-    elif evento == "notificacao":  # um agendamento cancelado: a página não precisa saber
-        notificar(dados)
+    elif evento == "notificacao":  # um aviso ou um cancelamento de agendamento: a página só sabe se o usuário clicar
+        notificar(dados["texto"], dados if "agendamento" in dados else None)
         return
     else:
         if evento == "fim":
@@ -133,16 +133,29 @@ def criar_icone():
         item.Click += trocar_inicio_com_o_windows
     menu.Items.Add("Sair").Click += lambda *_: Thread(target=sair).start()
     icone.MouseClick += lambda _, e: e.Button == MouseButtons.Left and fila.submit(abrir)
-    icone.BalloonTipClicked += lambda *_: fila.submit(abrir)
+    icone.BalloonTipClicked += lambda *_: fila.submit(ao_clicar_no_balao)
     icone.Visible = True
     janela.native.FormClosing += ao_fechar
     Thread(target=conferir_agendamentos, daemon=True).start()  # só aqui o aviso de um arquivo danificado tem como aparecer
 
 
-def notificar(texto):
+def ao_clicar_no_balao():
+    """Abre a janela e, se o balão era o aviso de um agendamento, leva a página ao "Não rodar desta vez"."""
+    abrir()
+    aviso = balao_de_agendamento
+    agendamento = aviso and next((a for a in app.agendamentos() if a["id"] == aviso["agendamento"]), None)
+    if agendamento:
+        dados = {"id": agendamento["id"], "ocorrencia": aviso["ocorrencia"], "nome": agendamento["nome"], "hora": agendamento["hora"]}
+        janela.run_js(f"aoNotificar('agendamento', {json.dumps(dados)})")
+
+
+def notificar(texto, agendamento=None):
+    """`agendamento`: {"agendamento", "ocorrencia"} se o balão é o aviso de um agendamento."""
+    global balao_de_agendamento
     from System import Action
     from System.Windows.Forms import ToolTipIcon
 
+    balao_de_agendamento = agendamento  # o clique vale para o último balão mostrado
     janela.native.BeginInvoke(Action(lambda: icone.ShowBalloonTip(10000, TITULO, texto, ToolTipIcon.Warning)))
 
 
@@ -209,7 +222,7 @@ def mostrar_com_tema():
 
 
 pedido_de_abrir = unica_copia()
-saindo, icone, instalador = False, None, None
+saindo, icone, instalador, balao_de_agendamento = False, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
 app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar)

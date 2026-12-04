@@ -1,12 +1,20 @@
 r"""Salva em capturas/ prints das telas principais, no escuro e no claro, com dados fictícios.
 Fora da suíte; rode com: .venv\Scripts\python -m pytest -q -n 4 tests/capturas.py"""
 
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 PASTA = Path(__file__).parent.parent / "capturas"
 GRAVACAO, FLUXOS = "#lista .selecionar", "#botao-fluxos"
+AGENDA, NOVO = "#botao-agendamentos", "#novo-agendamento"
+AGORA = datetime(2026, 12, 4, 7, 0)  # a hora do dispositivo falso; a página a usa também (ver `agendar`)
+# o clique no aviso do Windows: o __main__ manda isto à página
+AVISO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """(async () => { const [a] = await api().agendamentos();
+    aoNotificar("agendamento", { id: a.id, ocorrencia: a.proxima, nome: a.nome, hora: a.hora }); })()"""
+)
 PARTICIONADA = "#lista .particao .selecionar"
 
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
@@ -34,8 +42,16 @@ TELAS = {
     "editar-fluxo-particao": [FLUXOS, "#lista-fluxos .particao .selecionar", "#lista-fluxos .particao .engrenagem", "[data-acao=editar]"],
     "renomear-particao": ["#lista .particao:not(.vazia) .renomear-particao"],
     "excluir-particao": ["#lista .particao.vazia .excluir-particao"],
+    # com agendamentos (ver `agendar`): um ligado, um de data, um pausado só desta vez e um desligado
+    "agendamentos": [AGENDA],
+    "agendamento-novo": [AGENDA, NOVO, "#agendamento .dias-semana label:has-text('Seg')", "#agendamento .alvos .opcao"],
+    "agendamento-data": [AGENDA, NOVO, "#agendamento label:has-text('Data única')", "#agendamento .dia[data-data='2026-12-12']"],
+    "agendamento-desligar": [AGENDA, ".agendamento:has(.hora:text('07:30')) .chave"],
+    "agendamento-aviso": [AVISO],
+    "agendamento-excluir": [AGENDA, ".agendamento:has(.hora:text('09:00')) .abrir", "#agendamento .excluir-agendamento"],
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
+COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
 ESTREITAS = {"particoes-trilha": {"width": 560, "height": 720}}  # a trilha estoura e ganha as setas
 
 
@@ -56,6 +72,21 @@ def particionar(app, tela):
     app.excluir_fluxo("Temporário")
 
 
+def agendar(app):
+    """07:30 nos dias úteis (ligado), 09:00 de uma data (ligado), 18:30 pausado só hoje e 22:00 nos fins de semana (desligado)."""
+    base = {"data": None, "repeticoes": 1, "antecedencia": 5}
+    for dados in (
+        {"hora": "07:30", "dias": [0, 1, 2, 3, 4], "tipo": "gravacao", "nome": "Abrir planilha"},
+        {"hora": "09:00", "dias": None, "data": "2026-12-11", "tipo": "gravacao", "nome": "Relatório", "repeticoes": 3},
+        {"hora": "18:30", "dias": [0, 2, 4], "tipo": "fluxo", "nome": "Fechamento do dia"},
+        {"hora": "22:00", "dias": [5, 6], "tipo": "gravacao", "nome": "Baixar notas"},
+    ):
+        assert app.salvar_agendamento(base | dados) is None
+    ids = [a["id"] for a in app.agendamentos()]
+    app.pular_agendamento(ids[2])
+    app.ligar_agendamento(ids[3], False)
+
+
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
 def test_captura(abrir_parado, criar, criar_fluxo, app, tela, modo):
@@ -64,13 +95,21 @@ def test_captura(abrir_parado, criar, criar_fluxo, app, tela, modo):
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
     if tela in COM_PARTICOES:
         particionar(app, tela)
+    if tela in COM_AGENDAMENTOS:
+        agendar(app)
     pagina = abrir_parado(color_scheme=modo, viewport=ESTREITAS.get(tela, {"width": 1000, "height": 720}))
+    if tela in COM_AGENDAMENTOS:
+        pagina.clock.set_fixed_time(AGORA)  # a página mostra "falta quanto" e o calendário a partir da hora dela
     for passo in TELAS[tela]:
-        if isinstance(passo, tuple) and len(passo) == 3:  # (seletor, "select", valor): escolhe a opção
+        if callable(passo):
+            passo(pagina)
+        elif isinstance(passo, tuple) and len(passo) == 3:  # (seletor, "select", valor): escolhe a opção
             pagina.locator(passo[0]).select_option(passo[2])
         elif isinstance(passo, tuple):  # (seletor, texto): digita no campo
             pagina.locator(passo[0]).fill(passo[1])
         else:
             pagina.locator(passo).first.click()
+    if tela == "agendamentos":
+        pagina.mouse.move(960, 300)  # sem o rótulo da aba sobre o primeiro cartão
     pagina.wait_for_timeout(200)  # a grade de ícones chega do App um instante depois
     pagina.screenshot(path=PASTA / f"{tela}-{'escuro' if modo == 'dark' else 'claro'}.png", animations="disabled")

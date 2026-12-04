@@ -5,13 +5,14 @@ import re
 import shutil
 from contextlib import suppress
 from copy import deepcopy
+from datetime import timedelta
 from itertools import count
 from pathlib import Path
 from secrets import token_hex
 from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
-from clicker_bot import VERSAO, agendamentos, atualizacao
+from clicker_bot import VERSAO, agendamentos, atualizacao, historico
 
 CAMPOS = {
     "movimento": {"x": int, "y": int},
@@ -38,6 +39,8 @@ ARQUIVO_TERMOS = Path(__file__).parent / "ui" / "icones_pt.json"  # nome do íco
 ICONES_PADRAO = {"gravacao": "ads_click", "fluxo": "account_tree"}
 TIPOS = tuple(ICONES_PADRAO)  # as abas: cada uma tem os próprios itens e as próprias partições
 SEM_DADOS = {tipo: {"icone": icone, "particao": None} for tipo, icone in ICONES_PADRAO.items()}  # item sem entrada no organizacao.json
+AVISO_FINAL = timedelta(seconds=30)  # o segundo aviso, e quanto um atrasado espera depois de avisar
+TOLERANCIA = timedelta(seconds=5)  # atraso do próprio relógio de 1 s: não é atraso
 MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
@@ -289,7 +292,7 @@ class App:
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" (texto), que o Windows sempre mostra. `instalar(arquivo)` fecha o app e instala a versão nova.
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova.
     """
 
     def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen):
@@ -309,6 +312,8 @@ class App:
         self._execucao = None  # thread enquanto executa
         self._arquivo_agendamentos = pasta / "agendamentos.json"
         self._motivos = {}  # id do agendamento -> o que impediu a ocorrência que espera para rodar
+        self._esperas = {}  # id -> (ocorrência, desde quando) de um atrasado que avisou e espera 30 s para começar
+        self._avisados = set()  # (id, ocorrência, "antes" | "final"): cada aviso sai uma vez por ocorrência
         self._aviso_inicial = None
         try:
             self._agendamentos = agendamentos.ler(self._arquivo_agendamentos)
@@ -324,6 +329,9 @@ class App:
         self._icones = {*self._nomes_de_icones, *ICONES_PADRAO.values()}
         config = ler_config(self._config)
         self._tema = tema_salvo(config.get("tema"))
+        self._fotos = config.get("fotos") if type(config.get("fotos")) is bool else True
+        self._historico = historico.Historico(pasta, escrever_json)
+        self._registro = None  # o da última execução
         salvos = config.get("atalhos")
         self._atalhos = ATALHOS  # nunca alterado: cada troca cria outro dicionário
         if (
@@ -440,6 +448,40 @@ class App:
     def atalhos(self):
         return self._atalhos
 
+    def historico(self):
+        """As execuções da mais recente para a mais antiga: {id, tipo, nome, inicio, duracao, agendado, resultado, motivo, fotos}."""
+        return self._historico.listar()
+
+    def fotos_da_execucao(self, id):
+        """As fotos da execução por tempo: {arquivo, tempo, area, cliques: [[x, y], ...]}."""
+        return self._historico.fotos(id)
+
+    def foto(self, id, arquivo):
+        """A foto como "data:image/jpeg;base64,...", ou None."""
+        return self._historico.foto(id, arquivo)
+
+    def fotos_ligadas(self):
+        return self._fotos
+
+    def ligar_fotos(self, ligadas):
+        """Vale a partir da próxima execução. Devolve o motivo, se for recusado."""
+        if type(ligadas) is not bool:
+            return "Escolha ligar ou desligar as fotos."
+        with self._trava:
+            try:
+                escrever_json(self._config, ler_config(self._config) | {"fotos": ligadas})
+            except OSError:
+                return "Não foi possível salvar a escolha das fotos."
+            self._fotos = ligadas
+
+    def apagar_historico(self):
+        """Devolve o motivo, se for recusado."""
+        with self._trava:
+            if self._execucao:
+                return "Não dá para apagar o histórico durante uma execução."
+            if not self._historico.apagar():
+                return "Não foi possível apagar tudo. Algum arquivo do histórico pode estar em uso."
+
     def tema(self):
         return dict(self._tema)
 
@@ -536,12 +578,13 @@ class App:
             if aviso:
                 self._notificar("aviso", aviso)
                 return
-            self._iniciar(passos, repeticao, self._selecao[0] == "fluxo")
+            self._iniciar(passos, repeticao, self._selecao[0] == "fluxo", self._selecao[1])
 
-    def _iniciar(self, passos, repeticao, em_fluxo, agendado=None):
+    def _iniciar(self, passos, repeticao, em_fluxo, nome, agendado=None):
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um."""
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
+        self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
         args = (passos, repeticao, self._parar, self._interromper, self._notificar("inicio"), agendado)
         self._execucao = Thread(target=self._rodar, args=args, daemon=True)
         self._execucao.start()
@@ -970,7 +1013,8 @@ class App:
             while not antigo and self._achar(novo["id"]):  # id curto: confere antes de usar
                 novo["id"] = token_hex(4)
             novos = [novo if a["id"] == id else a for a in self._agendamentos] + ([] if antigo else [novo])
-            self._motivos.pop(novo["id"], None)
+            self._esquecer(novo["id"])
+            self._avisados = {a for a in self._avisados if a[0] != novo["id"]}
             if not self._guardar(novos):
                 return "Não foi possível salvar os agendamentos."
 
@@ -1002,6 +1046,25 @@ class App:
                 return "Não há próxima ocorrência para pular."
             return self._mudar_agendamento(id, {"pular": seguinte if pular else None})
 
+    def nao_rodar(self, id, ocorrencia):
+        """Não roda a ocorrência (ISO local) de um aviso: a que ainda vem é pulada; a que chegou e espera é dada por tratada.
+        Devolve o motivo, se já começou, já passou ou deixou de valer."""
+        with self._trava:
+            agendamento, agora = self._achar(id), self._dispositivo.hora()
+            if not agendamento:
+                return "Esse agendamento não existe mais."
+            try:
+                quando = agendamentos.instante(ocorrencia)
+            except (TypeError, ValueError):
+                return "Essa ocorrência não existe mais."
+            if quando > agora:
+                if self._visto(agendamento, agora)["seguinte"] != quando.isoformat():
+                    return "Essa ocorrência não vai mais rodar."
+                return self.pular_agendamento(id)
+            if not (agendamento["ligado"] and agendamentos.ultima(agendamento, agora) == quando > agendamentos.instante(agendamento["feito_ate"])):
+                return "Essa ocorrência já começou ou já passou."
+            self._tratar(id, quando)
+
     def _renomear_agendamentos(self, tipo, nome, novo):
         """Troca `nome` por `novo` (None: exclui) nos agendamentos do `tipo`."""
         achou = lambda a: a["tipo"] == tipo and a["nome"].casefold() == nome.casefold()  # noqa: E731
@@ -1010,37 +1073,74 @@ class App:
             self._notificar("aviso", "Não foi possível atualizar os agendamentos.")
 
     def conferir_agendamentos(self):
-        """Roda, adia (até 10 minutos) ou cancela os agendamentos cujo horário chegou. Uma thread o chama a cada segundo."""
+        """Avisa, roda, adia (até 10 minutos) ou cancela os agendamentos. Uma thread o chama a cada segundo."""
         with self._trava:
             if self._aviso_inicial:
                 aviso, self._aviso_inicial = self._aviso_inicial, None
                 self._notificar("aviso", aviso)
             agora = self._dispositivo.hora()
+            self._avisar_antes(agora)
             pendentes = []  # só a ocorrência mais recente de cada um: as outras se perderam
             for a in self._agendamentos:
                 quando = a["ligado"] and agendamentos.ultima(a, agora)
                 if quando and quando > agendamentos.instante(a["feito_ate"]):
                     pendentes.append((quando, a))
             for quando, a in sorted(pendentes, key=lambda p: p[0]):
-                rotulo = f'O agendamento das {int(a["hora"][:2])}:{a["hora"][3:]} de "{a["nome"]}"'
                 if a["pular"] and agendamentos.instante(a["pular"]) == quando:
                     self._tratar(a["id"], quando)
                     continue
+                esperando = self._esperas.get(a["id"], (None, None))
                 motivo = None
-                if agora - quando > agendamentos.JANELA:
+                if esperando[0] == quando:  # já avisou: o limite de 10 minutos valeu para quando ficou livre
+                    if impedimento := self._impedimento():
+                        self._esquecer(a["id"], impedimento)
+                        continue
+                    if agora - esperando[1] < AVISO_FINAL:
+                        continue
+                elif agora - quando > agendamentos.JANELA:
                     motivo = self._motivos.get(a["id"], "o PC ou o app estava desligado")
                 elif impedimento := self._impedimento():
                     self._motivos[a["id"]] = impedimento
                     continue
-                else:
+                elif a["antecedencia"] and (a["id"] in self._motivos or agora - quando > TOLERANCIA):
+                    self._esperas[a["id"]] = quando, agora
+                    self._avisar(a, quando, AVISO_FINAL, maiusculas=True)
+                    continue
+                if not motivo:
                     passos, repeticao, aviso = self._preparar(a["tipo"], a["nome"], a["repeticoes"])
                     motivo = aviso and aviso[0].lower() + aviso[1:].rstrip(".")
                 if not self._tratar(a["id"], quando) and not motivo:  # gravar antes de rodar: é o que impede rodar em dobro
                     motivo = "não foi possível gravar os agendamentos"
                 if motivo:
-                    self._notificar("notificacao", f"{rotulo} não rodou: {motivo}.")
+                    self._notificar("notificacao", {"texto": f"{self._rotulo(a)} não rodou: {motivo}."})
                 else:
-                    self._iniciar(passos, repeticao, a["tipo"] == "fluxo", rotulo)
+                    self._iniciar(passos, repeticao, a["tipo"] == "fluxo", a["nome"], self._rotulo(a))
+
+    @staticmethod
+    def _rotulo(a):
+        return f'O agendamento das {int(a["hora"][:2])}:{a["hora"][3:]} de "{a["nome"]}"'
+
+    def _avisar(self, a, quando, falta, maiusculas=False):
+        """O balão "vai rodar em ..." com o que falta de verdade; o Windows leva o clique ao "Não rodar desta vez"."""
+        segundos = math.ceil(falta.total_seconds())
+        n, unidade = (math.ceil(segundos / 60), "minuto") if segundos >= 60 else (segundos, "segundo")
+        texto = f"{self._rotulo(a)} vai rodar em {n} {unidade}{'s' * (n > 1)}."
+        dados = {"texto": texto.upper() if maiusculas else texto, "agendamento": a["id"], "ocorrencia": quando.isoformat()}
+        self._notificar("notificacao", dados)
+
+    def _avisar_antes(self, agora):
+        """Avisa na antecedência escolhida e de novo a 30 segundos, nunca de um desligado ou pulado (`_visto`)."""
+        self._avisados = {k for k in self._avisados if k[1] > agora}
+        for a in self._agendamentos:
+            proxima = a["antecedencia"] and self._visto(a, agora)["proxima"]
+            if not proxima:
+                continue
+            quando = agendamentos.instante(proxima)
+            falta = quando - agora
+            qual = "final" if falta <= AVISO_FINAL else "antes" if falta <= timedelta(minutes=a["antecedencia"]) else None
+            if qual and (a["id"], quando, qual) not in self._avisados:
+                self._avisados.add((a["id"], quando, qual))
+                self._avisar(a, quando, falta, maiusculas=qual == "final")
 
     def _impedimento(self):
         """O que impede de executar agora, ou None."""
@@ -1053,12 +1153,19 @@ class App:
         if self._sem_nome:
             return "uma gravação sem nome estava esperando"
 
+    def _esquecer(self, id, motivo=None):
+        """Esquece a espera de 30 s do agendamento e o que o impediu; com `motivo`, é ele que passa a valer."""
+        self._esperas.pop(id, None)
+        self._motivos.pop(id, None)
+        if motivo:
+            self._motivos[id] = motivo
+
     def _tratar(self, id, quando):
         """Dá a ocorrência por tratada (rodou, cancelou ou pulou) e grava. Na memória vale mesmo se a gravação falhar,
         para não repetir; um de data única fica desligado."""
         a = self._achar(id)
         pular = a["pular"] if a["pular"] and agendamentos.instante(a["pular"]) > quando else None
-        self._motivos.pop(id, None)
+        self._esquecer(id)
         return self._guardar(
             [a | {"feito_ate": quando.isoformat(), "pular": pular, "ligado": a["ligado"] and bool(a["dias"])} if b is a else b for b in self._agendamentos],
             manter=True,
@@ -1121,6 +1228,8 @@ class App:
         if execucao:
             self._pedir_parada()
             execucao.join()  # sem segurar a trava: a execução a pede ao terminar
+        if self._registro:
+            self._registro.esperar(1)  # a foto em andamento não pode segurar o fechamento
         with self._trava:
             if self._etapas is not None:
                 self._terminar_gravacao(pelo_app=True)
@@ -1182,12 +1291,18 @@ class App:
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
-        presas, aviso = {}, {}
+        presas, aviso, registro = {}, {}, self._registro
+        resultado, motivo = "terminou", None
         try:
             self._tocar(passos, repeticao, parar, interromper, presas)
+            if parar.is_set():
+                resultado = "interrompida"
         except Exception as erro:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
+            resultado, motivo = "erro", str(erro)
         self._soltar(presas)
+        if registro:
+            registro.terminar(resultado, motivo)
         with self._trava:
             self._execucao = None
         self._notificar("fim", aviso | ({"agendado": True} if agendado else {}))
@@ -1226,6 +1341,8 @@ class App:
             if "pressionar" in etapa:
                 if etapa["pressionar"]:
                     presas[identidade(etapa)] = etapa
+                    if etapa["tipo"] == "botao" and self._registro:
+                        self._registro.clique(etapa["x"], etapa["y"])
                 else:
                     presas.pop(identidade(etapa), None)
         fim = inicio + dados["duracao"] / velocidade

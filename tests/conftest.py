@@ -39,6 +39,9 @@ class DispositivoFalso:
         self.esperando_soltar = False
         self.hora_local = datetime(2026, 12, 4, 7, 0)  # uma sexta-feira
         self.bloqueada = False  # a tela está bloqueada
+        self.fotos = []  # arquivos que `fotografar` recebeu
+        self.falhar_na_foto = False
+        self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
 
     def agora(self):
         return self.relogio
@@ -51,6 +54,15 @@ class DispositivoFalso:
 
     def resolucao(self):
         return self.tela
+
+    def fotografar(self, arquivo):
+        self.fotos.append(arquivo)
+        if self.foto_lenta:
+            self.foto_lenta.wait(5)
+        if self.falhar_na_foto:
+            raise OSError("falha na foto")
+        arquivo.write_bytes(b"jpeg")
+        return [0, 0, 1920, 1080]
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self.atalhos, self.ao_atalho = atalhos, ao_atalho

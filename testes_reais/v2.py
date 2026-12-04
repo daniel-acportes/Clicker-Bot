@@ -25,7 +25,7 @@ def teste():
         def clicar(sel,i=0): lib.clique(*ponto(sel,i)); time.sleep(.7)
         ordem=lambda: js("[...document.querySelectorAll('.nome-item')].map(e=>e.textContent).join()")
         clicar('[data-aba=fluxos][role=tab]'); clicar('#novo-fluxo'); lib.toque(0x46)
-        clicar('.opcao',0); clicar('.opcao',1); confere('montou',ordem()=='dois,um',ordem())
+        clicar('#gravacoes-salvas .opcao',0); clicar('#gravacoes-salvas .opcao',1); confere('montou',ordem()=='dois,um',ordem())
         def arrastar():
             (x,y),(_,y2)=ponto('.alca',1),ponto('.alca',0); lib.u.SetCursorPos(x,y); time.sleep(.1); mouse(2)
             for k in range(1,11): lib.u.SetCursorPos(x,round(y+(y2-12-y)*k/10)); time.sleep(.03)

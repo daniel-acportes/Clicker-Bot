@@ -27,6 +27,12 @@
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
       <div id="lista-fluxos" data-itens=".gravacao"></div>
     </section>
+    <section id="aba-agendamentos" role="tabpanel" aria-labelledby="botao-agendamentos" hidden>
+      <h1>Agendamentos</h1>
+      <p id="proximo" role="status" hidden><span class="icone" aria-hidden="true">schedule</span><span class="texto"></span></p>
+      <p id="vazio-agendamentos">Nenhum agendamento ainda. Use o botão + para executar uma gravação ou um fluxo em um horário.</p>
+      <div id="lista-agendamentos" data-itens=".agendamento"></div>
+    </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
@@ -57,6 +63,9 @@
     <button type="button" role="tab" id="botao-fluxos" class="aba" data-aba="fluxos" aria-selected="false" aria-controls="aba-fluxos" tabindex="-1">
       <span class="icone" aria-hidden="true">account_tree</span><span class="nome-aba">Fluxos</span>
     </button>
+    <button type="button" role="tab" id="botao-agendamentos" class="aba" data-aba="agendamentos" aria-selected="false" aria-controls="aba-agendamentos" tabindex="-1">
+      <span class="icone" aria-hidden="true">alarm</span><span class="nome-aba">Agendamentos</span>
+    </button>
   </div>
   <div id="flutuantes" data-aba="gravacoes">
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
@@ -77,6 +86,13 @@
       <span class="rotulo" id="sobre-novo-fluxo">
         <strong>Novo fluxo</strong>
         Junte gravações salvas em uma sequência.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">add</span></span>
+    </button>
+    <button id="novo-agendamento" class="flutuante" aria-label="Novo agendamento" aria-describedby="sobre-novo-agendamento">
+      <span class="rotulo" id="sobre-novo-agendamento">
+        <strong>Novo agendamento</strong>
+        Execute uma gravação ou um fluxo em um horário, nos dias que você escolher.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">add</span></span>
     </button>
@@ -267,6 +283,98 @@
     </form>
   </dialog>
 
+  <dialog id="agendamento" aria-labelledby="titulo-agendamento">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">alarm_add</span>
+        <h2 id="titulo-agendamento">Novo agendamento</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel">
+        <fieldset>
+          <legend>Horário</legend>
+          <div class="rodas">
+            <div class="roda" data-roda="hora" role="spinbutton" tabindex="0" autofocus aria-label="Hora" aria-valuemin="0" aria-valuemax="23"><div class="janela"><div class="faixa"></div></div></div>
+            <span class="dois-pontos" aria-hidden="true">:</span>
+            <div class="roda" data-roda="minuto" role="spinbutton" tabindex="0" aria-label="Minuto" aria-valuemin="0" aria-valuemax="59"><div class="janela"><div class="faixa"></div></div></div>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Repetir</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="modo" value="dias" checked>
+              <span class="icone" aria-hidden="true">repeat</span>Semanal</label>
+            <label><input type="radio" name="modo" value="data">
+              <span class="icone" aria-hidden="true">event</span>Data única</label>
+          </div>
+          <div class="dias-semana" role="group" aria-label="Dias da semana">
+            <label title="Segunda-feira"><input type="checkbox" name="dia" value="0">Seg</label>
+            <label title="Terça-feira"><input type="checkbox" name="dia" value="1">Ter</label>
+            <label title="Quarta-feira"><input type="checkbox" name="dia" value="2">Qua</label>
+            <label title="Quinta-feira"><input type="checkbox" name="dia" value="3">Qui</label>
+            <label title="Sexta-feira"><input type="checkbox" name="dia" value="4">Sex</label>
+            <label title="Sábado"><input type="checkbox" name="dia" value="5">Sáb</label>
+            <label title="Domingo"><input type="checkbox" name="dia" value="6">Dom</label>
+          </div>
+          <div class="calendario" role="group" aria-label="Data" hidden></div>
+        </fieldset>
+        <fieldset>
+          <legend>Executar</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="tipo" value="gravacao" checked>
+              <span class="icone" aria-hidden="true">ads_click</span>Gravação</label>
+            <label><input type="radio" name="tipo" value="fluxo">
+              <span class="icone" aria-hidden="true">account_tree</span>Fluxo</label>
+          </div>
+          <div class="salvas rolavel alvos" role="group" aria-label="O que executar"></div>
+          <p class="dica sem-alvos" hidden></p>
+        </fieldset>
+        <div class="duas">
+          <label>Repetições<input type="number" name="repeticoes" min="1" max="99" step="1" inputmode="numeric"></label>
+          <label>Aviso (min antes)<input type="number" name="antecedencia" min="0" max="60" step="1" inputmode="numeric"></label>
+        </div>
+        <p class="dica">As repetições valem no lugar dos ciclos da gravação ou da repetição do fluxo. Com aviso 0, nada é avisado antes.</p>
+      </div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao excluir-agendamento"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="desligar" aria-labelledby="titulo-desligar">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">alarm_off</span>
+        <h2 id="titulo-desligar">Desligar agendamento</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="pergunta"></p>
+      <footer>
+        <button class="botao" value="nao">Desligar de vez</button>
+        <button class="botao principal" value="sim" autofocus>Só desta vez</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="aviso-agendamento" aria-labelledby="titulo-aviso-agendamento">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">notifications_active</span>
+        <h2 id="titulo-aviso-agendamento">Aviso de agendamento</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="pergunta"></p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao nao-rodar">Não rodar desta vez</button>
+        <button class="botao principal" autofocus>Deixar rodar</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="atalhos" aria-labelledby="titulo-atalhos">
     <form method="dialog">
       <header>
@@ -398,6 +506,26 @@
         <span class="detalhes"></span>
       </button>
       <button type="button" class="engrenagem icone" aria-label="Ações" aria-haspopup="menu" aria-expanded="false">settings</button>
+    </div>
+  </template>
+  <template id="modelo-agendamento">
+    <div class="agendamento">
+      <button type="button" class="abrir">
+        <span class="quando"><span class="hora"></span><span class="dias"></span></span>
+        <span class="alvo-bloco">
+          <span class="alvo-tile" aria-hidden="true"><span class="icone"></span></span>
+          <span class="alvo-texto">
+            <span class="alvo-nome"></span>
+            <span class="falta"></span>
+            <span class="mais"></span>
+          </span>
+        </span>
+      </button>
+      <label class="chave"><input type="checkbox" role="switch"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
+      <div class="pausa" hidden>
+        <span class="icone" aria-hidden="true">pause_circle</span><span class="texto"></span>
+        <button type="button" class="botao religar">Religar</button>
+      </div>
     </div>
   </template>
   <template id="modelo-item-fluxo">

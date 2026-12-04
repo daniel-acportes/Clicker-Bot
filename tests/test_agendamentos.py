@@ -31,7 +31,7 @@ def agendar(app, criar, tmp_path):
 
 
 def avisos(notificadas, evento="notificacao"):
-    return [d for e, d in notificadas() if e == evento]
+    return [d["texto"] if e == "notificacao" else d for e, d in notificadas() if e == evento]
 
 
 # ---- quando roda ----

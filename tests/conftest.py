@@ -1,5 +1,6 @@
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Event
@@ -36,9 +37,17 @@ class DispositivoFalso:
         self.soltou.set()
         self.esperas_de_soltar = []  # instante em que cada espera começou
         self.esperando_soltar = False
+        self.hora_local = datetime(2026, 12, 4, 7, 0)  # uma sexta-feira
+        self.bloqueada = False  # a tela está bloqueada
 
     def agora(self):
         return self.relogio
+
+    def hora(self):
+        return self.hora_local
+
+    def tela_bloqueada(self):
+        return self.bloqueada
 
     def resolucao(self):
         return self.tela

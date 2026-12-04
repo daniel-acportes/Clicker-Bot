@@ -101,11 +101,17 @@ def mostrar(evento, dados):
             na_frente = user32.GetForegroundWindow() == alca()
             user32.ShowWindow(alca(), SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
         bipe(880)
+    elif evento == "notificacao":  # um agendamento cancelado: a página não precisa saber
+        notificar(dados)
+        return
     else:
         if evento == "fim":
             bipe(587)
         aviso = dados if evento == "aviso" else dados.get("aviso")
-        if not escondida or not aviso and dados:  # há uma gravação para nomear ou substituir
+        if isinstance(dados, dict) and dados.get("agendado"):  # a janela não volta ao fim de uma execução agendada
+            if aviso:
+                notificar(aviso)
+        elif not escondida or not aviso and dados:  # há uma gravação para nomear ou substituir
             abrir()
         elif aviso:
             notificar(aviso)
@@ -130,6 +136,7 @@ def criar_icone():
     icone.BalloonTipClicked += lambda *_: fila.submit(abrir)
     icone.Visible = True
     janela.native.FormClosing += ao_fechar
+    Thread(target=conferir_agendamentos, daemon=True).start()  # só aqui o aviso de um arquivo danificado tem como aparecer
 
 
 def notificar(texto):
@@ -177,6 +184,13 @@ def procurar_atualizacoes():
     while True:
         app.procurar_atualizacao()
         time.sleep(24 * 60 * 60)
+
+
+def conferir_agendamentos():
+    while not saindo:
+        with suppress(Exception):  # uma exceção não pode matar a thread
+            app.conferir_agendamentos()
+        time.sleep(1)
 
 
 def ouvir_outras_copias():

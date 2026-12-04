@@ -4,6 +4,7 @@ import ctypes
 import math
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from threading import Thread
 
 from pynput import keyboard, mouse
@@ -13,6 +14,8 @@ user32 = ctypes.windll.user32
 user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
 
+SESSAO_ATUAL, DADOS_DA_SESSAO, BLOQUEADA = -1, 25, 0  # do WTSQuerySessionInformation
+QUALIDADE_DA_FOTO = 60
 MARCA = 0x0C11C3E2  # identifica, nos hooks, as entradas geradas pela execução
 VK_PACKET = 0xE7
 TECLA_DESCE = {0x0100, 0x0104}
@@ -64,6 +67,21 @@ class Dispositivo:
 
     def agora(self):
         return time.perf_counter()
+
+    def hora(self):
+        return datetime.now()
+
+    def tela_bloqueada(self):
+        """Bloqueada, a execução clicaria e digitaria em lugar nenhum."""
+        dados, tamanho = ctypes.POINTER(ctypes.c_long)(), ctypes.c_ulong()
+        wts = ctypes.windll.wtsapi32
+        if not wts.WTSQuerySessionInformationW(
+            None, SESSAO_ATUAL, DADOS_DA_SESSAO, ctypes.byref(dados), ctypes.byref(tamanho)
+        ):
+            return False
+        estado = dados[4]  # SessionFlags, depois de Level, alinhamento, SessionId e SessionState
+        wts.WTSFreeMemory(dados)
+        return estado == BLOQUEADA
 
     def esperar(self, instante, parar):
         """Espera até `instante` ou até `parar` ser acionado."""
@@ -119,6 +137,35 @@ class Dispositivo:
         """Tamanho da área de trabalho inteira, com todos os monitores."""
         with pixels_fisicos():
             return [user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)]
+
+    def fotografar(self, arquivo):
+        """Salva a tela inteira em JPEG, na metade da resolução. Devolve a área fotografada: [x, y, largura, altura]."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System import Int64
+        from System.Drawing import Bitmap, Graphics
+        from System.Drawing.Drawing2D import InterpolationMode
+        from System.Drawing.Imaging import Encoder, EncoderParameter, EncoderParameters, ImageCodecInfo
+
+        jpeg = next(c for c in ImageCodecInfo.GetImageEncoders() if c.MimeType == "image/jpeg")
+        qualidade = EncoderParameters(1)
+        qualidade.Param[0] = EncoderParameter(Encoder.Quality, Int64(QUALIDADE_DA_FOTO))
+        with pixels_fisicos():
+            x, y, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+            tela, foto = Bitmap(largura, altura), Bitmap(largura // 2, altura // 2)
+            try:
+                da_tela, da_foto = Graphics.FromImage(tela), Graphics.FromImage(foto)
+                da_tela.CopyFromScreen(x, y, 0, 0, tela.Size)
+                da_foto.InterpolationMode = InterpolationMode.HighQualityBilinear
+                da_foto.DrawImage(tela, 0, 0, foto.Width, foto.Height)
+                da_tela.Dispose()
+                da_foto.Dispose()
+                foto.Save(str(arquivo), jpeg, qualidade)
+            finally:
+                tela.Dispose()
+                foto.Dispose()
+        return [x, y, largura, altura]
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self._atalhos, self._ao_atalho = atalhos, ao_atalho

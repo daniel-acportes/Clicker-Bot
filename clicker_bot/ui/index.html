@@ -15,14 +15,28 @@
     </filter>
   </svg>
   <main>
-    <h1>Gravações</h1>
-    <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
-    <div id="lista"></div>
+    <section id="aba-gravacoes" role="tabpanel" aria-labelledby="botao-gravacoes">
+      <h1>Gravações</h1>
+      <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
+      <div id="lista"></div>
+    </section>
+    <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
+      <h1>Fluxos</h1>
+      <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
+    </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
     <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
+  </div>
+  <div id="abas" role="tablist" aria-orientation="vertical" aria-label="Abas"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
+    <button type="button" role="tab" id="botao-gravacoes" class="aba" data-aba="gravacoes" aria-selected="true" aria-controls="aba-gravacoes">
+      <span class="icone" aria-hidden="true">ads_click</span><span class="nome-aba">Gravações</span>
+    </button>
+    <button type="button" role="tab" id="botao-fluxos" class="aba" data-aba="fluxos" aria-selected="false" aria-controls="aba-fluxos" tabindex="-1">
+      <span class="icone" aria-hidden="true">account_tree</span><span class="nome-aba">Fluxos</span>
+    </button>
   </div>
   <div id="flutuantes">
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">

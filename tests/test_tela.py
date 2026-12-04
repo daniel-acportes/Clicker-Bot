@@ -402,11 +402,11 @@ def test_menu_nao_fica_cortado_nem_sob_os_botoes_flutuantes(abrir_parado, criar,
 def test_ultimo_tile_da_linha_com_menu_perto_da_borda_direita(abrir_parado, criar):
     for n in range(6):
         criar(f"g{n}")
-    pagina = abrir_parado(viewport={"width": 400, "height": 700})
+    pagina = abrir_parado(viewport={"width": 456, "height": 700})
     # duas por linha: g1 é o último da linha e fica rente à borda direita
     abrir_menu(pagina, "g1")
     caixa = menu(pagina).bounding_box()
-    assert 0 <= caixa["x"] and caixa["x"] + caixa["width"] <= 400
+    assert 0 <= caixa["x"] and caixa["x"] + caixa["width"] <= 456
 
 
 def test_renomear_pelo_menu_mantem_selecao_e_ordem(abrir_parado, criar, app, tmp_path):
@@ -544,13 +544,13 @@ def test_engrenagem_anuncia_a_gravacao_sem_mudar_o_nome(abrir_parado, criar):
 def test_engrenagem_fica_solta_do_tile_sem_cortar_nem_cobrir_o_vizinho(abrir_parado, criar):
     for n in range(6):
         criar(f"g{n}")
-    pagina = abrir_parado(viewport={"width": 400, "height": 700})  # duas por linha: g1 é o último e fica rente à borda
+    pagina = abrir_parado(viewport={"width": 456, "height": 700})  # duas por linha: g1 é o último e fica rente à borda
     for nome, vizinho in (("g0", "g1"), ("g1", "g3")):
         item(pagina, nome).get_by_role("button", name=f"{nome} 1:12").hover()
         gota = engrenagem(pagina, nome).bounding_box()
         tile = item(pagina, nome).locator(".tile").bounding_box()
         assert gota["x"] >= tile["x"] + tile["width"] * 0.7 and gota["y"] >= tile["y"] + tile["height"] - 8, (gota, tile)
-        assert gota["x"] + gota["width"] <= 400
+        assert gota["x"] + gota["width"] <= 456
         for outro in pagina.locator(".tile").all():
             c = outro.bounding_box()
             if c == tile:
@@ -1178,3 +1178,204 @@ def test_gravar_pelo_atalho_fecha_o_popup_de_execucao(abrir_parado, criar, app, 
     expect(popup).to_be_visible()
     dispositivo.atalho_de_gravar()
     expect(popup).to_be_hidden()
+
+
+# ---- barra lateral ----
+
+
+def aba(pagina, nome):
+    return pagina.get_by_role("tab", name=nome)
+
+
+def test_abre_em_gravacoes_com_a_aba_atual_em_face_cheia(abrir_parado):
+    pagina = abrir_parado(color_scheme="dark")
+    gravacoes, fluxos = aba(pagina, "Gravações"), aba(pagina, "Fluxos")
+    expect(gravacoes).to_have_attribute("aria-selected", "true")
+    expect(fluxos).to_have_attribute("aria-selected", "false")
+    face = pagina.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--face-color').trim()")
+    cor = lambda e: e.evaluate("e => getComputedStyle(e).backgroundColor")  # noqa: E731
+    assert cor(gravacoes) == "rgb(242, 242, 242)" and face == "#f2f2f2"
+    assert cor(fluxos) == "rgba(0, 0, 0, 0)"
+    expect(pagina.get_by_role("heading", name="Gravações")).to_be_visible()
+    expect(pagina.get_by_role("heading", name="Fluxos")).to_be_hidden()
+
+
+def test_a_barra_e_uma_pilula_vertical_a_esquerda_e_fica_fixa(abrir_parado, criar):
+    for n in range(12):
+        criar(f"g{n:02}")
+    pagina = abrir_parado(viewport={"width": 1000, "height": 500})
+    barra = pagina.get_by_role("tablist")
+    expect(barra).to_be_visible()
+    antes = barra.bounding_box()
+    assert antes["x"] < 40 and antes["height"] > antes["width"]
+    assert estilo(pagina, "[role=tablist]", "borderRadius") != "0px"
+    pagina.mouse.wheel(0, 600)
+    pagina.wait_for_function("scrollY > 300")
+    assert barra.bounding_box() == antes
+
+
+def test_nome_da_aba_aparece_no_hover_e_no_foco(abrir_parado):
+    pagina = abrir_parado()
+    nome = aba(pagina, "Fluxos").locator(".nome-aba")
+    expect(nome).to_have_css("opacity", "0")
+    aba(pagina, "Fluxos").hover()
+    expect(nome).to_have_css("opacity", "1")
+    pagina.mouse.move(500, 300)
+    expect(nome).to_have_css("opacity", "0")
+    aba(pagina, "Gravações").focus()
+    pagina.keyboard.press("ArrowDown")
+    expect(nome).to_have_css("opacity", "1")
+
+
+def test_fluxos_vazio_convida_a_criar_o_primeiro_sem_botao_de_criar(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_visible()
+    expect(pagina.get_by_role("heading", name="Fluxos")).to_be_visible()
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_hidden()
+    expect(pagina.get_by_role("tab", name="Fluxos")).to_have_attribute("aria-selected", "true")
+    aba(pagina, "Gravações").click()
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_visible()
+    expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_hidden()
+
+
+def test_abas_funcionam_pelo_teclado_com_um_so_tab_stop(abrir_parado):
+    pagina = abrir_parado()
+    expect(aba(pagina, "Fluxos")).to_have_attribute("tabindex", "-1")
+    aba(pagina, "Gravações").focus()
+    pagina.keyboard.press("ArrowDown")
+    expect(aba(pagina, "Fluxos")).to_be_focused()
+    expect(aba(pagina, "Fluxos")).to_have_attribute("aria-selected", "true")
+    expect(aba(pagina, "Gravações")).to_have_attribute("tabindex", "-1")
+    expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_visible()
+    pagina.keyboard.press("ArrowDown")  # dá a volta
+    expect(aba(pagina, "Gravações")).to_be_focused()
+    pagina.keyboard.press("End")
+    expect(aba(pagina, "Fluxos")).to_be_focused()
+    pagina.keyboard.press("Home")
+    expect(aba(pagina, "Gravações")).to_have_attribute("aria-selected", "true")
+
+
+def test_primeiro_tab_continua_caindo_na_primeira_gravacao(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_visible()
+    pagina.keyboard.press("Tab")
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_focused()
+
+
+def test_gravar_so_aparece_em_gravacoes_e_executar_nas_duas(abrir_parado):
+    pagina = abrir_parado()
+    gravar, executar = (pagina.get_by_role("button", name=n, exact=True) for n in ("Gravar", "Executar"))
+    expect(gravar).to_be_visible()
+    aba(pagina, "Fluxos").click()
+    expect(gravar).to_be_hidden()
+    expect(executar).to_be_visible()
+    aba(pagina, "Gravações").click()
+    expect(gravar).to_be_visible()
+    expect(executar).to_be_visible()
+
+
+def test_gravar_entra_e_sai_animado(abrir):
+    pagina = abrir()
+    gravar = pagina.locator("#gravar")
+    expect(gravar).to_have_css("opacity", "1")
+    aba(pagina, "Fluxos").click()
+    pagina.wait_for_timeout(60)
+    assert 0 < float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda saindo
+    expect(gravar).to_be_hidden()
+    aba(pagina, "Gravações").click()
+    pagina.wait_for_timeout(60)
+    assert float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda entrando
+    expect(gravar).to_have_css("opacity", "1")
+
+
+def test_executar_na_aba_de_fluxos_usa_a_gravacao_selecionada(abrir_parado, criar, app):
+    criar("g")
+    app.selecionar("g")
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    pagina.get_by_role("button", name="Executar", exact=True).click()
+    expect(pagina.get_by_role("dialog", name="Executar gravação")).to_be_visible()
+
+
+def test_troca_de_aba_anima_a_saida_e_a_entrada(abrir):
+    pagina = abrir()
+    aba(pagina, "Fluxos").click()
+    pagina.wait_for_timeout(60)
+    painel = pagina.locator("#aba-gravacoes")
+    assert 0 < float(painel.evaluate("e => getComputedStyle(e).opacity")) < 1  # não some de repente
+    expect(painel).to_be_hidden()
+    expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_visible()
+
+
+def test_troca_de_aba_sem_animacao_com_reduced_motion(abrir_parado):
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    expect(pagina.locator("#aba-gravacoes")).to_be_hidden()
+    assert pagina.evaluate("document.getAnimations().length") == 0
+
+
+def test_cada_aba_lembra_a_propria_rolagem(abrir_parado, criar):
+    for n in range(12):
+        criar(f"g{n:02}")
+    pagina = abrir_parado(viewport={"width": 1000, "height": 400})
+    expect(pagina.get_by_role("button", name="g00 1:12")).to_be_visible()
+    pagina.mouse.wheel(0, 500)
+    pagina.wait_for_function("scrollY > 300")
+    visto = pagina.evaluate("scrollY")
+    aba(pagina, "Fluxos").click()
+    expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_visible()
+    assert pagina.evaluate("scrollY") == 0
+    aba(pagina, "Gravações").click()
+    expect(pagina.get_by_role("button", name="g00 1:12")).to_be_attached()
+    assert pagina.evaluate("scrollY") == visto
+
+
+def test_trocar_de_aba_fecha_o_menu(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g")
+    aba(pagina, "Fluxos").click()
+    expect(menu(pagina)).to_be_hidden()
+
+
+def test_gravacao_salva_pelo_atalho_em_fluxos_leva_a_gravacoes(abrir_parado, dispositivo):
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    gravar(dispositivo)
+    modal = pagina.get_by_role("dialog", name="Nova gravação")
+    modal.get_by_label("Nome").fill("Caixa")
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    expect(aba(pagina, "Gravações")).to_have_attribute("aria-selected", "true")
+    expect(pagina.get_by_role("button", name="Caixa")).to_be_visible()
+
+
+def test_descartar_a_gravacao_em_fluxos_nao_troca_de_aba(abrir_parado, dispositivo):
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    gravar(dispositivo)
+    nomear = pagina.get_by_role("dialog", name="Nova gravação")
+    nomear.get_by_role("button", name="Cancelar").click()
+    pagina.get_by_role("dialog", name="Descartar gravação").get_by_role("button", name="Descartar").click()
+    expect(nomear).to_be_hidden()
+    expect(aba(pagina, "Fluxos")).to_have_attribute("aria-selected", "true")
+
+
+@pytest.mark.parametrize("viewport", [{"width": 320, "height": 600}, {"width": 400, "height": 700}, {"width": 1000, "height": 720}])
+def test_a_barra_nao_cobre_gravacoes_titulo_nem_botoes(abrir_parado, criar, viewport):
+    criar("g")
+    pagina = abrir_parado(viewport=viewport)
+    expect(pagina.get_by_role("button", name="g 1:12")).to_be_visible()
+    barra = pagina.get_by_role("tablist").bounding_box()
+    for seletor in ("h1", ".tile", "#opcoes button", "#executar", "#gravar"):
+        for outro in pagina.locator(seletor).locator("visible=true").all():
+            c = outro.bounding_box()
+            assert (
+                barra["x"] + barra["width"] <= c["x"] or c["x"] + c["width"] <= barra["x"]
+                or barra["y"] + barra["height"] <= c["y"] or c["y"] + c["height"] <= barra["y"]
+            ), seletor  # fmt: skip
+    # nada da página vaza para fora da largura
+    assert pagina.evaluate("document.documentElement.scrollWidth <= innerWidth")

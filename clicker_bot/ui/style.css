@@ -27,7 +27,8 @@ button { font: inherit; letter-spacing: inherit; color: inherit; background: non
   white-space: nowrap; font-feature-settings: "liga"; user-select: none;
 }
 
-main { padding: 44px 36px 200px; }
+main { padding: 44px 36px 200px 92px; } /* 92px à esquerda: a barra lateral */
+@media (min-width: 760px) { main { padding-right: 92px; } }
 h1 {
   width: fit-content; margin: 0 auto 40px; padding: 16px 36px;
   border: 2px solid var(--primary-color); border-radius: 999px;
@@ -36,7 +37,10 @@ h1 {
   -webkit-text-stroke: 1px var(--primary-color);
   text-shadow: 0 0 14px rgba(var(--glow-rgb), .8);
 }
-@media (max-width: 520px) { main { padding-top: 88px; } } /* abaixo de #opcoes */
+@media (max-width: 520px) { /* abaixo de #opcoes; o título cabe ao lado da barra */
+  main { padding-top: 88px; }
+  h1 { padding: 12px 24px; font-size: 34px; }
+}
 #opcoes { position: absolute; top: 20px; right: 28px; display: flex; gap: 10px; }
 .redondo {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-size: 24px;
@@ -47,7 +51,7 @@ h1 {
 }
 .redondo:is(:hover, :focus-visible) { border-color: var(--primary-color); transform: translateY(-2px); box-shadow: var(--glow-soft); }
 .redondo:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
-#vazio { text-align: center; color: var(--terciary-color); }
+#vazio, #vazio-fluxos { text-align: center; color: var(--terciary-color); }
 #lista { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
 
 .gravacao {
@@ -175,13 +179,51 @@ h1 {
 }
 #rolagem.visivel { opacity: 1; }
 
-dialog, #aviso, .rotulo {
+dialog, #aviso, .rotulo, .nome-aba {
   background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
   border: 1px solid rgba(var(--ink-rgb), .16);
   box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(var(--ink-rgb), .07);
 }
 
+/* barra lateral: pílula de vidro; o vidro fica num ::before para o rótulo de cada aba ter o próprio blur */
+#abas {
+  position: fixed; z-index: 3; left: 14px; top: 0; bottom: 0; height: fit-content; margin-block: auto;
+  display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 999px; isolation: isolate;
+}
+#abas::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(var(--ink-rgb), .08);
+}
+.aba {
+  position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%;
+  border: 2px solid transparent; color: var(--secondary-color);
+  transition: transform .5s var(--ease-spring), box-shadow .45s var(--ease-out), border-color .35s ease,
+    background-color .3s ease, color .3s ease;
+}
+.aba .icone { font-size: 26px; transition: transform .5s var(--ease-spring); }
+.aba:is(:hover, :focus-visible) { color: var(--text-color); border-color: var(--primary-color); transform: translateY(-2px); box-shadow: var(--glow-soft); }
+.aba:is(:hover, :focus-visible) .icone { transform: scale(1.08); }
+.aba:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
+.aba[aria-selected="true"] { background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-soft); }
+.nome-aba {
+  position: absolute; left: calc(100% + 14px); top: 50%; padding: 8px 16px; border-radius: 999px;
+  font-size: 18px; font-weight: 600; white-space: nowrap; color: var(--text-color); pointer-events: none;
+  opacity: 0; transform: translate(-6px, -50%); transition: opacity .25s ease, transform .4s var(--ease-out);
+}
+.aba:is(:hover, :focus-visible) .nome-aba { opacity: 1; transform: translate(0, -50%); }
+
 #flutuantes { position: fixed; right: 28px; bottom: 28px; display: flex; flex-direction: column; gap: 14px; }
+/* gravar só existe em Gravações: sai encolhendo e o executar desce para o canto (68px + 14px de vão) */
+#gravar {
+  transition: transform .5s var(--ease-spring), border-radius .4s var(--ease-out), box-shadow .45s var(--ease-out), border-color .35s ease,
+    opacity .3s ease, margin-bottom .5s var(--ease-out), visibility 0s;
+}
+#flutuantes[data-aba="fluxos"] #gravar {
+  opacity: 0; visibility: hidden; pointer-events: none; margin-bottom: -82px; transform: scale(.6);
+  transition: transform .25s var(--ease-in-out), opacity .25s var(--ease-in-out), margin-bottom .25s var(--ease-in-out), visibility 0s .25s;
+}
 .flutuante {
   position: relative; display: grid; place-items: center; width: 68px; height: 68px; border-radius: 17px;
   border: 2px solid transparent; background: var(--primary-dark-opacity-color);

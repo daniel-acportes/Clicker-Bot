@@ -217,6 +217,7 @@ async function nomear() {
   while (await abrir(modal) !== "ok") {
     if (await abrir($("#descartar")) === "ok") return api().descartar();
   }
+  trocarAba("gravacoes"); // salvar leva à lista, onde a nova gravação aparece
   carregar();
 }
 
@@ -370,6 +371,54 @@ for (const botao of modalAtalhos.querySelectorAll(".escolha")) {
 $("#abrir-atalhos").onclick = () => abrir(modalAtalhos);
 modalAtalhos.addEventListener("close", cancelarEscolha);
 addEventListener("blur", cancelarEscolha);
+
+/* abas */
+const abas = [...document.querySelectorAll(".aba")];
+const painelDa = (nome) => document.getElementById(`aba-${nome}`);
+const rolagemDasAbas = {}; // cada aba volta para onde parou
+let abaAtual = "gravacoes";
+let versaoDaAba = 0; // trocar de novo durante a saída cancela a troca anterior
+
+async function trocarAba(nome) {
+  if (nome === abaAtual) return;
+  const versao = ++versaoDaAba, antiga = abaAtual;
+  fecharMenu();
+  rolagemDasAbas[antiga] = scrollY;
+  abaAtual = nome;
+  for (const botao of abas) {
+    const atual = botao.dataset.aba === nome;
+    botao.setAttribute("aria-selected", atual);
+    botao.tabIndex = atual ? 0 : -1;
+  }
+  $("#flutuantes").dataset.aba = nome;
+  const saindo = [...document.querySelectorAll("[role=tabpanel]:not([hidden])")].filter((p) => p !== painelDa(nome));
+  await Promise.all(saindo.map((p) => p.animate(
+    { opacity: [1, 0], transform: ["none", "translateY(10px) scale(.97)"] },
+    { duration: ms(250), easing: "ease-in-out" },
+  ).finished));
+  if (versao !== versaoDaAba) return;
+  for (const p of saindo) p.hidden = true;
+  const entrando = painelDa(nome);
+  entrando.hidden = false;
+  scrollTo(0, rolagemDasAbas[nome] ?? 0);
+  entrando.animate(
+    { opacity: [0, 1], transform: ["translateY(14px) scale(.96)", "none"] },
+    { duration: ms(500), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
+  );
+}
+
+for (const botao of abas) {
+  botao.onclick = () => trocarAba(botao.dataset.aba);
+  botao.onkeydown = (evento) => {
+    const passo = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[evento.key];
+    const i = evento.key === "Home" ? 0 : evento.key === "End" ? abas.length - 1
+      : passo ? (abas.indexOf(botao) + passo + abas.length) % abas.length : -1;
+    if (i < 0) return;
+    evento.preventDefault();
+    abas[i].focus();
+    trocarAba(abas[i].dataset.aba);
+  };
+}
 
 /* temas */
 const modalTemas = $("#temas"), formTemas = $("#temas form"), campoHex = formTemas.hex;

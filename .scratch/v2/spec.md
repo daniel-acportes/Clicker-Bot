@@ -77,3 +77,9 @@ Uma aba de fluxos, em que o usuário monta uma sequência de gravações salvas 
 - As melhorias da retro da v1 entram como um ticket pequeno, antes dos outros: guardar no projeto os testes reais (estão em `testes-reais/`, nesta pasta), rodar os testes a cada commit, barrar cores fixas com um teste e anotar no `CLAUDE.md` como abrir e testar o app.
 - Trabalhar na branch `v2`, um ticket por vez, porque quase todos mexem na mesma tela.
 - O repositório no GitHub é público.
+
+## Implantação
+
+- A divisão em tickets e a classificação foram aprovadas pelo usuário em 2026-12-04. Não é preciso perguntar de novo.
+- **A implantação espera o usuário mandar começar.**
+- Única obrigação do usuário: deixar o PC livre no teste real do ticket 05.

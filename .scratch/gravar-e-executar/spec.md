@@ -89,7 +89,7 @@ Um app de Windows que grava o que o usuário faz com o mouse e o teclado, salva 
 
 ## Observações
 
-- Abrir o app sempre como administrador foi aprovado, mas adiado: a fase de testes começa sem isso. Até lá, o app não grava nem clica em programas abertos como administrador.
+- O app não exige administrador, porque pode rodar em computadores de quem não tem esse acesso. Para gravar e clicar em programas abertos como administrador, quem usa precisa abrir o app assim também.
 
 ## Implantação (aprovada pelo usuário em 2026-12-03)
 
@@ -98,4 +98,4 @@ Um app de Windows que grava o que o usuário faz com o mouse e o teclado, salva 
 - Ticket concluído recebe `Status: resolved`.
 - Os tickets 02, 03 e 06 terminam com um teste real no PC do usuário, que move o cursor e digita por alguns segundos. Avisar o usuário antes de cada um.
 - A skill `frontend-design` não estava instalada no planejamento. Nos tickets de design, o guia é o `DESIGN.md` com as imagens de `design-ref/`.
-- Única obrigação do usuário: liberar o ticket 08.
+- O ticket 08 foi cancelado pelo usuário.

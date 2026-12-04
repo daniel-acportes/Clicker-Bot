@@ -23,6 +23,9 @@ _Avoid_: Playback, replay
 Uma passagem completa por todas as etapas de uma gravação.
 _Avoid_: Loop, repetição
 
+**Fluxo**:
+Uma sequência ordenada de gravações já salvas, executadas uma após a outra.
+
 **Atalho**:
 A tecla ou combinação, escolhida pelo usuário, que inicia e interrompe a gravação ou a execução.
 _Avoid_: Hotkey

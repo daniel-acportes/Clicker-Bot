@@ -237,7 +237,15 @@
         <div data-seletor-icone></div>
         <fieldset>
           <legend>Adicionar gravação</legend>
+          <div id="busca-salvas" class="busca-salvas" hidden>
+            <input type="search" name="busca-salvas" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
+            <span class="escolha-particao" hidden><select name="filtro-salvas" aria-label="Filtrar por partição"></select></span>
+          </div>
           <div id="gravacoes-salvas" class="salvas rolavel"></div>
+          <div id="sem-resultado" class="sem-resultado" hidden>
+            <p class="dica">Nenhuma gravação encontrada.</p>
+            <button type="button" class="botao limpar-busca">Limpar busca</button>
+          </div>
           <p id="sem-salvas" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na aba Gravações e volte aqui.</p>
         </fieldset>
         <fieldset>
@@ -354,7 +362,7 @@
       <legend>Ícone</legend>
       <div class="busca">
         <span class="previa" aria-hidden="true"><span class="icone"></span></span>
-        <input type="search" aria-label="Buscar ícone" placeholder="Buscar ícone: casa, e-mail, planilha…" autocomplete="off" spellcheck="false">
+        <input type="search" aria-label="Buscar ícone" placeholder="Buscar ícone: casa, planilha…" autocomplete="off" spellcheck="false">
       </div>
       <div class="grade rolavel" role="group" aria-label="Ícones"></div>
       <p class="dica sem-icones" hidden>Nenhum ícone com esse nome.</p>

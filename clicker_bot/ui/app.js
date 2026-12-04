@@ -1038,21 +1038,51 @@ listaItens.addEventListener("keydown", (evento) => {
   else recusar(modalFluxo, `${li.dataset.nome}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.`);
 });
 
+/* gravações oferecidas: busca por nome e filtro de partição só escondem opções, nunca mexem no fluxo */
+const buscaSalvas = $("#busca-salvas input"), filtroSalvas = $("#busca-salvas select");
+const SEM_PARTICAO = " sem"; // nenhum nome de partição começa com espaço
+let ofertas = []; // [{ opcao, nome (sem acento), particao }]
+
+function filtrarSalvas() {
+  const q = semAcento(buscaSalvas.value.trim()), p = filtroSalvas.value;
+  let achou = false;
+  for (const o of ofertas) {
+    o.opcao.hidden = !(o.nome.includes(q) && (!p || (p === SEM_PARTICAO ? !o.particao : o.particao === p)));
+    achou ||= !o.opcao.hidden;
+  }
+  $("#sem-resultado").hidden = achou || !ofertas.length;
+}
+
+buscaSalvas.oninput = filtroSalvas.onchange = filtrarSalvas;
+buscaSalvas.onkeydown = (evento) => { if (evento.key === "Enter") evento.preventDefault(); }; // não salva a janela
+$("#sem-resultado button").onclick = () => {
+  buscaSalvas.value = filtroSalvas.value = "";
+  filtrarSalvas();
+  buscaSalvas.focus();
+};
+
 /** As gravações que a janela oferece para o fluxo. */
 async function mostrarSalvas() {
-  const { gravacoes } = await api().listar();
+  const { gravacoes, particoes } = await api().listar();
   salvas = new Set(gravacoes.map((g) => g.nome));
-  $("#gravacoes-salvas").replaceChildren(...gravacoes.map(({ nome }) => {
+  ofertas = gravacoes.map(({ nome, icone, particao }) => {
     const opcao = document.createElement("button");
     opcao.type = "button";
     opcao.className = "opcao";
     opcao.setAttribute("aria-label", `Adicionar ${nome}`);
-    opcao.innerHTML = '<span class="icone" aria-hidden="true">add</span><span class="texto"></span>';
+    opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
+    opcao.querySelector(".icone").textContent = icone || "article";
     opcao.querySelector(".texto").textContent = nome;
     opcao.onclick = () => adicionar(nome);
-    return opcao;
-  }));
+    return { opcao, nome: semAcento(nome), particao };
+  });
+  $("#gravacoes-salvas").replaceChildren(...ofertas.map((o) => o.opcao));
+  filtroSalvas.replaceChildren(new Option("Todas as partições", ""), new Option("Sem partição", SEM_PARTICAO), ...particoes.map((p) => new Option(p, p)));
+  filtroSalvas.parentElement.hidden = !particoes.length;
+  buscaSalvas.value = filtroSalvas.value = "";
+  $("#busca-salvas").hidden = !gravacoes.length;
   $("#gravacoes-salvas").hidden = !gravacoes.length;
+  $("#sem-resultado").hidden = true;
   $("#sem-salvas").hidden = gravacoes.length > 0;
 }
 

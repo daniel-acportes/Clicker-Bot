@@ -22,6 +22,9 @@ TELAS = {
     "atalhos": ["#abrir-atalhos"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
     "novo-fluxo": [FLUXOS, "#novo-fluxo", ".opcao", ".opcao", "#itens-fluxo .ajustar"],
+    "novo-fluxo-busca": [FLUXOS, "#novo-fluxo", ".opcao", ("#fluxo input[type=search][name=busca-salvas]", "rel"), "#fluxo legend:has-text('Gravações do fluxo')"],
+    "novo-fluxo-particao-filtro": [FLUXOS, "#novo-fluxo", ".opcao", ("#fluxo select[name=filtro-salvas]", "select", "Trabalho"), "#fluxo legend:has-text('Gravações do fluxo')"],
+    "novo-fluxo-particao-sem-resultado": [FLUXOS, "#novo-fluxo", ("#fluxo select[name=filtro-salvas]", "select", "Casa"), ("#fluxo input[type=search][name=busca-salvas]", "zzz"), "#fluxo legend:has-text('Gravações do fluxo')"],
     # com partições (ver `particionar`): uma gravação sem partição, Trabalho, Casa e Estudos vazia
     "particoes": [GRAVACAO],
     "particoes-trilha": ["#aba-gravacoes .trilha button:has-text('Casa')"],

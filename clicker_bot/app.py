@@ -195,7 +195,7 @@ def sem_ultimo_gesto(etapas):
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" e "aviso".
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}) e "aviso".
     """
 
     def __init__(self, dispositivo, pasta, notificar):
@@ -208,6 +208,7 @@ class App:
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
+        self._destino = None  # nome da gravação que a em curso ou pendente vai substituir (Regravar)
         self._execucao = None  # thread enquanto executa
         config = ler_config(self._config)
         self._tema = tema_salvo(config.get("tema"))
@@ -298,12 +299,49 @@ class App:
             elif self._execucao:
                 return
             elif self._sem_nome:
-                self._notificar("aviso", "Dê um nome à gravação antes de começar outra.")
+                self._notificar("aviso", f"{self._pendencia()} antes de começar outra.")
             else:
-                etapas = self._etapas = []
-                self._inicio = self._dispositivo.agora()
-                self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
-                self._notificar("inicio")
+                self._destino = None
+                self._comecar()
+
+    def _pendencia(self):
+        return "Confirme ou descarte a regravação" if self._destino else "Dê um nome à gravação"
+
+    def _comecar(self):
+        etapas = self._etapas = []
+        self._inicio = self._dispositivo.agora()
+        self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
+        self._notificar("inicio")
+
+    def regravar(self, nome):
+        """Grava de novo a gravação `nome`; ao terminar, `substituir` grava por cima. Devolve o motivo, se não começar."""
+        with self._trava:
+            arquivo = self._arquivo(nome)
+            if not arquivo or not arquivo.is_file():
+                return "Essa gravação não existe mais."
+            if self._etapas is not None or self._execucao:
+                return "Não dá para regravar durante uma gravação ou execução."
+            if self._sem_nome:
+                return f"{self._pendencia()} antes de regravar."
+            self._destino = nome
+            self._comecar()
+
+    def substituir(self):
+        """Grava a regravação por cima da antiga, mantendo nome e ajustes. Devolve o motivo, se falhar."""
+        with self._trava:
+            if not (self._sem_nome and self._destino):
+                return "Não há regravação para substituir."
+            arquivo = self._arquivo(self._destino)
+            try:
+                ajustes = ler(arquivo)["ajustes"]
+            except ERROS_DE_LEITURA:  # a nova não pode se perder por causa da antiga
+                ajustes = {"velocidade": 1, "ciclos": None}
+            try:
+                escrever_json(arquivo, self._sem_nome | {"ajustes": ajustes})
+            except OSError:
+                return "Não foi possível substituir a gravação."
+            self._sem_nome = None
+            self._selecao = ("gravacao", self._destino)
 
     def executar(self):
         """Começa a executar a gravação ou o fluxo selecionado ou, se já estiver executando, para."""
@@ -313,7 +351,7 @@ class App:
                 return
             if self._etapas is not None:
                 return
-            aviso = "Dê um nome à gravação antes de executar." if self._sem_nome else None
+            aviso = f"{self._pendencia()} antes de executar." if self._sem_nome else None
             passos = repeticao = None
             if not aviso:
                 passos, repeticao, aviso = self._preparar()
@@ -645,7 +683,7 @@ class App:
             "ajustes": {"velocidade": 1, "ciclos": None},
             "etapas": etapas,
         }
-        self._notificar("fim", {"nomear": True})
+        self._notificar("fim", {"substituir": self._destino} if self._destino else {"nomear": True})
 
     def _rodar(self, passos, repeticao, parar, interromper, janela):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.

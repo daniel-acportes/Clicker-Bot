@@ -1,3 +1,4 @@
+import json
 import re
 import time
 from pathlib import Path
@@ -292,12 +293,12 @@ def test_engrenagem_desgruda_do_tile_no_hover_e_no_foco(abrir_parado, criar):
     expect(gota).to_have_css("opacity", "1")
 
 
-def test_engrenagem_abre_renomear_e_excluir_com_a_destrutiva_em_vermelho(abrir, criar):
+def test_engrenagem_abre_renomear_regravar_e_excluir_com_a_destrutiva_em_vermelho(abrir, criar):
     criar("g")
     pagina = abrir()
     aberto = abrir_menu(pagina, "g")
     expect(engrenagem(pagina, "g")).to_have_attribute("aria-expanded", "true")
-    expect(aberto.get_by_role("menuitem")).to_have_text(["editRenomear", "deleteExcluir"])
+    expect(aberto.get_by_role("menuitem")).to_have_text(["editRenomear", "replayRegravar", "deleteExcluir"])
     excluir = aberto.get_by_role("menuitem", name="Excluir")
     expect(excluir).to_have_css("border-color", "rgb(229, 72, 77)")
     expect(aberto.get_by_role("menuitem", name="Renomear")).not_to_have_css("border-color", "rgb(229, 72, 77)")
@@ -362,6 +363,8 @@ def test_menu_funciona_so_pelo_teclado(abrir_parado, criar):
     renomear = menu(pagina).get_by_role("menuitem", name="Renomear")
     excluir = menu(pagina).get_by_role("menuitem", name="Excluir")
     expect(renomear).to_be_focused()
+    pagina.keyboard.press("ArrowDown")
+    expect(menu(pagina).get_by_role("menuitem", name="Regravar")).to_be_focused()
     pagina.keyboard.press("ArrowDown")
     expect(excluir).to_be_focused()
     pagina.keyboard.press("Enter")
@@ -1386,3 +1389,117 @@ def test_modal_mostra_o_avancar_com_a_explicacao_e_deixa_trocar(abrir_parado, di
     avancar.click()
     dispositivo.pressionar_atalho("F9", 0x78)
     expect(modal.get_by_role("alert")).to_contain_text("já é o de executar")
+
+
+# --- regravar ---
+
+
+def regravando(pagina, dispositivo, nome="g"):
+    """Pede Regravar pelo menu, grava um clique e termina pelo atalho."""
+    abrir_menu(pagina, nome).get_by_role("menuitem", name="Regravar").click()
+    dispositivo.passar(1)
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()
+    return pagina.get_by_role("dialog", name="Substituir gravação")
+
+
+def lido(tmp_path, nome):
+    return json.loads((tmp_path / "gravacoes" / f"{nome}.json").read_text(encoding="utf-8"))
+
+
+def test_regravar_pelo_menu_comeca_a_gravar(abrir_parado, criar, dispositivo):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    expect(menu(pagina)).to_be_hidden()
+    assert dispositivo.ao_capturar is not None
+
+
+def test_regravar_termina_com_confirmacao_em_perigo_que_diz_o_nome(abrir_parado, criar, dispositivo, tmp_path):
+    criar("g", ajustes={"velocidade": 2, "ciclos": 3})
+    pagina = abrir_parado()
+    modal = regravando(pagina, dispositivo)
+    expect(modal).to_have_class("perigo")
+    expect(modal).to_contain_text("g")
+    assert lido(tmp_path, "g")["duracao"] == 72.4
+    modal.get_by_role("button", name="Substituir").click()
+    expect(modal).to_be_hidden()
+    depois = lido(tmp_path, "g")
+    assert depois["duracao"] == 1 and depois["ajustes"] == {"velocidade": 2, "ciclos": 3}
+    expect(pagina.get_by_role("button", name="g 0:01")).to_have_attribute("aria-pressed", "true")
+
+
+def test_regravar_confirmado_com_fluxos_aberta_leva_a_gravacoes_e_tira_a_marca_do_fluxo(abrir_parado, criar, criar_fluxo, dispositivo, app):
+    criar("g")
+    criar_fluxo("f")
+    pagina = abrir_parado()
+    aba(pagina, "Fluxos").click()
+    pagina.get_by_role("button", name="f 1 gravação").click()
+    expect(pagina.get_by_role("button", name="f 1 gravação")).to_have_attribute("aria-pressed", "true")
+    aba(pagina, "Gravações").click()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    aba(pagina, "Fluxos").click()
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()
+    pagina.get_by_role("dialog", name="Substituir gravação").get_by_role("button", name="Substituir").click()
+    expect(aba(pagina, "Gravações")).to_have_attribute("aria-selected", "true")
+    expect(pagina.locator("#lista-fluxos .selecionar[aria-pressed=true]")).to_have_count(0)
+    assert app.listar()["selecionada"] == "g"
+
+
+def test_regravar_cancelar_pede_confirmacao_e_a_antiga_fica(abrir_parado, criar, dispositivo, app, tmp_path):
+    criar("g")
+    antes = (tmp_path / "gravacoes" / "g.json").read_bytes()
+    pagina = abrir_parado()
+    modal = regravando(pagina, dispositivo)
+    descartar = pagina.get_by_role("dialog", name="Descartar gravação")
+    modal.get_by_role("button", name="Cancelar").click()
+    descartar.get_by_role("button", name="Voltar").click()
+    expect(modal).to_be_visible()
+    pagina.keyboard.press("Escape")
+    descartar.get_by_role("button", name="Descartar").click()
+    expect(descartar).to_be_hidden()
+    assert (tmp_path / "gravacoes" / "g.json").read_bytes() == antes
+    pagina.wait_for_timeout(300)  # o descartar chega ao App depois de o modal fechar
+    assert app.substituir()  # nada pendente
+    dispositivo.atalho_de_gravar()  # a próxima gravação volta a ser normal
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()
+    expect(pagina.get_by_role("dialog", name="Nova gravação")).to_be_visible()
+
+
+def test_regravar_com_falha_ao_salvar_mostra_o_motivo_e_deixa_tentar_de_novo(abrir_parado, criar, dispositivo, tmp_path):
+    criar("g")
+    antes = (tmp_path / "gravacoes" / "g.json").read_bytes()
+    pagina = abrir_parado()
+    modal = regravando(pagina, dispositivo)
+    with open(tmp_path / "gravacoes" / "g.json.tmp", "w"):  # o temporário em uso faz o salvar falhar
+        modal.get_by_role("button", name="Substituir").click()
+        expect(modal.get_by_role("alert")).to_contain_text("Não foi possível")
+    assert (tmp_path / "gravacoes" / "g.json").read_bytes() == antes
+    modal.get_by_role("button", name="Substituir").click()
+    expect(modal).to_be_hidden()
+    assert lido(tmp_path, "g")["duracao"] == 1
+
+
+def test_regravar_sem_nada_gravado_avisa_e_nao_pergunta(abrir_parado, criar, dispositivo):
+    criar("g")
+    pagina = abrir_parado()
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    dispositivo.atalho_de_gravar()
+    expect(pagina.get_by_role("status")).to_contain_text("Nada foi gravado")
+    expect(pagina.get_by_role("dialog", name="Substituir gravação")).to_be_hidden()
+
+
+def test_regravar_recusado_avisa_na_tela(abrir_parado, criar, dispositivo):
+    criar("g")
+    pagina = abrir_parado()
+    dispositivo.atalho_de_gravar()
+    dispositivo.botao("left", True)
+    dispositivo.botao("left", False)
+    dispositivo.atalho_de_gravar()  # a nova espera o nome
+    pagina.evaluate("ACOES.gravacao.regravar('g')")
+    expect(pagina.get_by_role("status")).to_contain_text("antes de regravar")

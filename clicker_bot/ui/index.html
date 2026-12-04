@@ -131,6 +131,23 @@
     </form>
   </dialog>
 
+  <dialog id="substituir" class="perigo" aria-labelledby="titulo-substituir">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">replay</span>
+        <h2 id="titulo-substituir">Substituir gravação</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>A gravação <strong class="alvo"></strong> será substituída pela que você acabou de fazer e não poderá ser recuperada.</p>
+      <p class="dica">O nome, a velocidade e os ciclos continuam os mesmos.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Cancelar</button>
+        <button class="botao principal">Substituir</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="renomear" aria-labelledby="titulo-renomear">
     <form method="dialog">
       <header>
@@ -282,7 +299,10 @@
     <button type="button" role="menuitem" class="acao" data-acao="renomear" style="--i: 0">
       <span class="icone" aria-hidden="true">edit</span><span class="titulo">Renomear</span>
     </button>
-    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
+    <button type="button" role="menuitem" class="acao" data-acao="regravar" style="--i: 1">
+      <span class="icone" aria-hidden="true">replay</span>Regravar
+    </button>
+    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 2">
       <span class="icone" aria-hidden="true">delete</span>Excluir
     </button>
   </div>

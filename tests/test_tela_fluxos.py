@@ -895,3 +895,12 @@ def test_lista_de_fluxos_do_excluir_nao_estoura_o_modal(abrir_parado, criar, cri
     assert caixa["y"] >= 0 and caixa["y"] + caixa["height"] <= tela["height"]
     assert caixa["x"] >= 0 and caixa["x"] + caixa["width"] <= tela["width"]
     expect(modal.get_by_role("button", name="Excluir")).to_be_in_viewport()
+
+
+def test_setas_no_menu_do_fluxo_chegam_a_excluir(abrir_parado, criar_fluxo):
+    criar_fluxo("f")
+    pagina = abrir_fluxos(abrir_parado)
+    tile(pagina, "f").click(button="right")
+    expect(pagina.get_by_role("menuitem", name="Editar")).to_be_focused()
+    pagina.keyboard.press("ArrowDown")
+    expect(pagina.get_by_role("menuitem", name="Excluir")).to_be_focused()

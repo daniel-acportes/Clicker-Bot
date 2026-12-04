@@ -75,6 +75,9 @@ function abrirMenu(item) {
   menu.setAttribute("aria-label", fluxo ? "Ações do fluxo" : "Ações da gravação");
   menu.querySelector(".acao").dataset.acao = fluxo ? "editar" : "renomear";
   menu.querySelector(".acao .titulo").textContent = fluxo ? "Editar" : "Renomear";
+  menu.querySelector("[data-acao=regravar]").hidden = fluxo;
+  // a cascata conta só os itens à mostra
+  [...menu.querySelectorAll(".acao:not([hidden])")].forEach((acao, i) => acao.style.setProperty("--i", i));
   menu.showPopover();
   posicionarMenu(item);
   menu.querySelector(".acao").focus({ preventScroll: true });
@@ -135,7 +138,7 @@ menu.addEventListener("click", async (evento) => {
   await ACOES[tipo][acao](nome);
 });
 menu.addEventListener("keydown", (evento) => {
-  const acoes = [...menu.querySelectorAll(".acao")];
+  const acoes = [...menu.querySelectorAll(".acao:not([hidden])")];
   const i = acoes.indexOf(document.activeElement);
   if (evento.key === "ArrowDown" || evento.key === "ArrowUp") {
     evento.preventDefault();
@@ -230,16 +233,38 @@ function montarTiles(lista, descricoes, antes) {
   if (antes) deslizar(lista, antes);
 }
 
-async function nomear() {
-  const modal = $("#nomear");
-  modal.querySelector("input").value = "";
+/** Pede o nome ou a substituição da gravação que acabou de ser feita; cancelar só descarta depois de confirmar. */
+async function concluirGravacao(modal) {
   while (await abrir(modal) !== "ok") {
     if (await abrir($("#descartar")) === "ok") return api().descartar();
   }
-  trocarAba("gravacoes"); // salvar leva à lista, onde a nova gravação aparece
+  trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
   carregar();
-  marcarSelecionada("#lista-fluxos", null); // a nova gravação ficou selecionada no lugar do fluxo
+  marcarSelecionada("#lista-fluxos", null); // a gravação ficou selecionada no lugar do fluxo
 }
+
+function nomear() {
+  $("#nomear input").value = "";
+  return concluirGravacao($("#nomear"));
+}
+
+async function regravar(nome) {
+  const motivo = await api().regravar(nome);
+  if (motivo) avisar(motivo, true);
+}
+
+function substituir(nome) {
+  $("#substituir .alvo").textContent = nome;
+  return concluirGravacao($("#substituir"));
+}
+
+$("#substituir form").onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#substituir");
+  const motivo = await api().substituir();
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
 
 $("#nomear form").onsubmit = async (evento) => {
   evento.preventDefault();
@@ -744,7 +769,7 @@ formFluxo.onsubmit = async (evento) => {
 $("#novo-fluxo").onclick = () => abrirFluxo();
 
 const ACOES = {
-  gravacao: { renomear, excluir },
+  gravacao: { renomear, regravar, excluir },
   fluxo: { editar: (nome) => abrirFluxo(fluxos.find((f) => f.nome === nome)), excluir: (nome) => excluir(nome, "fluxo") },
 };
 
@@ -897,6 +922,7 @@ function aoNotificar(evento, dados) {
   if (evento === "aviso") avisar(dados);
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && dados.nomear) nomear();
+  if (evento === "fim" && dados.substituir) substituir(dados.substituir);
   if (evento === "atalho") {
     mostrarAtalhos(dados.atalhos);
     if (dados.erro && modalAtalhos.open) recusar(modalAtalhos, dados.erro);

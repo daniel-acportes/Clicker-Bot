@@ -1,11 +1,13 @@
 import ctypes
 import json
+import sys
 import time
 import winreg
 import winsound
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from pathlib import Path
+from threading import Thread
 
 import webview
 
@@ -15,6 +17,22 @@ from clicker_bot.dispositivo import Dispositivo
 RAIZ = Path(__file__).parent.parent
 SW_MINIMIZE, SW_SHOWMINNOACTIVE = 6, 7
 WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
+SM_SHUTTINGDOWN, ERROR_ALREADY_EXISTS = 0x2000, 183
+TITULO = "Clicker-Bot"
+user32, kernel32 = ctypes.windll.user32, ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+def unica_copia():
+    """Devolve o evento que pede para mostrar a janela. Se o app já está aberto, aciona-o e encerra esta cópia."""
+    evento = kernel32.CreateEventW(None, False, False, TITULO)
+    if evento and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
+        return evento
+    if evento:
+        user32.AllowSetForegroundWindow(-1)  # sem isto o Windows não deixa a outra cópia vir para a frente
+        kernel32.SetEvent(evento)
+    else:  # a outra cópia é de administrador e não recebe o pedido
+        user32.MessageBoxW(None, "O app já está aberto. Use o ícone perto do relógio.", TITULO, 0x40)
+    sys.exit()
 
 
 def cor_de_fundo(modo):
@@ -37,23 +55,87 @@ def bipe(frequencia):
         winsound.Beep(frequencia, 120)
 
 
+def alca():
+    return janela.native.Handle.ToInt32()
+
+
+def abrir():
+    """Traz a janela para a frente, esteja ela escondida ou minimizada."""
+    if not user32.IsWindowVisible(alca()):
+        janela.show()
+        app.janela_voltou()  # sair de escondida não dispara o evento de restaurar
+    if user32.IsIconic(alca()):  # em uma janela maximizada, restaurar a diminuiria
+        # Restaurar com ShowWindow a partir desta thread deixa o WebView2 em branco e sem cliques.
+        user32.SendMessageW(alca(), WM_SYSCOMMAND, SC_RESTORE, 0)
+    user32.SetForegroundWindow(alca())
+
+
 def mostrar(evento, dados):
-    user32, alca = ctypes.windll.user32, janela.native.Handle.ToInt32()
+    escondida = not user32.IsWindowVisible(alca())
     if evento == "atalho":  # só a página precisa saber: sem som e sem mexer na janela
         pass
     elif evento == "inicio":
-        # O minimizar comum ativa outra janela mesmo quando o app não está na frente.
-        na_frente = user32.GetForegroundWindow() == alca
-        user32.ShowWindow(alca, SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
+        if not escondida:
+            # O minimizar comum ativa outra janela mesmo quando o app não está na frente.
+            na_frente = user32.GetForegroundWindow() == alca()
+            user32.ShowWindow(alca(), SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
         bipe(880)
     else:
         if evento == "fim":
             bipe(587)
-        if user32.IsIconic(alca):  # em uma janela maximizada, restaurar a diminuiria
-            # Restaurar com ShowWindow a partir desta thread deixa o WebView2 em branco e sem cliques.
-            user32.SendMessageW(alca, WM_SYSCOMMAND, SC_RESTORE, 0)
-        user32.SetForegroundWindow(alca)
+        aviso = dados if evento == "aviso" else dados.get("aviso")
+        if not escondida or not aviso and dados:  # há uma gravação para nomear ou substituir
+            abrir()
+        elif aviso:
+            notificar(aviso)
     janela.run_js(f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})")
+
+
+def criar_icone():
+    """Ícone perto do relógio. Roda na thread da janela, que é quem recebe os cliques."""
+    global icone
+    from System.Windows.Forms import ContextMenuStrip, MouseButtons, NotifyIcon  # só existe depois do webview.start
+
+    icone = NotifyIcon()
+    icone.Icon, icone.Text = janela.native.Icon, TITULO
+    menu = icone.ContextMenuStrip = ContextMenuStrip()
+    menu.Items.Add("Abrir").Click += lambda *_: fila.submit(abrir)
+    menu.Items.Add("Sair").Click += lambda *_: Thread(target=sair).start()
+    icone.MouseClick += lambda _, e: e.Button == MouseButtons.Left and fila.submit(abrir)
+    icone.BalloonTipClicked += lambda *_: fila.submit(abrir)
+    icone.Visible = True
+
+
+def notificar(texto):
+    from System import Action
+    from System.Windows.Forms import ToolTipIcon
+
+    janela.native.BeginInvoke(Action(lambda: icone.ShowBalloonTip(10000, TITULO, texto, ToolTipIcon.Warning)))
+
+
+def ao_fechar():
+    """O × só esconde a janela; quem fecha o app é o "Sair" ou o Windows ao desligar."""
+    if saindo:
+        return True
+    if user32.GetSystemMetrics(SM_SHUTTINGDOWN):
+        return app.fechar()
+    janela.hide()
+    return False
+
+
+def sair():
+    global saindo
+    if app.fechar():
+        saindo = True
+        icone.Dispose()  # sem isto o ícone fica lá até o mouse passar por cima
+        janela.destroy()
+    else:
+        fila.submit(abrir)
+
+
+def ouvir_outras_copias():
+    while kernel32.WaitForSingleObject(pedido_de_abrir, -1) == 0:
+        fila.submit(abrir)
 
 
 def mostrar_com_tema():
@@ -65,10 +147,12 @@ def mostrar_com_tema():
     janela.show()
 
 
+pedido_de_abrir = unica_copia()
+saindo, icone = False, None
 fila = ThreadPoolExecutor(1)
 app = App(Dispositivo(), RAIZ, lambda evento, dados=None: fila.submit(mostrar, evento, dados))
 janela = webview.create_window(
-    "Clicker-Bot",
+    TITULO,
     str(RAIZ / "clicker_bot" / "ui" / "index.html"),
     js_api=app,
     width=1000,
@@ -77,7 +161,9 @@ janela = webview.create_window(
     hidden=True,
 )
 janela.events.loaded += mostrar_com_tema
-janela.events.closing += app.fechar
+janela.events.before_show += criar_icone
+janela.events.closing += ao_fechar
 janela.events.restored += app.janela_voltou
 janela.events.maximized += app.janela_voltou
+Thread(target=ouvir_outras_copias, daemon=True).start()
 webview.start()

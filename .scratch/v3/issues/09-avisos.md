@@ -17,3 +17,7 @@
 - [ ] Um agendamento atrasado avisa e espera 30 segundos antes de começar, a menos que o aviso esteja desligado.
 - [ ] Um agendamento desligado ou pausado não avisa.
 - [ ] Teste real: as duas notificações aparecem, e o clique abre o app. Avisar o usuário antes.
+
+## Comments
+
+- 2026-12-04: neste PC as notificações do Windows estão desligadas (`ToastEnabled` = 0). Ver as duas na tela depende de o usuário religá-las em Configurações > Sistema > Notificações.

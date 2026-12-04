@@ -11,8 +11,7 @@ def teste():
     jan=webview.windows[0]; alvo=oc=None
     try:
         jan.events.loaded.wait(20); time.sleep(1.5); app=ref[0]; h=jan.native.Handle.ToInt32()
-        r=w.RECT(); lib.u.GetWindowRect(h,ctypes.byref(r)); lib.clique(r.left+300,r.top+12); time.sleep(.4)
-        assert lib.titulo()=='Clicker-Bot',lib.titulo()
+        lib.focar(h)
         def js(x): return jan.evaluate_js(x)
         js("document.querySelector('#abrir-atalhos').click()"); time.sleep(.7)
         def trocar(qual,*teclas):
@@ -43,6 +42,6 @@ def teste():
     finally:
         for p in (alvo,oc):
             if p: p.kill()
-        jan.destroy()
+        lib.sair()
 webview.start=lambda:(threading.Thread(target=teste,daemon=True).start(),start())
-import runpy; runpy.run_module('clicker_bot',run_name='__main__')
+import runpy; runpy.run_module('clicker_bot',run_name='__main__',alter_sys=True)

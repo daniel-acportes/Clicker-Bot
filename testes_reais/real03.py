@@ -53,7 +53,7 @@ def teste():
     except BaseException: traceback.print_exc()
     finally:
         if alvo: alvo.kill()
-        jan.destroy(); time.sleep(.5)
+        lib.sair(); time.sleep(.5)
         print('ctrl solto ao fechar:',not lib.u.GetAsyncKeyState(0xA2)&0x8000, flush=True)
 webview.start=lambda:(threading.Thread(target=teste,daemon=False).start(),start())
-import runpy; runpy.run_module('clicker_bot',run_name='__main__')
+import runpy; runpy.run_module('clicker_bot',run_name='__main__',alter_sys=True)

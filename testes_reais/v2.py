@@ -18,8 +18,7 @@ def teste():
             dados=dict(resolucao=app._dispositivo.resolucao(),duracao=.3,ajustes=dict(velocidade=2,ciclos=3),etapas=letra(vk,.1))
             (pasta/'gravacoes'/f'{n}.json').write_text(json.dumps(dados),encoding='utf8')
         js('carregar()'); time.sleep(1)
-        r=lib.w.RECT(); lib.u.GetWindowRect(h,ctypes.byref(r)); lib.clique(r.left+300,r.top+12); time.sleep(.4)
-        assert lib.titulo()=='Clicker-Bot',lib.titulo()
+        lib.focar(h)
         def ponto(sel,i=0):
             x,y=js(f"(()=>{{const c=document.querySelectorAll({json.dumps(sel)})[{i}].getBoundingClientRect();return [(c.x+c.width/2)*devicePixelRatio,(c.y+c.height/2)*devicePixelRatio]}})()")
             p=lib.w.POINT(round(x),round(y)); lib.u.ClientToScreen(h,ctypes.byref(p)); return p.x,p.y
@@ -46,6 +45,6 @@ def teste():
     finally:
         mouse(4)
         if alvo: alvo.kill()
-        print('FALHAS:',falhas,flush=True); jan.destroy()
+        print('FALHAS:',falhas,flush=True); lib.sair()
 webview.start=lambda:(threading.Thread(target=teste,daemon=True).start(),start())
-import runpy; runpy.run_module('clicker_bot',run_name='__main__')
+import runpy; runpy.run_module('clicker_bot',run_name='__main__',alter_sys=True)

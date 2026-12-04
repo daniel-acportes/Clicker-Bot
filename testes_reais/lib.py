@@ -44,3 +44,11 @@ SHIFT,CTRL,ALTGR=0xA0,0xA2,0xA5
 def digitar():
     for vk,*m in [(0x4F,SHIFT),(0x4C,),(0xDB,),(0x41,),(0x20,),(0xBA,),(0xDE,),(0x41,),(0x4F,),(0x20,),(0xDE,SHIFT),(0x45,),(0x51,ALTGR),(0x31,SHIFT)]:
         toque(vk,*m)
+def sair():
+    """O "Sair" do ícone: fechar a janela só a esconde. O app precisa rodar com alter_sys=True."""
+    sys.modules['__main__'].sair()
+def focar(h):
+    """Põe a janela acima das outras e clica em um ponto vazio da página: aberta por um teste, ela pode nascer atrás."""
+    for z in (-1,-2): u.SetWindowPos(w.HWND(h),w.HWND(z),0,0,0,0,3)
+    r=w.RECT(); u.GetWindowRect(h,ctypes.byref(r)); clique(r.left+150,r.top+60); time.sleep(.4)
+    assert titulo()=='Clicker-Bot',titulo()

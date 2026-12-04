@@ -23,7 +23,7 @@ def test_sem_escolha_salva_valem_ctrl_f9_e_f9(app, dispositivo):
 def test_novo_atalho_vale_na_hora_e_depois_de_reabrir(app, dispositivo, notificadas, tmp_path):
     escolher(app, dispositivo, "gravar", "Ctrl+F10", F10, "ctrl")
     novo = {"nome": "Ctrl+F10", "vk": F10, "modificadores": ["ctrl"]}
-    assert notificadas() == [["atalho", {"atalhos": {"gravar": novo, "executar": PADRAO["executar"]}, "erro": None}]]
+    assert notificadas() == [["atalho", {"atalhos": {"gravar": novo, "executar": PADRAO["executar"], "avancar": PADRAO["avancar"]}, "erro": None}]]
     assert dispositivo.atalhos["gravar"] == app.atalhos()["gravar"] == novo
     dispositivo.ao_atalho("gravar")  # o atalho novo dispara a gravação
     assert notificadas() == [["inicio", None]]
@@ -152,3 +152,67 @@ def test_modificador_estranho_no_config_nao_impede_o_app_de_abrir(dispositivo, t
 def test_recusa_tecla_de_edicao_sozinha(app, dispositivo, vk):
     escolher(app, dispositivo, "executar", "Delete", vk)
     assert app.atalhos() == PADRAO
+
+
+def atalho(nome, vk, *modificadores):
+    return {"nome": nome, "vk": vk, "modificadores": list(modificadores)}
+
+
+def abrir_com(dispositivo, tmp_path, **atalhos):
+    (tmp_path / "config.json").write_text(json.dumps({"atalhos": atalhos}), encoding="utf-8")
+    return App(dispositivo, tmp_path, lambda *a: None).atalhos()
+
+
+def test_avancar_comeca_em_ctrl_shift_f9(app):
+    assert app.atalhos()["avancar"] == atalho("Ctrl+Shift+F9", F9, "ctrl", "shift")
+
+
+def test_config_da_v1_mantem_os_dois_e_ganha_o_avancar(dispositivo, tmp_path):
+    gravar, executar = atalho("Ctrl+F10", F10, "ctrl"), atalho("F10", F10)
+    atalhos = abrir_com(dispositivo, tmp_path, gravar=gravar, executar=executar)
+    assert atalhos == {"gravar": gravar, "executar": executar, "avancar": PADRAO["avancar"]}
+    assert dispositivo.atalhos == atalhos
+
+
+@pytest.mark.parametrize(
+    "gravar, executar, esperado",
+    [
+        (atalho("Ctrl+Shift+F9", F9, "ctrl", "shift"), PADRAO["executar"], "Ctrl+Shift+F10"),
+        (PADRAO["gravar"], atalho("Ctrl+Shift+F9", F9, "shift", "ctrl"), "Ctrl+Shift+F10"),
+        (atalho("Ctrl+Shift+F9", F9, "ctrl", "shift"), atalho("Ctrl+Shift+F10", F10, "ctrl", "shift"), "Ctrl+Shift+F11"),
+    ],
+)  # fmt: skip
+def test_inicial_ocupado_por_um_dos_dois_escolhidos_o_avancar_vai_para_o_primeiro_livre(dispositivo, tmp_path, gravar, executar, esperado):
+    atalhos = abrir_com(dispositivo, tmp_path, gravar=gravar, executar=executar)
+    assert (atalhos["gravar"], atalhos["executar"]) == (gravar, executar)
+    assert atalhos["avancar"]["nome"] == esperado
+
+
+@pytest.mark.parametrize("ruim", [None, 3, atalho("A", 0x41), atalho("Ctrl+F10", F10, "ctrl"), atalho("F9", F9)])
+def test_avancar_salvo_invalido_ou_repetido_nao_descarta_os_outros_dois(dispositivo, tmp_path, ruim):
+    gravar, executar = atalho("Ctrl+F10", F10, "ctrl"), atalho("F9", F9)
+    atalhos = abrir_com(dispositivo, tmp_path, gravar=gravar, executar=executar, avancar=ruim)
+    assert atalhos == {"gravar": gravar, "executar": executar, "avancar": PADRAO["avancar"]}
+
+
+def test_avancar_pode_ser_trocado_e_vale_depois_de_reabrir(app, dispositivo, notificadas, tmp_path):
+    escolher(app, dispositivo, "avancar", "Ctrl+F11", 0x7A, "ctrl")
+    novo = atalho("Ctrl+F11", 0x7A, "ctrl")
+    assert notificadas()[0][1]["erro"] is None
+    assert app.atalhos()["avancar"] == dispositivo.atalhos["avancar"] == novo
+    assert App(type(dispositivo)(), tmp_path, lambda *a: None).atalhos()["avancar"] == novo
+
+
+@pytest.mark.parametrize(
+    "qual, nome, vk, modificadores, de_quem",
+    [
+        ("avancar", "Ctrl+F9", F9, ("ctrl",), "gravar"),
+        ("avancar", "F9", F9, (), "executar"),
+        ("gravar", "Ctrl+Shift+F9", F9, ("ctrl", "shift"), "avançar"),
+        ("executar", "Ctrl+Shift+F9", F9, ("shift", "ctrl"), "avançar"),
+    ],
+)  # fmt: skip
+def test_recusa_repetir_qualquer_um_dos_outros_e_diz_qual(app, dispositivo, notificadas, qual, nome, vk, modificadores, de_quem):
+    escolher(app, dispositivo, qual, nome, vk, *modificadores)
+    [[_, dados]] = notificadas()
+    assert dados["erro"] == f"Esse atalho já é o de {de_quem}." and app.atalhos() == PADRAO

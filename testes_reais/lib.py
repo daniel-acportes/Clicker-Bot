@@ -36,7 +36,10 @@ def abrir_alvo(arq,alvo="alvo.py"):
     p=subprocess.Popen([sys.executable,os.path.join(S,alvo),arq]); time.sleep(1.5); clique(400,350); time.sleep(.3)
     if titulo()!="ALVO-TESTE": p.kill(); raise SystemExit("ABORTADO: alvo sem foco: "+titulo())
     return p
-def ler(arq): time.sleep(.3); return open(arq,encoding="utf8").read().split("\n@@")
+def ler(arq):
+    time.sleep(.3)
+    while "\n@@" not in (t:=open(arq,encoding="utf8").read()): time.sleep(.01)  # o alvo está reescrevendo
+    return t.split("\n@@")
 SHIFT,CTRL,ALTGR=0xA0,0xA2,0xA5
 def digitar():
     for vk,*m in [(0x4F,SHIFT),(0x4C,),(0xDB,),(0x41,),(0x20,),(0xBA,),(0xDE,),(0x41,),(0x4F,),(0x20,),(0xDE,SHIFT),(0x45,),(0x51,ALTGR),(0x31,SHIFT)]:

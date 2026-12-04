@@ -1,6 +1,8 @@
 import json
+import time
 from pathlib import Path
 from queue import Empty, SimpleQueue
+from threading import Event
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -30,6 +32,10 @@ class DispositivoFalso:
         self.falhar_no_envio = None  # número (de 0) do envio que lança erro, uma única vez
         self.ao_escolher = None  # espera a próxima tecla, como o dispositivo real
         self.ocupados = set()  # nomes de atalhos que outro programa já usa
+        self.soltou = Event()  # o usuário soltou as teclas do atalho; limpo = ainda segurando
+        self.soltou.set()
+        self.esperas_de_soltar = []  # instante em que cada espera começou
+        self.esperando_soltar = False
 
     def agora(self):
         return self.relogio
@@ -65,6 +71,13 @@ class DispositivoFalso:
             parar.wait(5)
         elif not parar.is_set():
             self.relogio = max(self.relogio, instante)
+
+    def esperar_soltar(self, parar):
+        self.esperas_de_soltar.append(self.relogio)
+        self.esperando_soltar = True
+        while not (self.soltou.is_set() or parar.is_set()):
+            time.sleep(0.001)
+        self.esperando_soltar = False
 
     def enviar(self, etapa):
         if self.falhar_no_envio == len(self.enviadas):

@@ -17,7 +17,13 @@ MODIFICADORES = {0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5}  # Shift, Ctrl e Alt
 ATALHOS = {
     "gravar": {"nome": "Ctrl+F9", "vk": 0x78, "modificadores": ["ctrl"]},
     "executar": {"nome": "F9", "vk": 0x78, "modificadores": []},
+    "avancar": {"nome": "Ctrl+Shift+F9", "vk": 0x78, "modificadores": ["ctrl", "shift"]},
 }
+NOMES_DOS_ATALHOS = {"gravar": "gravar", "executar": "executar", "avancar": "avançar"}
+# O Avançar vem de uma destas se a inicial já é de um dos dois atalhos que o usuário escolheu.
+OPCOES_DO_AVANCAR = [
+    {"nome": f"Ctrl+Shift+F{n}", "vk": 0x6F + n, "modificadores": ["ctrl", "shift"]} for n in (9, 10, 11)
+]
 MODOS = {"escuro", "claro", "sistema"}
 TEMA_PADRAO = {"modo": "sistema", "cor": None}
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
@@ -209,11 +215,15 @@ class App:
         self._atalhos = ATALHOS  # nunca alterado: cada troca cria outro dicionário
         if (
             isinstance(salvos, dict)
-            and salvos.keys() == ATALHOS.keys()
-            and all(atalho_valido(a) for a in salvos.values())
-            and not mesmo_atalho(*salvos.values())
+            and atalho_valido(salvos.get("gravar"))
+            and atalho_valido(salvos.get("executar"))
+            and not mesmo_atalho(salvos["gravar"], salvos["executar"])
         ):
-            self._atalhos = salvos
+            dois = [salvos["gravar"], salvos["executar"]]
+            avancar = salvos.get("avancar")  # a v1 não o tinha
+            if not (atalho_valido(avancar) and not any(mesmo_atalho(avancar, a) for a in dois)):
+                avancar = next(o for o in OPCOES_DO_AVANCAR if not any(mesmo_atalho(o, a) for a in dois))
+            self._atalhos = {"gravar": dois[0], "executar": dois[1], "avancar": avancar}
         dispositivo.definir_atalhos(self._atalhos, self._ao_atalho)
 
     def listar(self):
@@ -299,7 +309,7 @@ class App:
         """Começa a executar a gravação ou o fluxo selecionado ou, se já estiver executando, para."""
         with self._trava:
             if self._execucao:
-                self._parar.set()
+                self._pedir_parada()
                 return
             if self._etapas is not None:
                 return
@@ -310,9 +320,21 @@ class App:
             if aviso:
                 self._notificar("aviso", aviso)
                 return
-            self._parar = Event()
-            self._execucao = Thread(target=self._rodar, args=(passos, repeticao, self._parar, self._notificar("inicio")), daemon=True)
+            # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
+            self._parar, self._interromper, self._em_fluxo = Event(), Event(), self._selecao[0] == "fluxo"
+            args = (passos, repeticao, self._parar, self._interromper, self._notificar("inicio"))
+            self._execucao = Thread(target=self._rodar, args=args, daemon=True)
             self._execucao.start()
+
+    def _pedir_parada(self):
+        self._parar.set()  # antes: quem acorda por `_interromper` já enxerga o `_parar`
+        self._interromper.set()
+
+    def _avancar(self):
+        """Encerra a gravação atual do fluxo e segue para a próxima. Fora de um fluxo, não faz nada."""
+        with self._trava:
+            if self._execucao and self._em_fluxo:
+                self._interromper.set()
 
     def _preparar(self):
         """Lê o que está selecionado. Devolve (passos, repetição, aviso); passo = (gravação, velocidade, ciclos)."""
@@ -543,7 +565,7 @@ class App:
         with self._trava:
             execucao = self._execucao
         if execucao:
-            self._parar.set()
+            self._pedir_parada()
             execucao.join()  # sem segurar a trava: a execução a pede ao terminar
         with self._trava:
             if self._etapas is not None:
@@ -557,15 +579,17 @@ class App:
             self.gravar()
         elif nome == "executar":
             self.executar()
+        elif nome == "avancar":
+            self._avancar()
 
     def _escolhido(self, qual, atalho):
         """Roda numa thread do dispositivo: valida, aplica e salva o atalho que o usuário apertou."""
         with self._trava:
-            outro = next(a for k, a in self._atalhos.items() if k != qual)
+            repetido = next((k for k, a in self._atalhos.items() if k != qual and mesmo_atalho(atalho, a)), None)
             if digita(atalho):
                 erro = "Teclas usadas para digitar ou editar texto precisam de Ctrl ou Alt."
-            elif mesmo_atalho(atalho, outro):
-                erro = f"Esse atalho já é o de {'executar' if qual == 'gravar' else 'gravar'}."
+            elif repetido:
+                erro = f"Esse atalho já é o de {NOMES_DOS_ATALHOS[repetido]}."
             elif not self._dispositivo.atalho_livre(atalho):
                 erro = "Esse atalho já é usado por outro programa."
             else:
@@ -600,38 +624,49 @@ class App:
         }
         self._notificar("fim", {"nomear": True})
 
-    def _rodar(self, passos, repeticao, parar, janela):
+    def _rodar(self, passos, repeticao, parar, interromper, janela):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
         presas, aviso = {}, {}
         try:
-            self._tocar(passos, repeticao, parar, presas)
+            self._tocar(passos, repeticao, parar, interromper, presas)
         except Exception as erro:
             aviso = {"aviso": f"A execução parou por um erro: {erro}"}
-        for etapa in presas.values():
-            with suppress(Exception):  # um soltar que falha não pode impedir os outros
-                self._dispositivo.enviar(etapa | {"pressionar": False})
+        self._soltar(presas)
         with self._trava:
             self._execucao = None
         self._notificar("fim", aviso)
 
-    def _tocar(self, passos, repeticao, parar, presas):
+    def _soltar(self, presas):
+        for etapa in presas.values():
+            with suppress(Exception):  # um soltar que falha não pode impedir os outros
+                self._dispositivo.enviar(etapa | {"pressionar": False})
+        presas.clear()
+
+    def _tocar(self, passos, repeticao, parar, interromper, presas):
         """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso."""
         inicio = self._dispositivo.agora()
-        for _ in count() if repeticao is None else range(repeticao):
-            for dados, velocidade, ciclos in passos:
+        for n in count() if repeticao is None else range(repeticao):
+            for i, (dados, velocidade, ciclos) in enumerate(passos):
                 for _ in count() if ciclos is None else range(ciclos):
-                    inicio = self._ciclo(dados, velocidade, inicio, parar, presas)
-                    if parar.is_set():
+                    inicio = self._ciclo(dados, velocidade, inicio, interromper, presas)
+                    if not interromper.is_set():
+                        continue
+                    interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+                    if parar.is_set() or (n + 1 == repeticao and i + 1 == len(passos)):
                         return
+                    self._soltar(presas)
+                    self._dispositivo.esperar_soltar(interromper)
+                    inicio = self._dispositivo.agora()
+                    break
 
-    def _ciclo(self, dados, velocidade, inicio, parar, presas):
+    def _ciclo(self, dados, velocidade, inicio, interromper, presas):
         """Uma passada pela gravação a partir de `inicio`. Devolve onde o próximo ciclo começa."""
         dispositivo = self._dispositivo
         for etapa in dados["etapas"]:
-            dispositivo.esperar(inicio + etapa["tempo"] / velocidade, parar)
-            if parar.is_set():
+            dispositivo.esperar(inicio + etapa["tempo"] / velocidade, interromper)
+            if interromper.is_set():
                 return inicio
             dispositivo.enviar(etapa)
             if "pressionar" in etapa:
@@ -640,5 +675,5 @@ class App:
                 else:
                     presas.pop(identidade(etapa), None)
         fim = inicio + dados["duracao"] / velocidade
-        dispositivo.esperar(fim, parar)
+        dispositivo.esperar(fim, interromper)
         return fim

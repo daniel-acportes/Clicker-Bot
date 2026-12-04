@@ -1372,3 +1372,17 @@ def test_a_barra_nao_cobre_gravacoes_titulo_nem_botoes(abrir_parado, criar, view
             ), seletor  # fmt: skip
     # nada da página vaza para fora da largura
     assert pagina.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_modal_mostra_o_avancar_com_a_explicacao_e_deixa_trocar(abrir_parado, dispositivo, app):
+    modal = abrir_atalhos(abrir_parado())
+    avancar = linha_de(modal, "Avançar")
+    expect(avancar).to_have_text("Ctrl+Shift+F9")
+    expect(modal).to_contain_text("durante um fluxo")
+    avancar.click()
+    dispositivo.pressionar_atalho("Ctrl+F11", 0x7A, "ctrl")
+    expect(avancar).to_have_text("Ctrl+F11")
+    assert app.atalhos()["avancar"]["nome"] == "Ctrl+F11"
+    avancar.click()
+    dispositivo.pressionar_atalho("F9", 0x78)
+    expect(modal.get_by_role("alert")).to_contain_text("já é o de executar")

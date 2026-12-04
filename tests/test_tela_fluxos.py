@@ -569,8 +569,7 @@ def test_a_janela_fecha_animada(abrir, criar):
     aba(pagina, "Fluxos").click()
     modal = novo_fluxo(pagina)
     modal.get_by_role("button", name="Cancelar").click()
-    pagina.wait_for_timeout(60)
-    assert 0 < float(modal.evaluate("e => getComputedStyle(e).opacity")) < 1
+    pagina.wait_for_function("e => 0 < getComputedStyle(e).opacity && getComputedStyle(e).opacity < 1", arg=modal.element_handle())
     expect(modal).to_be_hidden()
 
 

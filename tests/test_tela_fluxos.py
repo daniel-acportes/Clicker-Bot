@@ -952,3 +952,19 @@ def test_cancelar_o_arraste_nao_traz_de_volta_um_item_tirado(abrir, criar, criar
     pagina.wait_for_timeout(100)
     assert ordem(modal) == ["b", "c"]
     pagina.mouse.up()
+
+
+def test_opcao_nao_treme_com_o_mouse_na_borda_de_baixo(abrir_parado, criar):
+    criar("a")
+    pagina = abrir_fluxos(abrir_parado)
+    opcao = novo_fluxo(pagina).get_by_role("button", name="Adicionar a", exact=True)
+    caixa = opcao.bounding_box()
+    pagina.mouse.move(caixa["x"] + 30, caixa["y"] + caixa["height"] - 1)
+    posicoes = opcao.evaluate(
+        """async (e) => {
+            const vistas = new Set();
+            for (let i = 0; i < 20; i++) { await new Promise(requestAnimationFrame); vistas.add(e.getBoundingClientRect().y); }
+            return vistas.size;
+        }"""
+    )
+    assert posicoes == 1

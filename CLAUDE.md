@@ -23,3 +23,4 @@ Comandos na raiz do projeto:
 - Suíte: `.venv\Scripts\python -m pytest -q -n 4`. Usa um dispositivo falso e o Edge sem janela.
 - Prints das telas principais, no escuro e no claro, em `capturas/`: `.venv\Scripts\python -m pytest -q -n 4 tests/capturas.py`. Tela nova entra na lista `TELAS` desse arquivo.
 - Testes reais: `.venv\Scripts\python testes_reais\segurar.py` (ou `v2.py`, `segundo_plano.py`, `avancar.py`, `real03.py`, `real06.py`). Só eles conferem a janela de verdade: rode `v2.py` e `segundo_plano.py` ao mudar `__main__.py` e sempre antes de juntar uma branch na `main`. **Eles mexem no mouse e no teclado de verdade**: avise o usuário antes e feche o app pelo "Sair" do ícone perto do relógio (o × só esconde a janela). Só começam depois de 15 s sem ninguém usar o PC.
+- Instalador, em `dist/`: `.venv\Scripts\python empacotar.py` (precisa do Inno Setup 6). Depois dele, `testes_reais\instalado.py` confere instalar, atualizar e desinstalar.

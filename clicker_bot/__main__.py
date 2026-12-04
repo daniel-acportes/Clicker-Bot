@@ -1,5 +1,6 @@
 import ctypes
 import json
+import os
 import sys
 import time
 import winreg
@@ -11,13 +12,17 @@ from threading import Thread
 
 import webview
 
+import clicker_bot
 from clicker_bot.app import App
 from clicker_bot.dispositivo import Dispositivo
 
-RAIZ = Path(__file__).parent.parent
+PACOTE = Path(clicker_bot.__file__).parent
+INSTALADO = getattr(sys, "frozen", False)
+DADOS = Path(os.environ["LOCALAPPDATA"], "Clicker-Bot") if INSTALADO else PACOTE.parent
+INICIO_COM_O_WINDOWS = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SW_MINIMIZE, SW_SHOWMINNOACTIVE = 6, 7
 WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
-SM_SHUTTINGDOWN, ERROR_ALREADY_EXISTS = 0x2000, 183
+ERROR_ALREADY_EXISTS = 183
 TITULO = "Clicker-Bot"
 user32, kernel32 = ctypes.windll.user32, ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -48,6 +53,21 @@ def cor_de_fundo(modo):
     except OSError:
         claro = False
     return "#ECECEC" if claro else "#202020"
+
+
+def inicia_com_o_windows():
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INICIO_COM_O_WINDOWS) as chave, suppress(OSError):
+        return bool(winreg.QueryValueEx(chave, TITULO))
+    return False
+
+
+def trocar_inicio_com_o_windows(item, _):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INICIO_COM_O_WINDOWS, 0, winreg.KEY_SET_VALUE) as chave:
+        if item.Checked:
+            winreg.DeleteValue(chave, TITULO)
+        else:  # o mesmo valor que o instalador.iss grava
+            winreg.SetValueEx(chave, TITULO, 0, winreg.REG_SZ, f'"{sys.executable}" --escondido')
+    item.Checked = inicia_com_o_windows()
 
 
 def bipe(frequencia):
@@ -92,7 +112,7 @@ def mostrar(evento, dados):
 
 
 def criar_icone():
-    """Ícone perto do relógio. Roda na thread da janela, que é quem recebe os cliques."""
+    """Ícone perto do relógio e o × da janela. Roda na thread da janela, que é quem recebe os cliques."""
     global icone
     from System.Windows.Forms import ContextMenuStrip, MouseButtons, NotifyIcon  # só existe depois do webview.start
 
@@ -100,10 +120,15 @@ def criar_icone():
     icone.Icon, icone.Text = janela.native.Icon, TITULO
     menu = icone.ContextMenuStrip = ContextMenuStrip()
     menu.Items.Add("Abrir").Click += lambda *_: fila.submit(abrir)
+    if INSTALADO:
+        item = menu.Items.Add("Iniciar com o Windows")
+        item.Checked = inicia_com_o_windows()
+        item.Click += trocar_inicio_com_o_windows
     menu.Items.Add("Sair").Click += lambda *_: Thread(target=sair).start()
     icone.MouseClick += lambda _, e: e.Button == MouseButtons.Left and fila.submit(abrir)
     icone.BalloonTipClicked += lambda *_: fila.submit(abrir)
     icone.Visible = True
+    janela.native.FormClosing += ao_fechar
 
 
 def notificar(texto):
@@ -113,14 +138,19 @@ def notificar(texto):
     janela.native.BeginInvoke(Action(lambda: icone.ShowBalloonTip(10000, TITULO, texto, ToolTipIcon.Warning)))
 
 
-def ao_fechar():
-    """O × só esconde a janela; quem fecha o app é o "Sair" ou o Windows ao desligar."""
+def ao_fechar(_, evento):
+    """O × só esconde a janela; quem fecha o app é o "Sair", o Windows ao desligar ou o instalador."""
+    from System.Windows.Forms import CloseReason
+
     if saindo:
-        return True
-    if user32.GetSystemMetrics(SM_SHUTTINGDOWN):
-        return app.fechar()
-    janela.hide()
-    return False
+        return
+    if evento.CloseReason == CloseReason.UserClosing:
+        evento.Cancel = True
+        janela.hide()
+    elif app.fechar():
+        icone.Dispose()
+    else:
+        evento.Cancel = True
 
 
 def sair():
@@ -149,20 +179,21 @@ def mostrar_com_tema():
 
 pedido_de_abrir = unica_copia()
 saindo, icone = False, None
+DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), RAIZ, lambda evento, dados=None: fila.submit(mostrar, evento, dados))
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados))
 janela = webview.create_window(
     TITULO,
-    str(RAIZ / "clicker_bot" / "ui" / "index.html"),
+    str(PACOTE / "ui" / "index.html"),
     js_api=app,
     width=1000,
     height=720,
     background_color=cor_de_fundo(app.tema()["modo"]),
     hidden=True,
 )
-janela.events.loaded += mostrar_com_tema
+if "--escondido" not in sys.argv:
+    janela.events.loaded += mostrar_com_tema
 janela.events.before_show += criar_icone
-janela.events.closing += ao_fechar
 janela.events.restored += app.janela_voltou
 janela.events.maximized += app.janela_voltou
 Thread(target=ouvir_outras_copias, daemon=True).start()

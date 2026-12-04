@@ -4,7 +4,7 @@ from pathlib import Path
 import lib, webview
 import clicker_bot.app as ap
 pasta=Path(tempfile.mkdtemp()); (pasta/'gravacoes').mkdir(); orig=ap.App.__init__; ref=[]
-def init(self,d,p,n): ref.append(self); orig(self,d,pasta,n)
+def init(self,d,p,*n): ref.append(self); orig(self,d,pasta,*n)
 ap.App.__init__=init; start=webview.start; F9=0x78; falhas=0
 def confere(nome,ok,*extra):
     global falhas; falhas+=not ok; print('ok   ' if ok else 'FALHA',nome,*extra)

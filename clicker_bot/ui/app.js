@@ -143,6 +143,32 @@ function criarSeletor(raiz) {
 const seletorEditar = criarSeletor($("#editar [data-seletor-icone]"));
 const seletorFluxo = criarSeletor($("#fluxo [data-seletor-icone]"));
 
+/* seletor de partição: Nenhuma, as da aba e "Nova partição…", que abre um campo para digitar o nome */
+const NOVA = " nova"; // nenhum nome de partição começa com espaço
+const particoesDe = { gravacao: [], fluxo: [] }; // como o App as devolveu, na ordem da criação
+
+function criarSeletorParticao(raiz) {
+  raiz.replaceChildren($("#modelo-seletor-particao").content.cloneNode(true));
+  const lista = raiz.querySelector("select"), campo = raiz.querySelector(".nova-particao");
+  lista.onchange = () => {
+    campo.hidden = lista.value !== NOVA;
+    if (!campo.hidden) campo.focus();
+  };
+  return {
+    /** null: nenhuma; senão o nome (escolhido ou digitado; o App recusa o inválido). */
+    get valor() { return lista.value === NOVA ? campo.value : lista.value || null; },
+    definir(tipo, atual) {
+      lista.replaceChildren(new Option("Nenhuma", ""), ...particoesDe[tipo].map((p) => new Option(p, p)), new Option("Nova partição…", NOVA));
+      lista.value = atual ?? "";
+      campo.value = "";
+      campo.hidden = true;
+    },
+  };
+}
+
+const particaoEditar = criarSeletorParticao($("#editar [data-seletor-particao]"));
+const particaoFluxo = criarSeletorParticao($("#fluxo [data-seletor-particao]"));
+
 /* menu de ações em gota */
 const menu = $("#menu");
 let itemDoMenu = null; // item aberto; nulo quando fechado ou saindo
@@ -279,11 +305,14 @@ const ms = (duracao) => (semMovimento.matches ? 0 : duracao);
 const porNome = (item) => item.dataset.nome;
 const porElemento = (item) => item; // itens do fluxo podem repetir o nome
 
-const posicoes = (lista, chave = porNome) => new Map([...lista.children].map((item) => [chave(item), item.getBoundingClientRect()]));
+/** Os itens de uma lista: nas das abas (#lista) os tiles ficam dentro das seções das partições. */
+const itensDe = (lista) => [...lista.querySelectorAll(lista.dataset.itens ?? ":scope > *")];
+
+const posicoes = (lista, chave = porNome) => new Map(itensDe(lista).map((item) => [chave(item), item.getBoundingClientRect()]));
 
 /** FLIP: cada item parte de onde estava (`antes`, por `chave`) e desliza até o lugar novo. Quem está sendo arrastado fica de fora. */
 function deslizar(lista, antes, chave = porNome) {
-  for (const item of lista.children) {
+  for (const item of itensDe(lista)) {
     const velho = antes.get(chave(item));
     if (!velho || item.matches(".arrastando")) continue;
     const novo = item.getBoundingClientRect();
@@ -299,28 +328,31 @@ function deslizar(lista, antes, chave = porNome) {
 
 /** Com `antes` (de posicoes()), a lista não entra de novo: os itens só deslizam. */
 async function carregar(antes) {
-  const { gravacoes, danificadas, selecionada } = await api().listar();
+  const { gravacoes, danificadas, selecionada, particoes } = await api().listar();
   $("#vazio").hidden = gravacoes.length > 0;
-  montarTiles($("#lista"), gravacoes.map(({ nome, duracao, etapas, icone }) => ({
-    tipo: "gravacao", nome, icone,
+  montarTiles("gravacao", $("#lista"), gravacoes.map(({ nome, duracao, etapas, icone, particao }) => ({
+    nome, icone, particao,
     detalhes: `${formatarDuracao(duracao)} · ${etapas} ${etapas === 1 ? "etapa" : "etapas"}`,
     aoSelecionar: async () => {
       await api().selecionar(nome);
       marcarSelecionada("#lista", nome);
       marcarSelecionada("#lista-fluxos", null);
     },
-  })), antes);
+  })), particoes, antes);
   marcarSelecionada("#lista", selecionada);
   return danificadas;
 }
 
-/** Monta os tiles de uma lista. Com `antes`, quem já existia não entra de novo: só desliza. */
-function montarTiles(lista, descricoes, antes) {
-  lista.replaceChildren(...descricoes.map(({ tipo, nome, icone, detalhes, aoSelecionar }, i) => {
+/** Monta os tiles de uma lista: os sem partição primeiro, depois uma seção por partição (as vazias, minimizadas, no fim).
+ * Com `antes`, quem já existia não entra de novo: só desliza. */
+function montarTiles(tipo, lista, descricoes, particoes, antes) {
+  particoesDe[tipo] = particoes;
+  const tiles = descricoes.map(({ nome, icone, particao, detalhes, aoSelecionar }, i) => {
     const item = $("#modelo-gravacao").content.cloneNode(true).firstElementChild;
     item.dataset.nome = nome;
     item.dataset.tipo = tipo;
     item.dataset.icone = icone;
+    item.dataset.particao = particao ?? "";
     item.style.setProperty("--i", i);
     item.querySelector(".nome").textContent = nome;
     item.querySelector(".face .icone").textContent = icone;
@@ -332,8 +364,115 @@ function montarTiles(lista, descricoes, antes) {
       return aoSelecionar(item);
     };
     return item;
-  }));
+  });
+  const dentro = (nome) => tiles.filter((t) => t.dataset.particao === nome);
+  const avulsos = dentro("");
+  const ordem = [...particoes.filter((p) => dentro(p).length), ...particoes.filter((p) => !dentro(p).length)];
+  const secoes = ordem.map((nome) => criarSecao(tipo, nome, dentro(nome)));
+  const partes = avulsos.length || !particoes.length ? [Object.assign(document.createElement("div"), { className: "itens" })] : [];
+  partes[0]?.append(...avulsos);
+  lista.replaceChildren(...partes, ...secoes);
+  montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
   if (antes) deslizar(lista, antes);
+}
+
+function criarSecao(tipo, nome, tiles) {
+  const secao = $("#modelo-particao").content.cloneNode(true).firstElementChild;
+  const renomear = secao.querySelector(".renomear-particao"), lixeira = secao.querySelector(".excluir-particao");
+  secao.dataset.particao = nome;
+  secao.classList.toggle("vazia", !tiles.length);
+  secao.querySelector(".texto").textContent = nome;
+  renomear.setAttribute("aria-label", `Renomear partição ${nome}`);
+  renomear.onclick = () => renomearParticao(tipo, nome);
+  if (tiles.length) {
+    secao.querySelector(".itens").append(...tiles);
+    secao.querySelector(".convite-particao").remove();
+    lixeira.remove();
+  } else {
+    secao.querySelector(".itens").remove();
+    lixeira.setAttribute("aria-label", `Excluir partição ${nome}`);
+    lixeira.onclick = () => excluir(nome, tipo === "gravacao" ? "particaoGravacao" : "particaoFluxo");
+  }
+  return secao;
+}
+
+/* trilha das partições (DESIGN.md §2.13): pílula de vidro, a seção atual em face cheia; se estoura, fade nas pontas
+   e setas com o contador de quantas ficaram para fora */
+const trilhas = new ResizeObserver((entradas) => entradas.forEach(({ target }) => atualizarTrilha(target)));
+const FOLGA_DA_SETA = 40;
+
+function montarTrilha(trilha, secoes) {
+  trilha.hidden = !secoes.length;
+  trilha.secoes = secoes;
+  trilha.escolhida = trilha.atual = null;
+  const rolagem = Object.assign(document.createElement("div"), { className: "trilha-rolagem" });
+  rolagem.append(...secoes.map((secao) => {
+    const pilula = document.createElement("button");
+    pilula.type = "button";
+    pilula.textContent = secao.dataset.particao;
+    pilula.classList.toggle("vazia", secao.classList.contains("vazia"));
+    pilula.onclick = () => {
+      trilha.escolhida = secao; // as últimas seções, curtas, nem sempre chegam ao topo: vale a que foi pedida até a próxima rolagem
+      secao.scrollIntoView({ behavior: semMovimento.matches ? "auto" : "smooth", block: "start" });
+      atualizarTrilha(trilha);
+    };
+    return pilula;
+  }));
+  const seta = (sentido, icone, rotulo) => {
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = `seta ${sentido}`;
+    botao.setAttribute("aria-label", rotulo);
+    botao.innerHTML = `<span class="icone" aria-hidden="true">${icone}</span><span class="contador" aria-hidden="true"></span>`;
+    botao.onclick = () => {
+      const pilulas = [...rolagem.children];
+      const vizinha = sentido === "esq"
+        ? pilulas.findLast((p) => p.offsetLeft < rolagem.scrollLeft + FOLGA_DA_SETA - 2)
+        : pilulas.find((p) => p.offsetLeft + p.offsetWidth > rolagem.scrollLeft + rolagem.clientWidth - FOLGA_DA_SETA + 2);
+      if (!vizinha) return;
+      const left = sentido === "esq" ? vizinha.offsetLeft - FOLGA_DA_SETA : vizinha.offsetLeft + vizinha.offsetWidth - rolagem.clientWidth + FOLGA_DA_SETA;
+      rolagem.scrollTo({ left, behavior: semMovimento.matches ? "auto" : "smooth" });
+    };
+    return botao;
+  };
+  trilha.replaceChildren(seta("esq", "chevron_left", "Partições anteriores"), rolagem, seta("dir", "chevron_right", "Próximas partições"));
+  rolagem.onscroll = () => atualizarTrilha(trilha);
+  trilhas.observe(trilha);
+  atualizarTrilha(trilha);
+}
+
+function atualizarTrilha(trilha) {
+  if (!trilha || trilha.hidden || !trilha.offsetWidth) return;
+  const rolagem = trilha.querySelector(".trilha-rolagem"), pilulas = [...rolagem.children];
+  // a seção atual é a última que já passou da trilha (80px: a margem que as seções têm acima)
+  const corte = trilha.getBoundingClientRect().bottom + 80;
+  const atual = trilha.escolhida ?? trilha.secoes.findLast((secao) => secao.getBoundingClientRect().top <= corte);
+  pilulas.forEach((pilula, i) => {
+    if (trilha.secoes[i] === atual) pilula.setAttribute("aria-current", "true");
+    else pilula.removeAttribute("aria-current");
+  });
+  const pilula = pilulas[trilha.secoes.indexOf(atual)];
+  if (pilula && trilha.atual !== atual) { // a pílula atual acompanha a rolagem da página
+    trilha.atual = atual;
+    const { scrollLeft: a, clientWidth: largura } = rolagem;
+    if (pilula.offsetLeft < a + FOLGA_DA_SETA) rolagem.scrollTo({ left: pilula.offsetLeft - FOLGA_DA_SETA, behavior: semMovimento.matches ? "auto" : "smooth" });
+    else if (pilula.offsetLeft + pilula.offsetWidth > a + largura - FOLGA_DA_SETA) {
+      rolagem.scrollTo({ left: pilula.offsetLeft + pilula.offsetWidth - largura + FOLGA_DA_SETA, behavior: semMovimento.matches ? "auto" : "smooth" });
+    }
+  }
+  const { scrollLeft: a, clientWidth: largura, scrollWidth } = rolagem;
+  const esq = a > 1 ? pilulas.filter((p) => p.offsetLeft < a + FOLGA_DA_SETA - 2) : [];
+  const dir = a < scrollWidth - largura - 1 ? pilulas.filter((p) => p.offsetLeft + p.offsetWidth > a + largura - FOLGA_DA_SETA + 2) : [];
+  for (const [sentido, fora] of [["esq", esq], ["dir", dir]]) {
+    const botao = trilha.querySelector(`.seta.${sentido}`);
+    botao.classList.toggle("vista", fora.length > 0);
+    botao.querySelector(".contador").textContent = fora.length;
+    trilha.classList.toggle(`estoura-${sentido}`, fora.length > 0);
+  }
+}
+
+for (const tipo of ["wheel", "touchmove", "keydown"]) {
+  addEventListener(tipo, () => document.querySelectorAll(".trilha").forEach((t) => (t.escolhida = null)), { passive: true });
 }
 
 /** Pede o nome ou a substituição da gravação que acabou de ser feita; cancelar só descarta depois de confirmar. */
@@ -384,7 +523,9 @@ async function editarGravacao(nome) {
   const campo = formEditar.nome;
   modalEditar.dataset.nome = nome;
   campo.value = nome;
-  seletorEditar.definir($(`#lista .gravacao[data-nome="${CSS.escape(nome)}"]`).dataset.icone);
+  const { icone, particao } = $(`#lista .gravacao[data-nome="${CSS.escape(nome)}"]`).dataset;
+  seletorEditar.definir(icone);
+  particaoEditar.definir("gravacao", particao || null);
   const fechou = abrir(modalEditar);
   campo.select();
   const resultado = await fechou;
@@ -401,7 +542,7 @@ async function editarGravacao(nome) {
 formEditar.onsubmit = async (evento) => {
   evento.preventDefault();
   const novo = formEditar.nome.value.trim();
-  const motivo = await api().renomear(modalEditar.dataset.nome, novo, seletorEditar.valor);
+  const motivo = await api().renomear(modalEditar.dataset.nome, novo, seletorEditar.valor, particaoEditar.valor);
   if (motivo) recusar(modalEditar, motivo);
   else {
     modalEditar.dataset.novo = novo;
@@ -410,14 +551,52 @@ formEditar.onsubmit = async (evento) => {
 };
 modalEditar.querySelector(".regravar").onclick = () => modalEditar.close("regravar");
 
+const modalParticao = $("#renomear-particao"), formParticao = $("#renomear-particao form");
+
+/** Clicar no título de uma partição: pede o nome novo e renomeia para todos os itens dela. */
+async function renomearParticao(tipo, nome) {
+  modalParticao.dataset.tipo = tipo;
+  modalParticao.dataset.nome = nome;
+  formParticao.nome.value = nome;
+  const fechou = abrir(modalParticao);
+  formParticao.nome.select();
+  if (await fechou !== "ok") return;
+  const lista = tipo === "gravacao" ? "#lista" : "#lista-fluxos";
+  await (tipo === "gravacao" ? carregar : carregarFluxos)(posicoes($(lista)));
+  $(`${lista} .particao[data-particao="${CSS.escape(modalParticao.dataset.novo)}"] .renomear-particao`)?.focus({ preventScroll: true });
+}
+
+formParticao.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const { tipo, nome } = modalParticao.dataset, novo = formParticao.nome.value.trim();
+  const motivo = await api().renomear_particao(tipo, nome, novo);
+  if (motivo) recusar(modalParticao, motivo);
+  else {
+    modalParticao.dataset.novo = novo;
+    modalParticao.close("ok");
+  }
+};
+
 const EXCLUIR = {
   gravacao: {
     lista: "#lista", recarregar: carregar, excluir: (nome) => api().excluir(nome), titulo: "Excluir gravação",
     antes: "A gravação ", depois: " será excluída e não poderá ser recuperada.", nota: "",
+    elemento: (nome) => `#lista .gravacao[data-nome="${CSS.escape(nome)}"]`,
   },
   fluxo: {
     lista: "#lista-fluxos", recarregar: carregarFluxos, excluir: (nome) => api().excluir_fluxo(nome), titulo: "Excluir fluxo",
     antes: "O fluxo ", depois: " será excluído e não poderá ser recuperado.", nota: "As gravações dele continuam salvas.",
+    elemento: (nome) => `#lista-fluxos .gravacao[data-nome="${CSS.escape(nome)}"]`,
+  },
+  particaoGravacao: {
+    lista: "#lista", recarregar: carregar, excluir: (nome) => api().excluir_particao("gravacao", nome), titulo: "Excluir partição",
+    antes: "A partição ", depois: " será excluída.", nota: "Ela está vazia: as gravações continuam como estão.",
+    elemento: (nome) => `#lista .particao[data-particao="${CSS.escape(nome)}"]`,
+  },
+  particaoFluxo: {
+    lista: "#lista-fluxos", recarregar: carregarFluxos, excluir: (nome) => api().excluir_particao("fluxo", nome), titulo: "Excluir partição",
+    antes: "A partição ", depois: " será excluída.", nota: "Ela está vazia: os fluxos continuam como estão.",
+    elemento: (nome) => `#lista-fluxos .particao[data-particao="${CSS.escape(nome)}"]`,
   },
 };
 
@@ -436,7 +615,7 @@ async function excluir(nome, tipo = "gravacao") {
   modal.querySelector(".nota-excluir").textContent = nota;
   modal.querySelector(".nota-excluir").hidden = !nota;
   modal.querySelector(".alvo").textContent = nome;
-  const item = $(`${alvo.lista} .gravacao[data-nome="${CSS.escape(nome)}"]`);
+  const item = $(alvo.elemento(nome));
   delete modal.dataset.falhou;
   const confirmado = await abrir(modal) === "ok";
   if (!confirmado && !modal.dataset.falhou) return;
@@ -558,6 +737,35 @@ $("#abrir-atalhos").onclick = () => abrir(modalAtalhos);
 modalAtalhos.addEventListener("close", cancelarEscolha);
 addEventListener("blur", cancelarEscolha);
 
+/* atualizar o app */
+const modalAtualizacao = $("#atualizacao");
+function mostrarAtualizacao({ versao, progresso, erro }) {
+  const barra = modalAtualizacao.querySelector("progress"), botao = modalAtualizacao.querySelector(".principal");
+  if (versao) {
+    modalAtualizacao.querySelector(".alvo").textContent = versao;
+    $("#abrir-atualizacao").hidden = false;
+  }
+  if (progresso !== undefined) {
+    barra.hidden = false;
+    barra.value = progresso;
+    botao.textContent = progresso < 100 ? `Baixando ${progresso}%` : "Instalando…";
+    botao.disabled = true;
+  }
+  if (!erro) return;
+  barra.hidden = true;
+  botao.textContent = "Atualizar";
+  botao.disabled = false;
+  if (modalAtualizacao.open) recusar(modalAtualizacao, erro);
+  else avisar(erro, true);
+}
+$("#abrir-atualizacao").onclick = () => abrir(modalAtualizacao);
+modalAtualizacao.querySelector("form").onsubmit = async (evento) => {
+  evento.preventDefault();
+  modalAtualizacao.querySelector(".erro").hidden = true;
+  const motivo = await api().atualizar();
+  if (motivo) recusar(modalAtualizacao, motivo);
+};
+
 /* abas */
 const abas = [...document.querySelectorAll(".aba")];
 const painelDa = (nome) => document.getElementById(`aba-${nome}`);
@@ -613,18 +821,18 @@ let fluxos = []; // como o App os devolveu
 let salvas = new Set(); // nomes das gravações que existem, para apontar a que sumiu
 
 async function carregarFluxos(antes) {
-  const { fluxos: lidos, danificados, selecionado } = await api().listar_fluxos();
+  const { fluxos: lidos, danificados, selecionado, particoes } = await api().listar_fluxos();
   fluxos = lidos;
   $("#vazio-fluxos").hidden = lidos.length > 0;
-  montarTiles($("#lista-fluxos"), lidos.map(({ nome, gravacoes, icone }) => ({
-    tipo: "fluxo", nome, icone,
+  montarTiles("fluxo", $("#lista-fluxos"), lidos.map(({ nome, gravacoes, icone, particao }) => ({
+    nome, icone, particao,
     detalhes: `${gravacoes.length} ${gravacoes.length === 1 ? "gravação" : "gravações"}`,
     aoSelecionar: async () => {
       await api().selecionar_fluxo(nome);
       marcarSelecionada("#lista-fluxos", nome);
       marcarSelecionada("#lista", null);
     },
-  })), antes);
+  })), particoes, antes);
   marcarSelecionada("#lista-fluxos", selecionado);
   return danificados;
 }
@@ -853,6 +1061,7 @@ async function abrirFluxo(fluxo = null) {
   modalFluxo.dataset.original = fluxo?.nome ?? "";
   $("#titulo-fluxo").textContent = fluxo ? "Editar fluxo" : "Novo fluxo";
   seletorFluxo.definir(fluxo?.icone ?? "account_tree");
+  particaoFluxo.definir("fluxo", fluxo?.particao ?? null);
   formFluxo.nome.value = fluxo?.nome ?? "";
   listaItens.replaceChildren(...(fluxo?.gravacoes ?? []).map(criarItem));
   corpoFluxo.scrollTop = 0;
@@ -876,7 +1085,7 @@ formFluxo.onsubmit = async (evento) => {
     const { velocidade, ciclos, ateAvancar } = ajustesDe(li);
     return { nome: li.dataset.nome, velocidade: Number(velocidade.value), ciclos: ateAvancar.checked ? null : Number(ciclos.value) };
   });
-  const motivo = await api().salvar_fluxo(formFluxo.nome.value, dados, modalFluxo.dataset.original || null, seletorFluxo.valor);
+  const motivo = await api().salvar_fluxo(formFluxo.nome.value, dados, modalFluxo.dataset.original || null, seletorFluxo.valor, particaoFluxo.valor);
   if (motivo) return recusar(modalFluxo, motivo);
   modalFluxo.dataset.novo = formFluxo.nome.value.trim();
   modalFluxo.close("ok");
@@ -1039,6 +1248,7 @@ function aoNotificar(evento, dados) {
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && dados.nomear) nomear();
   if (evento === "fim" && dados.substituir) substituir(dados.substituir);
+  if (evento === "atualizacao") mostrarAtualizacao(dados);
   if (evento === "atalho") {
     mostrarAtalhos(dados.atalhos);
     if (dados.erro && modalAtalhos.open) recusar(modalAtalhos, dados.erro);
@@ -1050,6 +1260,8 @@ async function iniciar() {
   try { temaSalvo = await api().tema(); } catch { /* fica o padrão */ }
   mostrarEscolha(temaSalvo);
   mostrarAtalhos(await api().atalhos());
+  const versao = await api().versao_nova();
+  if (versao) mostrarAtualizacao({ versao });
   const [gravacoes, fluxos] = await Promise.all([carregar(), carregarFluxos()]);
   const avisos = [
     gravacoes.length && `Não foi possível ler: ${gravacoes.join(", ")}.`,
@@ -1061,6 +1273,7 @@ async function iniciar() {
 let fimDaRolagem;
 addEventListener("scroll", () => {
   if (scrollY !== rolagemAoAbrir) fecharMenu();
+  atualizarTrilha(painelDa(abaAtual).querySelector(".trilha"));
   const barra = $("#rolagem");
   const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
   barra.style.height = `${clientHeight ** 2 / scrollHeight}px`;

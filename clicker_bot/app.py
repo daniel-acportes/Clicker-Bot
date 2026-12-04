@@ -7,6 +7,9 @@ from copy import deepcopy
 from itertools import count
 from pathlib import Path
 from threading import Event, RLock, Thread
+from urllib.request import urlopen
+
+from clicker_bot import VERSAO, atualizacao
 
 CAMPOS = {
     "movimento": {"x": int, "y": int},
@@ -31,6 +34,10 @@ TEMA_PADRAO = {"modo": "sistema", "cor": None}
 ARQUIVO_ICONES = Path(__file__).parent / "ui" / "icones.json"  # os nomes (ligaduras) da fonte de ícones
 ARQUIVO_TERMOS = Path(__file__).parent / "ui" / "icones_pt.json"  # nome do ícone -> palavras em português
 ICONES_PADRAO = {"gravacao": "ads_click", "fluxo": "account_tree"}
+TIPOS = tuple(ICONES_PADRAO)  # as abas: cada uma tem os próprios itens e as próprias partições
+SEM_DADOS = {tipo: {"icone": icone, "particao": None} for tipo, icone in ICONES_PADRAO.items()}  # item sem entrada no organizacao.json
+MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
+MAX_PARTICAO = 40
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
@@ -160,6 +167,41 @@ def ler_arquivo_do_app(arquivo, tipo):
     return dados if isinstance(dados, tipo) else tipo()
 
 
+def particoes_validas(lista):
+    """As partições do organizacao.json, na ordem; o que está fora do formato é ignorado."""
+    unicas = {}
+    for p in lista if isinstance(lista, list) else ():
+        if isinstance(p, str) and p == p.strip() and 0 < len(p) <= MAX_PARTICAO:
+            unicas.setdefault(p.casefold(), p)
+    return list(unicas.values())
+
+
+def motivo_da_particao(nome):
+    """Por que o nome (já sem espaços nas pontas) não serve para uma partição, ou None."""
+    if not nome:
+        return "Informe um nome para a partição."
+    if len(nome) > MAX_PARTICAO:
+        return f"O nome da partição pode ter até {MAX_PARTICAO} caracteres."
+
+
+def motivo_da_escolha(particao):
+    """Por que o que a página mandou não serve como partição de um item (MANTER e None servem), ou None."""
+    if particao is MANTER or particao is None:
+        return None
+    if not isinstance(particao, str):
+        return "Essa partição não existe."
+    return motivo_da_particao(particao.strip())
+
+
+def particao_de(particoes, nome):
+    """O nome com que a partição já existe ou, se é nova, acrescenta-a ao fim da lista."""
+    for p in particoes:
+        if p.casefold() == nome.casefold():
+            return p
+    particoes.append(nome)
+    return nome
+
+
 def tirar_item(itens, nome):
     """Tira de `itens` (do organizacao.json) a entrada de `nome`, sem diferenciar maiúsculas, e a devolve ({} se não há)."""
     chave = next((k for k in itens if k.casefold() == nome.casefold()), None)
@@ -167,8 +209,9 @@ def tirar_item(itens, nome):
     return entrada if isinstance(entrada, dict) else {}
 
 
-def mudar_item(itens, nome, novo, icone, padrao):
-    """Leva a entrada de `nome` para `novo`; com `icone`, troca o ícone (o padrão não precisa ficar guardado)."""
+def mudar_item(itens, particoes, nome, novo, icone, padrao, particao=MANTER):
+    """Leva a entrada de `nome` para `novo`; com `icone`, troca o ícone (o padrão não precisa ficar guardado)
+    e com `particao` (None: nenhuma), troca a partição."""
     entrada = tirar_item(itens, nome)
     if novo.casefold() != nome.casefold():
         tirar_item(itens, novo)  # sobra de um item que já não existe
@@ -176,14 +219,21 @@ def mudar_item(itens, nome, novo, icone, padrao):
         entrada.pop("icone", None)
     elif icone is not None:
         entrada["icone"] = icone
+    if particao is None:
+        entrada.pop("particao", None)
+    elif particao is not MANTER:
+        entrada["particao"] = particao_de(particoes, particao.strip())
     if entrada:
         itens[novo] = entrada
 
 
-def item_novo(itens, nome, icone, padrao):
+def item_novo(itens, particoes, nome, icone, padrao, particao=MANTER):
     tirar_item(itens, nome)  # um item novo não herda o de outro que teve o mesmo nome
-    if icone not in (None, padrao):
-        itens[nome] = {"icone": icone}
+    entrada = {} if icone in (None, padrao) else {"icone": icone}
+    if particao is not None and particao is not MANTER:
+        entrada["particao"] = particao_de(particoes, particao.strip())
+    if entrada:
+        itens[nome] = entrada
 
 
 def motivo_do_nome(nome, para="a gravação"):
@@ -235,15 +285,18 @@ def sem_ultimo_gesto(etapas):
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}) e "aviso".
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
+    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). `instalar(arquivo)` fecha o app e instala a versão nova.
     """
 
-    def __init__(self, dispositivo, pasta, notificar):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen):
+        self._instalar, self._abrir_url = instalar, abrir_url
+        self._versao_nova, self._baixando = None, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
         self._config = pasta / "config.json"
-        self._organizacao = pasta / "organizacao.json"  # ícones (e, depois, partições), à parte das gravações e dos fluxos
+        self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
@@ -275,32 +328,43 @@ class App:
         """Todos os ícones da fonte e, dos mais comuns, os termos em português para a busca."""
         return {"nomes": self._nomes_de_icones, "termos": self._termos}
 
-    def _icones_de(self, tipo):
-        """{nome em minúsculas: ícone} do organizacao.json; o que estiver fora do formato vale como ausente."""
+    def _lido(self, tipo):
+        """({nome em minúsculas: {"icone", "particao"}}, [partições]) do organizacao.json. O que estiver fora do formato
+        vale como ausente; uma partição que não está na lista vale como nenhuma, nunca esconde o item."""
         grupo = ler_config(self._organizacao).get(tipo)
-        itens = grupo.get("itens") if isinstance(grupo, dict) else None
-        return {
-            nome.casefold(): entrada["icone"]
-            for nome, entrada in (itens.items() if isinstance(itens, dict) else ())
-            if isinstance(entrada, dict) and isinstance(entrada.get("icone"), str) and entrada["icone"] in self._icones
-        }
+        grupo = grupo if isinstance(grupo, dict) else {}
+        particoes = particoes_validas(grupo.get("particoes"))
+        existentes = {p.casefold(): p for p in particoes}
+        itens = grupo.get("itens")
+        lidos = {}
+        for nome, entrada in itens.items() if isinstance(itens, dict) else ():
+            if not isinstance(entrada, dict):
+                continue
+            icone, particao = entrada.get("icone"), entrada.get("particao")
+            lidos[nome.casefold()] = {
+                "icone": icone if isinstance(icone, str) and icone in self._icones else ICONES_PADRAO[tipo],
+                "particao": existentes.get(particao.casefold()) if isinstance(particao, str) else None,
+            }
+        return lidos, particoes
 
     def _motivo_do_icone(self, icone):
         if icone is not None and not (isinstance(icone, str) and icone in self._icones):
             return "Esse ícone não existe."
 
     def _organizar(self, tipo, mudar):
-        """Aplica `mudar(itens)` aos itens de `tipo` no organizacao.json e grava, deixando o resto como está.
-        Devolve o conteúdo de antes se gravou (para `_desfazer`), ou None; OSError se não conseguiu gravar."""
+        """Aplica `mudar(itens, particoes)` aos itens e às partições de `tipo` no organizacao.json e grava, deixando o resto
+        como está. Devolve o conteúdo de antes se gravou (para `_desfazer`), ou None; OSError se não conseguiu gravar."""
         antes = ler_config(self._organizacao)
         grupo = antes.get(tipo)
         grupo = grupo if isinstance(grupo, dict) else {}
         itens = grupo.get("itens")
         itens = itens if isinstance(itens, dict) else {}
-        novos = deepcopy(itens)
-        mudar(novos)
-        if novos != itens:
-            escrever_json(self._organizacao, antes | {tipo: grupo | {"itens": novos}})
+        particoes = particoes_validas(grupo.get("particoes"))
+        novos, novas = deepcopy(itens), list(particoes)
+        mudar(novos, novas)
+        if novos != itens or novas != particoes:
+            novo = grupo | {"itens": novos} | ({"particoes": novas} if novas != particoes else {})
+            escrever_json(self._organizacao, antes | {tipo: novo})
             return antes
 
     def _desfazer(self, antes):
@@ -309,7 +373,7 @@ class App:
                 escrever_json(self._organizacao, antes)
 
     def listar(self):
-        icones = self._icones_de("gravacao")
+        dados_de, particoes = self._lido("gravacao")
         gravacoes, danificadas = [], []
         for arquivo in sorted(self._gravacoes.glob("*.json"), key=lambda a: a.stem.casefold()):
             try:
@@ -322,22 +386,29 @@ class App:
                         "nome": arquivo.stem,
                         "duracao": dados["duracao"],
                         "etapas": sum(e["tipo"] != "movimento" for e in dados["etapas"]),
-                        "icone": icones.get(arquivo.stem.casefold(), ICONES_PADRAO["gravacao"]),
                     }
+                    | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["gravacao"])
                 )
-        return {"gravacoes": gravacoes, "danificadas": danificadas, "selecionada": self._selecionado("gravacao")}
+        return {
+            "gravacoes": gravacoes,
+            "danificadas": danificadas,
+            "selecionada": self._selecionado("gravacao"),
+            "particoes": particoes,
+        }
 
     def listar_fluxos(self):
-        icones = self._icones_de("fluxo")
+        dados_de, particoes = self._lido("fluxo")
         fluxos, danificados = [], []
         for arquivo in sorted(self._fluxos.glob("*.json"), key=lambda a: a.stem.casefold()):
             try:
                 fluxos.append(
-                    {"nome": arquivo.stem, "icone": icones.get(arquivo.stem.casefold(), ICONES_PADRAO["fluxo"])} | ler_fluxo(arquivo)
+                    {"nome": arquivo.stem}
+                    | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["fluxo"])
+                    | ler_fluxo(arquivo)
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
-        return {"fluxos": fluxos, "danificados": danificados, "selecionado": self._selecionado("fluxo")}
+        return {"fluxos": fluxos, "danificados": danificados, "selecionado": self._selecionado("fluxo"), "particoes": particoes}
 
     def _selecionado(self, tipo):
         """Nome do item selecionado se for desse tipo; uma gravação e um fluxo podem ter o mesmo nome."""
@@ -565,7 +636,7 @@ class App:
             except OSError:
                 return "Não foi possível salvar. Tente um nome mais curto."
             with suppress(OSError):  # sobra de uma gravação que já não existe: não vale para esta
-                self._organizar("gravacao", lambda itens: tirar_item(itens, nome))
+                self._organizar("gravacao", lambda itens, _: tirar_item(itens, nome))
             self._sem_nome = None
             self._selecao = ("gravacao", nome)
 
@@ -574,12 +645,12 @@ class App:
         if isinstance(nome, str) and not motivo_do_nome(nome):
             return (pasta or self._gravacoes) / f"{nome}.json"
 
-    def renomear(self, nome, novo, icone=None):
-        """Troca o nome de uma gravação e, com `icone`, o ícone dela (sem `icone`, ele continua). Tudo ou nada.
-        Devolve o motivo, se for recusado."""
+    def renomear(self, nome, novo, icone=None, particao=MANTER):
+        """Troca o nome de uma gravação e, com `icone`, o ícone dela (sem `icone`, ele continua). Com `particao`, troca a
+        partição (None: nenhuma; um nome novo cria a partição); sem ela, continua. Tudo ou nada. Devolve o motivo, se for recusado."""
         with self._trava:
             novo = novo.strip()
-            if motivo := motivo_do_nome(novo) or self._motivo_do_icone(icone):
+            if motivo := motivo_do_nome(novo) or self._motivo_do_icone(icone) or motivo_da_escolha(particao):
                 return motivo
             origem = self._arquivo(nome)
             if not origem or not origem.is_file():
@@ -594,12 +665,15 @@ class App:
                         return "Essa gravação não existe mais."
                     return "Não foi possível renomear. Ela pode estar em uso; tente um nome mais curto."
             try:
-                self._organizar("gravacao", lambda itens: mudar_item(itens, nome, novo, icone, ICONES_PADRAO["gravacao"]))
+                self._organizar(
+                    "gravacao",
+                    lambda itens, ps: mudar_item(itens, ps, nome, novo, icone, ICONES_PADRAO["gravacao"], particao),
+                )
             except OSError:
                 if novo != nome:
                     with suppress(OSError):
                         (self._gravacoes / f"{novo}.json").rename(origem)
-                return "Não foi possível salvar o ícone."
+                return "Não foi possível salvar o ícone e a partição."
             if novo != nome:
                 self._atualizar_fluxos(nome, novo)
             if self._selecao == ("gravacao", nome):
@@ -644,20 +718,20 @@ class App:
                 erro = None
                 self._atualizar_fluxos(nome, None)
             with suppress(OSError):
-                self._organizar("gravacao", lambda itens: tirar_item(itens, nome))
+                self._organizar("gravacao", lambda itens, _: tirar_item(itens, nome))
             if self._selecao == ("gravacao", nome):
                 self._selecao = None
             return erro
 
-    def salvar_fluxo(self, nome, gravacoes, original=None, icone=None):
+    def salvar_fluxo(self, nome, gravacoes, original=None, icone=None, particao=MANTER):
         """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo. Sem `icone`, o fluxo novo fica com o padrão
-        e o editado mantém o dele. `gravacoes`: lista de {"nome", "velocidade", "ciclos"}. Devolve o motivo, se for recusado."""
+        e o editado mantém o dele; a `particao` funciona como em `renomear` (o novo, sem ela, fica sem partição). `gravacoes`: lista de {"nome", "velocidade", "ciclos"}. Devolve o motivo, se for recusado."""
         if not isinstance(nome, str):
             return motivo_do_nome("", "o fluxo")
         nome = nome.strip()
         if motivo := motivo_do_nome(nome, "o fluxo"):
             return motivo
-        if motivo := self._motivo_do_icone(icone):
+        if motivo := self._motivo_do_icone(icone) or motivo_da_escolha(particao):
             return motivo
         if not isinstance(gravacoes, list) or not gravacoes:
             return "Adicione ao menos uma gravação ao fluxo."
@@ -685,11 +759,11 @@ class App:
                 except OSError:
                     return "Não foi possível salvar o fluxo. Tente um nome mais curto."
                 try:
-                    self._organizar("fluxo", lambda itens: item_novo(itens, nome, icone, ICONES_PADRAO["fluxo"]))
+                    self._organizar("fluxo", lambda itens, ps: item_novo(itens, ps, nome, icone, ICONES_PADRAO["fluxo"], particao))
                 except OSError:
                     with suppress(OSError):
                         destino.unlink()
-                    return "Não foi possível salvar o ícone do fluxo."
+                    return "Não foi possível salvar o ícone e a partição do fluxo."
                 return
             trocou = nome != original
             if trocou:
@@ -700,12 +774,15 @@ class App:
                 except OSError:
                     return "Não foi possível renomear o fluxo. Ele pode estar em uso; tente um nome mais curto."
             try:
-                antes = self._organizar("fluxo", lambda itens: mudar_item(itens, original, nome, icone, ICONES_PADRAO["fluxo"]))
+                antes = self._organizar(
+                    "fluxo",
+                    lambda itens, ps: mudar_item(itens, ps, original, nome, icone, ICONES_PADRAO["fluxo"], particao),
+                )
             except OSError:
                 if trocou:
                     with suppress(OSError):
                         destino.rename(antigo)
-                return "Não foi possível salvar o ícone do fluxo."
+                return "Não foi possível salvar o ícone e a partição do fluxo."
             try:
                 escrever_json(destino, dados)
             except OSError:
@@ -732,16 +809,108 @@ class App:
             else:
                 erro = None
             with suppress(OSError):
-                self._organizar("fluxo", lambda itens: tirar_item(itens, nome))
+                self._organizar("fluxo", lambda itens, _: tirar_item(itens, nome))
             if self._selecao == ("fluxo", nome):
                 self._selecao = None
             return erro
+
+    def renomear_particao(self, tipo, nome, novo):
+        """Troca o nome da partição `nome` das gravações ou dos fluxos (`tipo`) para todos os itens dela, numa só escrita.
+        Devolve o motivo, se for recusado."""
+        novo = novo.strip() if isinstance(novo, str) else ""
+        if motivo := motivo_da_particao(novo):
+            return motivo
+        with self._trava:
+            atual, particoes = self._particao(tipo, nome)
+            if not atual:
+                return "Essa partição não existe mais."
+            if novo.casefold() != atual.casefold() and novo.casefold() in (p.casefold() for p in particoes):
+                return "Já existe uma partição com esse nome nesta aba."
+
+            def mudar(itens, particoes):
+                particoes[particoes.index(atual)] = novo
+                for entrada in itens.values():
+                    if isinstance(entrada, dict) and isinstance(entrada.get("particao"), str) and entrada["particao"].casefold() == atual.casefold():
+                        entrada["particao"] = novo
+
+            try:
+                self._organizar(tipo, mudar)
+            except OSError:
+                return "Não foi possível renomear a partição."
+
+    def excluir_particao(self, tipo, nome):
+        """Apaga uma partição vazia, nunca os itens. Devolve o motivo, se for recusado."""
+        with self._trava:
+            atual, _ = self._particao(tipo, nome)
+            if not atual:
+                return "Essa partição não existe mais."
+            itens = self.listar()["gravacoes"] if tipo == "gravacao" else self.listar_fluxos()["fluxos"]
+            if any(item["particao"] == atual for item in itens):
+                return "Só dá para excluir uma partição vazia."
+
+            def mudar(itens, particoes):
+                particoes.remove(atual)
+                for entrada in itens.values():  # sobra de um item que já não existe não pode voltar com um nome igual
+                    if isinstance(entrada, dict) and isinstance(entrada.get("particao"), str) and entrada["particao"].casefold() == atual.casefold():
+                        del entrada["particao"]
+
+            try:
+                self._organizar(tipo, mudar)
+            except OSError:
+                return "Não foi possível excluir a partição."
+
+    def _particao(self, tipo, nome):
+        """(nome como está guardado ou None, partições) da partição `nome` de `tipo`."""
+        particoes = self._lido(tipo)[1] if tipo in TIPOS else []
+        achada = next((p for p in particoes if isinstance(nome, str) and p.casefold() == nome.casefold()), None)
+        return achada, particoes
 
     def janela_voltou(self):
         """Abrir o app durante a gravação a termina: os cliques nele não fazem parte da tarefa."""
         with self._trava:
             if self._etapas is not None:
                 self._terminar_gravacao(pelo_app=True)
+
+    def procurar_atualizacao(self):
+        if nova := atualizacao.procurar(VERSAO, self._abrir_url):
+            self._versao_nova = nova
+            self._notificar("atualizacao", {"versao": nova["versao"]})
+
+    def versao_nova(self):
+        return self._versao_nova and self._versao_nova["versao"]
+
+    def atualizar(self):
+        """Baixa e instala a versão nova; o andamento chega em "atualizacao". Devolve o motivo, se não dá para atualizar agora."""
+        with self._trava:
+            if not self._versao_nova:
+                return "Não há versão nova."
+            if motivo := self._motivo_para_nao_atualizar():
+                return motivo
+            if not self._baixando:
+                self._baixando = True
+                Thread(target=self._atualizar, daemon=True).start()
+
+    def _motivo_para_nao_atualizar(self):
+        if self._etapas is not None or self._execucao:
+            return "Não dá para atualizar durante uma gravação ou execução."
+        if self._sem_nome:
+            return f"{self._pendencia()} antes de atualizar."
+
+    def _atualizar(self):
+        arquivo = self._config.with_name("atualizacao.exe")
+        try:
+            atualizacao.baixar(
+                self._versao_nova, arquivo, lambda p: self._notificar("atualizacao", {"progresso": p}), self._abrir_url
+            )
+            with self._trava:
+                erro = self._motivo_para_nao_atualizar()  # começou durante o download
+            if not erro:
+                self._instalar(arquivo)
+        except Exception:
+            erro = "Não foi possível atualizar. Verifique a internet e tente de novo."
+        self._baixando = False
+        if erro:
+            self._notificar("atualizacao", {"erro": erro})
 
     def descartar(self):
         self._sem_nome = None

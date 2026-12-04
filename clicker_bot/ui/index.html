@@ -18,16 +18,35 @@
     <section id="aba-gravacoes" role="tabpanel" aria-labelledby="botao-gravacoes">
       <h1>Gravações</h1>
       <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
-      <div id="lista"></div>
+      <nav class="trilha" id="trilha-gravacoes" aria-label="Partições das gravações" hidden></nav>
+      <div id="lista" data-itens=".gravacao"></div>
     </section>
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
-      <div id="lista-fluxos"></div>
+      <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
+      <div id="lista-fluxos" data-itens=".gravacao"></div>
     </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
+  <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">system_update_alt</span>
+        <h2 id="titulo-atualizacao">Atualizar</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>A versão <strong class="alvo"></strong> está disponível. O app fecha, atualiza e abre de novo sozinho. Suas gravações e fluxos continuam.</p>
+      <progress max="100" aria-label="Baixando" hidden></progress>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Agora não</button>
+        <button class="botao principal">Atualizar</button>
+      </footer>
+    </form>
+  </dialog>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
+    <button type="button" id="abrir-atualizacao" class="redondo icone" aria-label="Atualizar o app" aria-haspopup="dialog" hidden>system_update_alt</button>
     <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
   </div>
@@ -155,13 +174,33 @@
         <h2 id="titulo-editar">Editar gravação</h2>
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
-      <label>Nome<input name="nome" autocomplete="off" placeholder="Ex.: Abrir o caixa"></label>
-      <div data-seletor-icone></div>
+      <div class="corpo rolavel">
+        <label>Nome<input name="nome" autocomplete="off" placeholder="Ex.: Abrir o caixa"></label>
+        <div data-seletor-particao></div>
+        <div data-seletor-icone></div>
+      </div>
       <p class="erro" role="alert" hidden></p>
       <footer>
         <button type="button" class="botao regravar" title="Grava de novo no lugar desta. O nome, o ícone e os ajustes continuam.">
           <span class="icone" aria-hidden="true">replay</span>Regravar
         </button>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="renomear-particao" aria-labelledby="titulo-renomear-particao">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">label</span>
+        <h2 id="titulo-renomear-particao">Renomear partição</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <label>Nome<input name="nome" autocomplete="off" placeholder="Ex.: Trabalho"></label>
+      <p class="dica">O novo nome vale para todos os itens dela.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
         <button type="button" class="botao cancelar">Cancelar</button>
         <button class="botao principal">Salvar</button>
       </footer>
@@ -194,6 +233,7 @@
       </header>
       <div class="corpo rolavel">
         <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Abrir o caixa e conferir"></label>
+        <div data-seletor-particao></div>
         <div data-seletor-icone></div>
         <fieldset>
           <legend>Adicionar gravação</legend>
@@ -319,6 +359,24 @@
       <div class="grade rolavel" role="group" aria-label="Ícones"></div>
       <p class="dica sem-icones" hidden>Nenhum ícone com esse nome.</p>
     </fieldset>
+  </template>
+  <template id="modelo-seletor-particao">
+    <div class="seletor-particao">
+      <label>Partição
+        <span class="escolha-particao"><select name="particao" aria-label="Partição"></select></span>
+      </label>
+      <input class="nova-particao" name="nova-particao" aria-label="Título novo" placeholder="Nome da nova partição" autocomplete="off" hidden>
+    </div>
+  </template>
+  <template id="modelo-particao">
+    <section class="particao">
+      <h2 class="titulo-particao">
+        <button type="button" class="renomear-particao"><span class="texto"></span><span class="icone" aria-hidden="true">edit</span></button>
+      </h2>
+      <div class="itens"></div>
+      <p class="dica convite-particao">Nada aqui. Escolha esta partição ao editar um item.</p>
+      <button type="button" class="excluir-particao icone">delete</button>
+    </section>
   </template>
   <template id="modelo-gravacao">
     <div class="gravacao">

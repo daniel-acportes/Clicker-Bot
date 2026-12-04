@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
 import winreg
@@ -92,7 +93,7 @@ def abrir():
 
 def mostrar(evento, dados):
     escondida = not user32.IsWindowVisible(alca())
-    if evento == "atalho":  # só a página precisa saber: sem som e sem mexer na janela
+    if evento in ("atalho", "atualizacao"):  # só a página precisa saber: sem som e sem mexer na janela
         pass
     elif evento == "inicio":
         if not escondida:
@@ -140,6 +141,7 @@ def notificar(texto):
 
 def ao_fechar(_, evento):
     """O × só esconde a janela; quem fecha o app é o "Sair", o Windows ao desligar ou o instalador."""
+    global saindo
     from System.Windows.Forms import CloseReason
 
     if saindo:
@@ -148,24 +150,39 @@ def ao_fechar(_, evento):
         evento.Cancel = True
         janela.hide()
     elif app.fechar():
+        saindo = True
         icone.Dispose()
     else:
         evento.Cancel = True
 
 
 def sair():
-    global saindo
+    global saindo, instalador
     if app.fechar():
         saindo = True
         icone.Dispose()  # sem isto o ícone fica lá até o mouse passar por cima
         janela.destroy()
     else:
+        instalador = None
         fila.submit(abrir)
+
+
+def instalar(arquivo):
+    global instalador
+    instalador = arquivo
+    sair()
+
+
+def procurar_atualizacoes():
+    while True:
+        app.procurar_atualizacao()
+        time.sleep(24 * 60 * 60)
 
 
 def ouvir_outras_copias():
-    while kernel32.WaitForSingleObject(pedido_de_abrir, -1) == 0:
+    while kernel32.WaitForSingleObject(pedido_de_abrir, -1) == 0 and not saindo:
         fila.submit(abrir)
+    kernel32.CloseHandle(pedido_de_abrir)  # daqui em diante, abrir o app abre uma cópia nova
 
 
 def mostrar_com_tema():
@@ -178,10 +195,10 @@ def mostrar_com_tema():
 
 
 pedido_de_abrir = unica_copia()
-saindo, icone = False, None
+saindo, icone, instalador = False, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados))
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),
@@ -196,5 +213,15 @@ if "--escondido" not in sys.argv:
 janela.events.before_show += criar_icone
 janela.events.restored += app.janela_voltou
 janela.events.maximized += app.janela_voltou
-Thread(target=ouvir_outras_copias, daemon=True).start()
+ouvinte = Thread(target=ouvir_outras_copias, daemon=True)
+ouvinte.start()
+if INSTALADO:
+    Thread(target=procurar_atualizacoes, daemon=True).start()
 webview.start()
+saindo = True
+kernel32.SetEvent(pedido_de_abrir)
+ouvinte.join()
+if instalador:
+    # sem a variável, o app reaberto pelo instalador acharia que é parte desta cópia
+    ambiente = os.environ | {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    subprocess.Popen([instalador, "/VERYSILENT", "/SUPPRESSMSGBOXES"], env=ambiente)

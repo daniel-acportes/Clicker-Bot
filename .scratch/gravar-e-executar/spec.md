@@ -56,6 +56,7 @@ Um app de Windows que grava o que o usuário faz com o mouse e o teclado, salva 
 - Python 3.14 no Windows, com a interface em pywebview (ADR-0001). Captura e reprodução de mouse e teclado com pynput.
 - **Um módulo central, `App`**, oferece tudo que a interface pode pedir: listar, gravar, salvar, executar, parar, renomear, excluir e configurar. A interface só chama o `App`.
 - O `App` recebe de fora o **dispositivo** (captura e envio de mouse e teclado, atalhos e resolução) e a pasta de dados. O dispositivo real fica em um módulo próprio e fino.
+- O trajeto do cursor é gravado e reproduzido, porque alguns jogos ignoram o clique de um cursor que salta até o botão. Ele não conta como etapa na tela.
 - Posições são coordenadas absolutas da tela, em pixels físicos.
 - Teclas são gravadas pela tecla física, não pelo caractere, para preservar acentos e combinações.
 - Teclas do próprio atalho não viram etapas. Isso inclui o soltar de `Ctrl` logo após iniciar e o apertar de `Ctrl` logo antes de parar.
@@ -81,7 +82,6 @@ Um app de Windows que grava o que o usuário faz com o mouse e o teclado, salva 
 ## Fora do escopo
 
 - Editor de etapas (próxima versão).
-- Caminho do cursor entre cliques.
 - Cliques relativos a uma janela ou a uma imagem na tela.
 - Exportar para outra pasta ou formato.
 - Criptografia das gravações.

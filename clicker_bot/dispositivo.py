@@ -30,6 +30,7 @@ BOTOES = {
     0x0207: ("middle", True), 0x0208: ("middle", False),
 }  # fmt: skip
 BOTOES_X = {0x020B: True, 0x020C: False}
+MOVEU, INTERVALO_DO_TRAJETO = 0x0200, 0.015  # segundos: um ponto por quadro da tela basta
 RODAS = {0x020A: "dy", 0x020E: "dx"}
 # Flags do SendInput: (apertar, soltar) de cada botão e o mouseData dos extras.
 ENVIO_BOTOES = {"left": (0x2, 0x4, 0), "right": (0x8, 0x10, 0), "middle": (0x20, 0x40, 0), "x1": (0x80, 0x100, 1), "x2": (0x80, 0x100, 2)}
@@ -56,6 +57,7 @@ class Dispositivo:
         self._soltas = set()  # modificadores que a execução soltou com o usuário ainda os apertando
         self._engolidas = set()
         self._mouse = None
+        self._ultimo_ponto = 0  # instante do último ponto do trajeto
         self._teclado = keyboard.Listener(win32_event_filter=self._tecla)
         self._teclado.start()
 
@@ -91,6 +93,8 @@ class Dispositivo:
             )  # fmt: skip
             if etapa["tipo"] == "rolagem":
                 agir = [(RODA, etapa["dy"]), (RODA_H, etapa["dx"])]
+            elif etapa["tipo"] == "movimento":
+                agir = []
             else:
                 apertar, soltar, extra = ENVIO_BOTOES[etapa["botao"]]
                 agir = [(apertar if etapa["pressionar"] else soltar, extra)]
@@ -210,7 +214,10 @@ class Dispositivo:
             return False
         posicao = {"x": dados.pt.x, "y": dados.pt.y}
         alto = dados.mouseData >> 16
-        if msg in RODAS:
+        if msg == MOVEU and (agora := self.agora()) - self._ultimo_ponto >= INTERVALO_DO_TRAJETO:
+            self._ultimo_ponto = agora
+            capturar({"tipo": "movimento"} | posicao)
+        elif msg in RODAS:
             giro = {"dx": 0, "dy": 0, RODAS[msg]: ctypes.c_short(alto).value}
             capturar({"tipo": "rolagem"} | giro | posicao)
         elif msg in BOTOES or msg in BOTOES_X:

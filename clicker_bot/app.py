@@ -7,6 +7,7 @@ from itertools import count
 from threading import Event, RLock, Thread
 
 CAMPOS = {
+    "movimento": {"x": int, "y": int},
     "botao": {"botao": str, "pressionar": bool, "x": int, "y": int},
     "rolagem": {"dx": int, "dy": int, "x": int, "y": int},
     "tecla": {"vk": int, "scan": int, "estendida": bool, "pressionar": bool},
@@ -128,14 +129,17 @@ def arrumar(etapas, fim):
     """Tira as teclas do atalho e garante que todo apertar tenha o seu soltar."""
     presas, saida = {}, []
     for etapa in etapas:
-        if etapa["tipo"] != "rolagem":
+        if "pressionar" in etapa:
             if etapa["pressionar"]:
                 presas.setdefault(identidade(etapa), etapa)
             elif presas.pop(identidade(etapa), None) is None:
                 continue  # foi apertada antes de a gravação começar
         saida.append(etapa)
     # Modificadores apertados por último e ainda presos são os do atalho que parou a gravação.
-    while saida and saida[-1].get("vk") in MODIFICADORES and identidade(saida[-1]) in presas:
+    while saida and (
+        saida[-1]["tipo"] == "movimento"  # mexer o mouse depois da última interação não faz parte da tarefa
+        or saida[-1].get("vk") in MODIFICADORES and identidade(saida[-1]) in presas
+    ):
         saida.pop()
     return saida + [
         etapa | {"tempo": fim, "pressionar": False}
@@ -146,9 +150,11 @@ def arrumar(etapas, fim):
 
 def sem_ultimo_gesto(etapas):
     """Tira o clique, ou o Alt+Tab, que trouxe o app de volta."""
+    while etapas and etapas[-1]["tipo"] == "movimento":
+        etapas.pop()
     if etapas and etapas[-1].get("pressionar") is False:
         for i in reversed(range(len(etapas) - 1)):
-            if etapas[i]["tipo"] != "rolagem" and identidade(etapas[i]) == identidade(etapas[-1]):
+            if "pressionar" in etapas[i] and identidade(etapas[i]) == identidade(etapas[-1]):
                 return etapas[:i]
     return etapas
 
@@ -191,7 +197,7 @@ class App:
                 danificadas.append(arquivo.stem)
             else:
                 gravacoes.append(
-                    {"nome": arquivo.stem, "duracao": dados["duracao"], "etapas": len(dados["etapas"])}
+                    {"nome": arquivo.stem, "duracao": dados["duracao"], "etapas": sum(e["tipo"] != "movimento" for e in dados["etapas"])}
                 )
         return {"gravacoes": gravacoes, "danificadas": danificadas, "selecionada": self._selecionada}
 
@@ -461,7 +467,7 @@ class App:
                 if parar.is_set():
                     return
                 dispositivo.enviar(etapa)
-                if etapa["tipo"] != "rolagem":
+                if "pressionar" in etapa:
                     if etapa["pressionar"]:
                         presas[identidade(etapa)] = etapa
                     else:

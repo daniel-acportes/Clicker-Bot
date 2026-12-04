@@ -12,6 +12,9 @@ _Avoid_: Macro, procedimento, script
 Uma interação de mouse ou teclado dentro de uma gravação, com o momento em que ocorreu e, no mouse, a posição na tela.
 _Avoid_: Ação, evento, passo
 
+**Trajeto**:
+O caminho do cursor entre as etapas de uma gravação.
+
 **Execução**:
 Uma reprodução de uma gravação, com um ou mais ciclos.
 _Avoid_: Playback, replay

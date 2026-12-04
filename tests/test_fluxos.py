@@ -29,7 +29,7 @@ def test_salvar_cria_o_arquivo_com_repeticao_1_e_aparece_na_lista(app, tmp_path)
     assert arquivos(tmp_path) == ["Abrir tudo.json"]
     esperado = {"repeticao": 1, "gravacoes": [item("a", 2.5, 3), item("b", 1, None)]}
     assert conteudo(tmp_path, "Abrir tudo") == esperado
-    assert app.listar_fluxos() == {"fluxos": [{"nome": "Abrir tudo"} | esperado], "danificados": [], "selecionado": None}
+    assert app.listar_fluxos() == {"fluxos": [{"nome": "Abrir tudo", "icone": "account_tree"} | esperado], "danificados": [], "selecionado": None}
 
 
 def test_a_mesma_gravacao_pode_entrar_mais_de_uma_vez(app, tmp_path):
@@ -191,7 +191,7 @@ def test_falha_ao_editar_no_mesmo_nome_mantem_o_fluxo_antigo(app, criar_fluxo, t
 def test_fluxos_continuam_la_ao_reabrir_o_app(app, dispositivo, tmp_path):
     app.salvar_fluxo("f", [item("a", 2, None)])
     outro = App(dispositivo, tmp_path, lambda *_: None)
-    assert outro.listar_fluxos()["fluxos"] == [{"nome": "f", "repeticao": 1, "gravacoes": [item("a", 2, None)]}]
+    assert outro.listar_fluxos()["fluxos"] == [{"nome": "f", "icone": "account_tree", "repeticao": 1, "gravacoes": [item("a", 2, None)]}]
 
 
 def test_lista_ordenada_sem_diferenciar_maiusculas(app, criar_fluxo):
@@ -225,7 +225,7 @@ def test_arquivo_danificado_vira_aviso_e_nao_impede_os_outros(app, criar_fluxo, 
 def test_fluxo_sem_gravacoes_e_repeticao_ate_parar_sao_validos_na_leitura(app, criar_fluxo, tmp_path):
     criar_fluxo("vazio", gravacoes=(), repeticao=None)
     assert app.listar_fluxos() == {
-        "fluxos": [{"nome": "vazio", "repeticao": None, "gravacoes": []}], "danificados": [], "selecionado": None
+        "fluxos": [{"nome": "vazio", "icone": "account_tree", "repeticao": None, "gravacoes": []}], "danificados": [], "selecionado": None
     }
     assert ler_fluxo(tmp_path / "fluxos" / "vazio.json")["gravacoes"] == []
 

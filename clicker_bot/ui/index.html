@@ -148,18 +148,22 @@
     </form>
   </dialog>
 
-  <dialog id="renomear" aria-labelledby="titulo-renomear">
-    <form method="dialog">
+  <dialog id="editar" aria-labelledby="titulo-editar">
+    <form method="dialog" novalidate>
       <header>
         <span class="caixa icone" aria-hidden="true">edit</span>
-        <h2 id="titulo-renomear">Renomear gravação</h2>
+        <h2 id="titulo-editar">Editar gravação</h2>
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
       <label>Nome<input name="nome" autocomplete="off" placeholder="Ex.: Abrir o caixa"></label>
+      <div data-seletor-icone></div>
       <p class="erro" role="alert" hidden></p>
       <footer>
+        <button type="button" class="botao regravar" title="Grava de novo no lugar desta. O nome, o ícone e os ajustes continuam.">
+          <span class="icone" aria-hidden="true">replay</span>Regravar
+        </button>
         <button type="button" class="botao cancelar">Cancelar</button>
-        <button class="botao principal">Renomear</button>
+        <button class="botao principal">Salvar</button>
       </footer>
     </form>
   </dialog>
@@ -190,6 +194,7 @@
       </header>
       <div class="corpo rolavel">
         <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Abrir o caixa e conferir"></label>
+        <div data-seletor-icone></div>
         <fieldset>
           <legend>Adicionar gravação</legend>
           <div id="gravacoes-salvas" class="salvas rolavel"></div>
@@ -296,17 +301,25 @@
   </dialog>
 
   <div id="menu" role="menu" aria-label="Ações da gravação" popover="manual">
-    <button type="button" role="menuitem" class="acao" data-acao="renomear" style="--i: 0">
-      <span class="icone" aria-hidden="true">edit</span><span class="titulo">Renomear</span>
+    <button type="button" role="menuitem" class="acao" data-acao="editar" style="--i: 0">
+      <span class="icone" aria-hidden="true">edit</span><span class="titulo">Editar gravação</span>
     </button>
-    <button type="button" role="menuitem" class="acao" data-acao="regravar" style="--i: 1">
-      <span class="icone" aria-hidden="true">replay</span>Regravar
-    </button>
-    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 2">
-      <span class="icone" aria-hidden="true">delete</span>Excluir
+    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
+      <span class="icone" aria-hidden="true">delete</span><span class="titulo">Excluir gravação</span>
     </button>
   </div>
 
+  <template id="modelo-seletor-icone">
+    <fieldset class="seletor-icone">
+      <legend>Ícone</legend>
+      <div class="busca">
+        <span class="previa" aria-hidden="true"><span class="icone"></span></span>
+        <input type="search" aria-label="Buscar ícone" placeholder="Buscar ícone: casa, e-mail, planilha…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="grade rolavel" role="group" aria-label="Ícones"></div>
+      <p class="dica sem-icones" hidden>Nenhum ícone com esse nome.</p>
+    </fieldset>
+  </template>
   <template id="modelo-gravacao">
     <div class="gravacao">
       <span class="gota" aria-hidden="true"><i class="raiz"></i><i class="bolha"></i></span>

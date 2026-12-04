@@ -274,7 +274,7 @@ def abrir_menu(pagina, nome, rolar=False):
         engrenagem(pagina, nome).scroll_into_view_if_needed()
         pagina.wait_for_timeout(150)  # rolar fecha o menu: deixa o evento de rolagem passar antes do clique
     engrenagem(pagina, nome).click()
-    expect(menu(pagina).get_by_role("menuitem", name="Renomear")).to_be_visible()
+    expect(menu(pagina).get_by_role("menuitem", name="Editar gravação")).to_be_visible()
     return menu(pagina)
 
 
@@ -293,15 +293,15 @@ def test_engrenagem_desgruda_do_tile_no_hover_e_no_foco(abrir_parado, criar):
     expect(gota).to_have_css("opacity", "1")
 
 
-def test_engrenagem_abre_renomear_regravar_e_excluir_com_a_destrutiva_em_vermelho(abrir, criar):
+def test_engrenagem_abre_editar_e_excluir_com_a_destrutiva_em_vermelho(abrir, criar):
     criar("g")
     pagina = abrir()
     aberto = abrir_menu(pagina, "g")
     expect(engrenagem(pagina, "g")).to_have_attribute("aria-expanded", "true")
-    expect(aberto.get_by_role("menuitem")).to_have_text(["editRenomear", "replayRegravar", "deleteExcluir"])
-    excluir = aberto.get_by_role("menuitem", name="Excluir")
+    expect(aberto.get_by_role("menuitem")).to_have_text(["editEditar gravação", "deleteExcluir gravação"])
+    excluir = aberto.get_by_role("menuitem", name="Excluir gravação")
     expect(excluir).to_have_css("border-color", "rgb(229, 72, 77)")
-    expect(aberto.get_by_role("menuitem", name="Renomear")).not_to_have_css("border-color", "rgb(229, 72, 77)")
+    expect(aberto.get_by_role("menuitem", name="Editar gravação")).not_to_have_css("border-color", "rgb(229, 72, 77)")
 
 
 def test_botao_direito_abre_o_menu_sem_selecionar(abrir_parado, criar, app):
@@ -321,7 +321,7 @@ def test_toque_longo_abre_o_menu_sem_selecionar(abrir, criar, app):
     pagina.wait_for_timeout(300)
     expect(menu(pagina)).to_be_hidden()
     pagina.wait_for_timeout(300)
-    expect(menu(pagina).get_by_role("menuitem", name="Renomear")).to_be_visible()
+    expect(menu(pagina).get_by_role("menuitem", name="Editar gravação")).to_be_visible()
     pagina.mouse.up()
     expect(menu(pagina)).to_be_visible()
     assert app.listar()["selecionada"] is None
@@ -360,11 +360,9 @@ def test_menu_funciona_so_pelo_teclado(abrir_parado, criar):
     pagina.keyboard.press("Tab")
     pagina.keyboard.press("Tab")
     pagina.keyboard.press("Enter")
-    renomear = menu(pagina).get_by_role("menuitem", name="Renomear")
-    excluir = menu(pagina).get_by_role("menuitem", name="Excluir")
-    expect(renomear).to_be_focused()
-    pagina.keyboard.press("ArrowDown")
-    expect(menu(pagina).get_by_role("menuitem", name="Regravar")).to_be_focused()
+    editar = menu(pagina).get_by_role("menuitem", name="Editar gravação")
+    excluir = menu(pagina).get_by_role("menuitem", name="Excluir gravação")
+    expect(editar).to_be_focused()
     pagina.keyboard.press("ArrowDown")
     expect(excluir).to_be_focused()
     pagina.keyboard.press("Enter")
@@ -410,14 +408,14 @@ def test_renomear_pelo_menu_mantem_selecao_e_ordem(abrir_parado, criar, app, tmp
     criar("c")
     pagina = abrir_parado()
     pagina.get_by_role("button", name="b 1:12").click()
-    abrir_menu(pagina, "b").get_by_role("menuitem", name="Renomear").click()
-    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    abrir_menu(pagina, "b").get_by_role("menuitem", name="Editar gravação").click()
+    modal = pagina.get_by_role("dialog", name="Editar gravação")
     campo = modal.get_by_label("Nome")
     expect(campo).to_have_value("b")
     expect(campo).to_be_focused()
     assert campo.evaluate("c => [c.selectionStart, c.selectionEnd]") == [0, 1]
     campo.fill("z")
-    modal.get_by_role("button", name="Renomear").click()
+    modal.get_by_role("button", name="Salvar").click()
     expect(modal).to_be_hidden()
     expect(pagina.locator(".gravacao .nome")).to_have_text(["c", "z"])
     expect(pagina.get_by_role("button", name="z 1:12")).to_have_attribute("aria-pressed", "true")
@@ -430,11 +428,11 @@ def test_renomear_recusado_fica_no_modal_com_erro(abrir_parado, criar, tmp_path)
     criar("g")
     criar("outra")
     pagina = abrir_parado()
-    abrir_menu(pagina, "g").get_by_role("menuitem", name="Renomear").click()
-    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Editar gravação").click()
+    modal = pagina.get_by_role("dialog", name="Editar gravação")
     for novo, trecho in (("", "Informe um nome"), ("a:b", "Windows"), ("OUTRA", "Já existe")):
         modal.get_by_label("Nome").fill(novo)
-        modal.get_by_role("button", name="Renomear").click()
+        modal.get_by_role("button", name="Salvar").click()
         expect(modal.get_by_role("alert")).to_contain_text(trecho)
         expect(modal).to_be_visible()
         assert (tmp_path / "gravacoes" / "g.json").exists()
@@ -443,8 +441,8 @@ def test_renomear_recusado_fica_no_modal_com_erro(abrir_parado, criar, tmp_path)
 def test_renomear_cancelar_nao_muda_nada(abrir_parado, criar, tmp_path):
     criar("g")
     pagina = abrir_parado()
-    abrir_menu(pagina, "g").get_by_role("menuitem", name="Renomear").click()
-    modal = pagina.get_by_role("dialog", name="Renomear gravação")
+    abrir_menu(pagina, "g").get_by_role("menuitem", name="Editar gravação").click()
+    modal = pagina.get_by_role("dialog", name="Editar gravação")
     modal.get_by_label("Nome").fill("outro")
     pagina.keyboard.press("Escape")
     expect(modal).to_be_hidden()
@@ -1152,11 +1150,11 @@ def test_com_destaque_os_outros_modais_o_menu_e_o_aviso_continuam_legiveis(abrir
     for modo, cor in (("escuro", "#3b7ef0"), ("claro", "#d55f24"), ("escuro", "#101010"), ("claro", "#ffeb3b")):
         pagina.evaluate("([modo, cor]) => aplicar({ modo, cor })", [modo, cor])
         fundo = estilo(pagina, "body", "backgroundColor")
-        for seletor in ("#renomear h2", "#renomear .botao.principal", "#excluir h2", "#atalhos .escolha", "#aviso",
+        for seletor in ("#editar h2", "#editar .botao.principal", "#excluir h2", "#atalhos .escolha", "#aviso",
                         "#menu .acao:not(.destrutiva)", "#executar", ".nome"):  # fmt: skip
             sobre = estilo(pagina, seletor, "backgroundColor")
             texto = estilo(pagina, seletor, "color")
-            if seletor in ("#renomear .botao.principal",):
+            if seletor in ("#editar .botao.principal",):
                 fundo_do_texto = sobre
             else:
                 fundo_do_texto = fundo
@@ -1394,9 +1392,19 @@ def test_modal_mostra_o_avancar_com_a_explicacao_e_deixa_trocar(abrir_parado, di
 # --- regravar ---
 
 
+def regravar_pelo_menu(pagina, nome, dispositivo):
+    """Editar gravação > Regravar; devolve quando o App já começou a gravar."""
+    abrir_menu(pagina, nome).get_by_role("menuitem", name="Editar gravação").click()
+    pagina.get_by_role("dialog", name="Editar gravação").get_by_role("button", name="Regravar").click()
+    for _ in range(100):  # o pedido ao App sai depois de a janela fechar
+        if dispositivo.ao_capturar:
+            return
+        pagina.wait_for_timeout(20)
+
+
 def regravando(pagina, dispositivo, nome="g"):
     """Pede Regravar pelo menu, grava um clique e termina pelo atalho."""
-    abrir_menu(pagina, nome).get_by_role("menuitem", name="Regravar").click()
+    regravar_pelo_menu(pagina, nome, dispositivo)
     dispositivo.passar(1)
     dispositivo.botao("left", True)
     dispositivo.botao("left", False)
@@ -1411,7 +1419,7 @@ def lido(tmp_path, nome):
 def test_regravar_pelo_menu_comeca_a_gravar(abrir_parado, criar, dispositivo):
     criar("g")
     pagina = abrir_parado()
-    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    regravar_pelo_menu(pagina, "g", dispositivo)
     expect(menu(pagina)).to_be_hidden()
     assert dispositivo.ao_capturar is not None
 
@@ -1438,7 +1446,7 @@ def test_regravar_confirmado_com_fluxos_aberta_leva_a_gravacoes_e_tira_a_marca_d
     pagina.get_by_role("button", name="f 1 gravação").click()
     expect(pagina.get_by_role("button", name="f 1 gravação")).to_have_attribute("aria-pressed", "true")
     aba(pagina, "Gravações").click()
-    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    regravar_pelo_menu(pagina, "g", dispositivo)
     aba(pagina, "Fluxos").click()
     dispositivo.botao("left", True)
     dispositivo.botao("left", False)
@@ -1488,7 +1496,7 @@ def test_regravar_com_falha_ao_salvar_mostra_o_motivo_e_deixa_tentar_de_novo(abr
 def test_regravar_sem_nada_gravado_avisa_e_nao_pergunta(abrir_parado, criar, dispositivo):
     criar("g")
     pagina = abrir_parado()
-    abrir_menu(pagina, "g").get_by_role("menuitem", name="Regravar").click()
+    regravar_pelo_menu(pagina, "g", dispositivo)
     dispositivo.atalho_de_gravar()
     expect(pagina.get_by_role("status")).to_contain_text("Nada foi gravado")
     expect(pagina.get_by_role("dialog", name="Substituir gravação")).to_be_hidden()
@@ -1501,5 +1509,5 @@ def test_regravar_recusado_avisa_na_tela(abrir_parado, criar, dispositivo):
     dispositivo.botao("left", True)
     dispositivo.botao("left", False)
     dispositivo.atalho_de_gravar()  # a nova espera o nome
-    pagina.evaluate("ACOES.gravacao.regravar('g')")
+    pagina.evaluate("regravar('g')")
     expect(pagina.get_by_role("status")).to_contain_text("antes de regravar")

@@ -36,7 +36,7 @@ def teste():
         clicar('#lista-fluxos .selecionar'); confere('selecionou',app.listar_fluxos()['selecionado']=='f')
         arq=lib.SAIDA+'/alvo.txt'; alvo=lib.abrir_alvo(arq); lib.toque(F9); time.sleep(2.5); t=lib.ler(arq)[0]; alvo.kill(); confere('F9 executa o fluxo em ordem',t=='ab',repr(t))
         time.sleep(1); clicar('[data-aba=gravacoes][role=tab]'); x,y=ponto('#lista .selecionar',1); lib.u.SetCursorPos(x,y); time.sleep(.1); mouse(8); mouse(16); time.sleep(1)
-        clicar('[data-acao=regravar]'); time.sleep(.7); confere('regravar minimiza e grava',bool(lib.u.IsIconic(h)) and app._etapas is not None)
+        clicar('[data-acao=editar]'); clicar('#editar .regravar'); time.sleep(.7); confere('regravar minimiza e grava',bool(lib.u.IsIconic(h)) and app._etapas is not None)
         alvo=lib.abrir_alvo(arq); lib.toque(0x43); time.sleep(.3); lib.toque(F9,lib.CTRL); time.sleep(1.2); alvo.kill()
         confere('pergunta se substitui "um"',js("document.querySelector('#substituir').open && document.querySelector('#substituir .alvo').textContent")=='um')
         clicar('#substituir .principal'); d=json.loads((pasta/'gravacoes'/'um.json').read_text(encoding='utf8'))

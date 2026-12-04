@@ -39,6 +39,110 @@ for (const modal of document.querySelectorAll("dialog")) {
   modal.addEventListener("pointerdown", (evento) => { if (evento.target === modal) modal.close(""); });
 }
 
+/* seletor de ícone: a grade mostra um lote dos ~4300 ícones e carrega mais ao rolar */
+const LOTE = 84; // múltiplo das 7 colunas
+let catalogo = null; // { ordem: nomes (os mais comuns primeiro), termos: nome -> palavras em português sem acento }
+const semAcento = (texto) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+async function catalogoDeIcones() {
+  if (!catalogo) {
+    const { nomes, termos } = await api().icones();
+    catalogo = {
+      ordem: [...Object.keys(termos), ...nomes.filter((nome) => !(nome in termos))],
+      termos: Object.fromEntries(Object.entries(termos).map(([nome, texto]) => [nome, semAcento(texto)])),
+    };
+  }
+  return catalogo;
+}
+
+/** Nomes em inglês de toda a fonte ou termos em português dos comuns; o que bate exato vem antes do que só contém. */
+function buscarIcones({ ordem, termos }, texto) {
+  const q = semAcento(texto.trim());
+  if (!q) return ordem;
+  const nome = q.replaceAll(" ", "_");
+  const palavras = (n) => termos[n]?.split(" ") ?? [];
+  const peso = (n) => n === nome || palavras(n).includes(q) ? 0 : n.startsWith(nome) || palavras(n).some((p) => p.startsWith(q)) ? 1 : 2;
+  return ordem.filter((n) => n.includes(nome) || termos[n]?.includes(q))
+    .map((n) => [peso(n), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+}
+
+/** Põe o seletor de ícone (busca, prévia e grade) em `raiz`. `valor` é o ícone escolhido; `definir` o troca e limpa a busca. */
+function criarSeletor(raiz) {
+  raiz.replaceChildren($("#modelo-seletor-icone").content.cloneNode(true));
+  const campo = raiz.querySelector("input"), grade = raiz.querySelector(".grade");
+  const previa = raiz.querySelector(".previa .icone"), vazio = raiz.querySelector(".sem-icones");
+  let escolhido = null, resultados = [], mostrados = 0, versao = 0;
+
+  /** O ícone escolhido (se está à mostra) é a única parada do Tab; senão, o primeiro. */
+  function marcar() {
+    const celulas = [...grade.children];
+    for (const c of celulas) c.setAttribute("aria-pressed", c.dataset.nome === escolhido);
+    const parada = celulas.find((c) => c.dataset.nome === escolhido) ?? celulas[0];
+    for (const c of celulas) c.tabIndex = c === parada ? 0 : -1;
+  }
+
+  function maisIcones() {
+    const lote = resultados.slice(mostrados, mostrados + LOTE);
+    mostrados += lote.length;
+    grade.append(...lote.map((nome) => {
+      const celula = document.createElement("button");
+      celula.type = "button";
+      celula.className = "ic";
+      celula.dataset.nome = celula.title = nome;
+      celula.setAttribute("aria-label", nome);
+      celula.innerHTML = '<span class="icone" aria-hidden="true"></span>';
+      celula.firstChild.textContent = nome;
+      celula.onclick = () => {
+        escolhido = previa.textContent = nome;
+        marcar();
+      };
+      return celula;
+    }));
+    marcar();
+  }
+
+  async function mostrar() {
+    const minha = ++versao;
+    let lista = [];
+    try { lista = buscarIcones(await catalogoDeIcones(), campo.value); } catch { /* sem a lista: a janela segue com o ícone atual */ }
+    if (minha !== versao) return;
+    // sem busca, o ícone atual vai à frente: assim aparece escolhido mesmo sendo um dos raros
+    if (escolhido && !campo.value.trim() && lista.length) lista = [escolhido, ...lista.filter((nome) => nome !== escolhido)];
+    resultados = lista;
+    mostrados = 0;
+    grade.replaceChildren();
+    grade.scrollTop = 0;
+    maisIcones();
+    vazio.hidden = lista.length > 0 || !campo.value.trim();
+  }
+
+  campo.oninput = mostrar;
+  campo.onkeydown = (evento) => { if (evento.key === "Enter") evento.preventDefault(); }; // não salva a janela
+  grade.onscroll = () => {
+    if (mostrados < resultados.length && grade.scrollTop + grade.clientHeight >= grade.scrollHeight - 120) maisIcones();
+  };
+  grade.onkeydown = (evento) => {
+    const colunas = getComputedStyle(grade).gridTemplateColumns.split(" ").length;
+    const passo = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: colunas, ArrowUp: -colunas }[evento.key];
+    const i = [...grade.children].indexOf(document.activeElement);
+    if (!passo || i < 0) return;
+    evento.preventDefault();
+    if (i + passo >= grade.children.length && mostrados < resultados.length) maisIcones();
+    grade.children[Math.max(0, Math.min(i + passo, grade.children.length - 1))].focus();
+  };
+  return {
+    get valor() { return escolhido; },
+    definir(icone) {
+      escolhido = previa.textContent = icone;
+      campo.value = "";
+      return mostrar();
+    },
+  };
+}
+
+const seletorEditar = criarSeletor($("#editar [data-seletor-icone]"));
+const seletorFluxo = criarSeletor($("#fluxo [data-seletor-icone]"));
+
 /* menu de ações em gota */
 const menu = $("#menu");
 let itemDoMenu = null; // item aberto; nulo quando fechado ou saindo
@@ -73,11 +177,9 @@ function abrirMenu(item) {
   item.querySelector(".engrenagem").setAttribute("aria-expanded", "true");
   const fluxo = item.dataset.tipo === "fluxo";
   menu.setAttribute("aria-label", fluxo ? "Ações do fluxo" : "Ações da gravação");
-  menu.querySelector(".acao").dataset.acao = fluxo ? "editar" : "renomear";
-  menu.querySelector(".acao .titulo").textContent = fluxo ? "Editar" : "Renomear";
-  menu.querySelector("[data-acao=regravar]").hidden = fluxo;
-  // a cascata conta só os itens à mostra
-  [...menu.querySelectorAll(".acao:not([hidden])")].forEach((acao, i) => acao.style.setProperty("--i", i));
+  for (const acao of ["Editar", "Excluir"]) {
+    menu.querySelector(`[data-acao=${acao.toLowerCase()}] .titulo`).textContent = `${acao} ${fluxo ? "fluxo" : "gravação"}`;
+  }
   menu.showPopover();
   posicionarMenu(item);
   menu.querySelector(".acao").focus({ preventScroll: true });
@@ -199,8 +301,8 @@ function deslizar(lista, antes, chave = porNome) {
 async function carregar(antes) {
   const { gravacoes, danificadas, selecionada } = await api().listar();
   $("#vazio").hidden = gravacoes.length > 0;
-  montarTiles($("#lista"), gravacoes.map(({ nome, duracao, etapas }) => ({
-    tipo: "gravacao", nome, icone: "ads_click",
+  montarTiles($("#lista"), gravacoes.map(({ nome, duracao, etapas, icone }) => ({
+    tipo: "gravacao", nome, icone,
     detalhes: `${formatarDuracao(duracao)} · ${etapas} ${etapas === 1 ? "etapa" : "etapas"}`,
     aoSelecionar: async () => {
       await api().selecionar(nome);
@@ -218,6 +320,7 @@ function montarTiles(lista, descricoes, antes) {
     const item = $("#modelo-gravacao").content.cloneNode(true).firstElementChild;
     item.dataset.nome = nome;
     item.dataset.tipo = tipo;
+    item.dataset.icone = icone;
     item.style.setProperty("--i", i);
     item.querySelector(".nome").textContent = nome;
     item.querySelector(".face .icone").textContent = icone;
@@ -275,14 +378,19 @@ $("#nomear form").onsubmit = async (evento) => {
   else modal.close("ok");
 };
 
-async function renomear(nome) {
-  const modal = $("#renomear"), campo = modal.querySelector("input");
-  modal.dataset.nome = nome;
+const modalEditar = $("#editar"), formEditar = $("#editar form");
+
+async function editarGravacao(nome) {
+  const campo = formEditar.nome;
+  modalEditar.dataset.nome = nome;
   campo.value = nome;
-  const fechou = abrir(modal);
+  seletorEditar.definir($(`#lista .gravacao[data-nome="${CSS.escape(nome)}"]`).dataset.icone);
+  const fechou = abrir(modalEditar);
   campo.select();
-  if (await fechou !== "ok") return;
-  const antes = posicoes($("#lista")), novo = modal.dataset.novo;
+  const resultado = await fechou;
+  if (resultado === "regravar") return regravar(nome); // o que foi mudado na janela fica de fora
+  if (resultado !== "ok") return;
+  const antes = posicoes($("#lista")), novo = modalEditar.dataset.novo;
   antes.set(novo, antes.get(nome));
   if (novo !== nome) antes.delete(nome);
   await carregar(antes);
@@ -290,16 +398,17 @@ async function renomear(nome) {
   $(`#lista .gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
 }
 
-$("#renomear form").onsubmit = async (evento) => {
+formEditar.onsubmit = async (evento) => {
   evento.preventDefault();
-  const modal = $("#renomear"), novo = evento.target.nome.value.trim();
-  const motivo = await api().renomear(modal.dataset.nome, novo);
-  if (motivo) recusar(modal, motivo);
+  const novo = formEditar.nome.value.trim();
+  const motivo = await api().renomear(modalEditar.dataset.nome, novo, seletorEditar.valor);
+  if (motivo) recusar(modalEditar, motivo);
   else {
-    modal.dataset.novo = novo;
-    modal.close("ok");
+    modalEditar.dataset.novo = novo;
+    modalEditar.close("ok");
   }
 };
+modalEditar.querySelector(".regravar").onclick = () => modalEditar.close("regravar");
 
 const EXCLUIR = {
   gravacao: {
@@ -507,8 +616,8 @@ async function carregarFluxos(antes) {
   const { fluxos: lidos, danificados, selecionado } = await api().listar_fluxos();
   fluxos = lidos;
   $("#vazio-fluxos").hidden = lidos.length > 0;
-  montarTiles($("#lista-fluxos"), lidos.map(({ nome, gravacoes }) => ({
-    tipo: "fluxo", nome, icone: "account_tree",
+  montarTiles($("#lista-fluxos"), lidos.map(({ nome, gravacoes, icone }) => ({
+    tipo: "fluxo", nome, icone,
     detalhes: `${gravacoes.length} ${gravacoes.length === 1 ? "gravação" : "gravações"}`,
     aoSelecionar: async () => {
       await api().selecionar_fluxo(nome);
@@ -743,6 +852,7 @@ async function abrirFluxo(fluxo = null) {
   await mostrarSalvas();
   modalFluxo.dataset.original = fluxo?.nome ?? "";
   $("#titulo-fluxo").textContent = fluxo ? "Editar fluxo" : "Novo fluxo";
+  seletorFluxo.definir(fluxo?.icone ?? "account_tree");
   formFluxo.nome.value = fluxo?.nome ?? "";
   listaItens.replaceChildren(...(fluxo?.gravacoes ?? []).map(criarItem));
   corpoFluxo.scrollTop = 0;
@@ -766,7 +876,7 @@ formFluxo.onsubmit = async (evento) => {
     const { velocidade, ciclos, ateAvancar } = ajustesDe(li);
     return { nome: li.dataset.nome, velocidade: Number(velocidade.value), ciclos: ateAvancar.checked ? null : Number(ciclos.value) };
   });
-  const motivo = await api().salvar_fluxo(formFluxo.nome.value, dados, modalFluxo.dataset.original || null);
+  const motivo = await api().salvar_fluxo(formFluxo.nome.value, dados, modalFluxo.dataset.original || null, seletorFluxo.valor);
   if (motivo) return recusar(modalFluxo, motivo);
   modalFluxo.dataset.novo = formFluxo.nome.value.trim();
   modalFluxo.close("ok");
@@ -775,7 +885,7 @@ formFluxo.onsubmit = async (evento) => {
 $("#novo-fluxo").onclick = () => abrirFluxo();
 
 const ACOES = {
-  gravacao: { renomear, regravar, excluir },
+  gravacao: { editar: editarGravacao, excluir },
   fluxo: { editar: (nome) => abrirFluxo(fluxos.find((f) => f.nome === nome)), excluir: (nome) => excluir(nome, "fluxo") },
 };
 

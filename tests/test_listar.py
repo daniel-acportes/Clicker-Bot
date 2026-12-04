@@ -9,8 +9,8 @@ def test_lista_em_ordem_com_duracao_e_etapas(app, criar):
     criar("relatório")
     criar("Abrir caixa", duracao=3)
     assert app.listar()["gravacoes"] == [
-        {"nome": "Abrir caixa", "duracao": 3, "etapas": 5},
-        {"nome": "relatório", "duracao": 72.4, "etapas": 5},
+        {"nome": "Abrir caixa", "duracao": 3, "etapas": 5, "icone": "ads_click"},
+        {"nome": "relatório", "duracao": 72.4, "etapas": 5, "icone": "ads_click"},
     ]
 
 

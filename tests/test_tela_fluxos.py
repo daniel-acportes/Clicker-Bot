@@ -344,11 +344,12 @@ def test_arrastar_perto_da_borda_rola_a_janela(abrir_parado, criar):
     for _ in range(14):
         adicionar(modal, "a")
     corpo = modal.locator(".corpo")
-    corpo.evaluate("e => e.scrollTop = 0")
+    alca(modal, 0).scroll_into_view_if_needed()  # o seletor de ícone empurra a lista para baixo
+    inicio = corpo.evaluate("e => e.scrollTop")
     caixa = corpo.bounding_box()
     arrastar(pagina, alca(modal, 0), caixa["y"] + caixa["height"] - 8)
     pagina.wait_for_timeout(600)
-    assert corpo.evaluate("e => e.scrollTop") > 50
+    assert corpo.evaluate("e => e.scrollTop") > inicio + 50
     pagina.keyboard.press("Escape")
     pagina.mouse.up()
 
@@ -361,7 +362,7 @@ def test_botao_direito_no_tile_abre_o_menu_com_editar_e_excluir(abrir_parado, cr
     pagina = abrir_fluxos(abrir_parado)
     tile(pagina, "F").get_by_role("button", name="F 1 gravação").click(button="right")
     menu = pagina.get_by_role("menu")
-    expect(menu.get_by_role("menuitem")).to_have_text(["editEditar", "deleteExcluir"])
+    expect(menu.get_by_role("menuitem")).to_have_text(["editEditar fluxo", "deleteExcluir fluxo"])
     expect(menu.get_by_role("menuitem", name="Excluir")).to_have_class("acao destrutiva")
 
 
@@ -504,7 +505,7 @@ def test_excluir_gravacao_com_o_mesmo_nome_do_fluxo_continua_certo(abrir_parado,
     pagina.locator('#lista .gravacao[data-nome="X"]').get_by_role("button", name="X 1:12").click()
     pagina.locator('#lista .gravacao[data-nome="X"]').hover()
     pagina.locator('#lista .gravacao[data-nome="X"]').get_by_role("button", name="Ações").click()
-    expect(pagina.get_by_role("menu").get_by_role("menuitem", name="Renomear")).to_be_visible()
+    expect(pagina.get_by_role("menu").get_by_role("menuitem", name="Editar gravação")).to_be_visible()
     pagina.get_by_role("menuitem", name="Excluir").click()
     pagina.get_by_role("dialog", name="Excluir gravação").get_by_role("button", name="Excluir").click()
     expect(pagina.locator('#lista .gravacao[data-nome="X"]')).to_have_count(0)
@@ -875,10 +876,10 @@ def test_renomear_gravacao_atualiza_a_janela_de_edicao_do_fluxo(abrir_parado, cr
     pagina = abrir_fluxos(abrir_parado)
     aba(pagina, "Gravações").click()
     pagina.get_by_role("button", name="a 1:12").click(button="right")
-    pagina.get_by_role("menuitem", name="Renomear").click()
-    renomear = pagina.get_by_role("dialog", name="Renomear gravação")
+    pagina.get_by_role("menuitem", name="Editar gravação").click()
+    renomear = pagina.get_by_role("dialog", name="Editar gravação")
     renomear.get_by_label("Nome").fill("nova")
-    renomear.get_by_role("button", name="Renomear").click()
+    renomear.get_by_role("button", name="Salvar").click()
     expect(renomear).to_be_hidden()
     aba(pagina, "Fluxos").click()
     modal = abrir_edicao(pagina, "F")

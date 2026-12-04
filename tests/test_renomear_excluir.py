@@ -2,6 +2,8 @@ import json
 
 import pytest
 
+import clicker_bot.app as clicker_bot_app
+
 AJUSTES = {"velocidade": 2.5, "ciclos": 3}
 
 
@@ -128,3 +130,77 @@ def test_excluir_outra_mantem_a_selecao(app, criar):
     app.selecionar("a")
     app.excluir("b")
     assert app.listar()["selecionada"] == "a"
+
+
+# ---- gravações usadas em fluxos ----
+
+
+def fluxo_em(tmp_path, nome):
+    return json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8"))
+
+
+def item(nome, velocidade=1, ciclos=1):
+    return {"nome": nome, "velocidade": velocidade, "ciclos": ciclos}
+
+
+def test_renomear_troca_o_nome_nos_fluxos_mantendo_o_resto(app, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar("b")
+    criar_fluxo("F", gravacoes=("a", "b", "a"), repeticao=7)
+    criar_fluxo("G", gravacoes=("b",))
+    f = fluxo_em(tmp_path, "F")
+    f["gravacoes"][2] |= {"velocidade": 2.5, "ciclos": None}
+    (tmp_path / "fluxos" / "F.json").write_text(json.dumps(f), encoding="utf-8")
+    g_antes = (tmp_path / "fluxos" / "G.json").read_bytes()
+    assert app.renomear("a", "z") is None
+    assert fluxo_em(tmp_path, "F") == {"repeticao": 7, "gravacoes": [item("z"), item("b"), item("z", 2.5, None)]}
+    assert (tmp_path / "fluxos" / "G.json").read_bytes() == g_antes  # quem não usa não é regravado
+
+
+def test_renomear_recusado_nao_mexe_nos_fluxos(app, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar("b")
+    criar_fluxo("F", gravacoes=("a",))
+    assert app.renomear("a", "B")
+    assert fluxo_em(tmp_path, "F")["gravacoes"] == [item("a")]
+
+
+def test_excluir_tira_todas_as_ocorrencias_e_o_fluxo_vazio_continua_salvo(app, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar("b")
+    criar_fluxo("F", gravacoes=("a", "b", "a"), repeticao=3)
+    criar_fluxo("Vazio", gravacoes=("a",))
+    assert app.excluir("a") is None
+    assert fluxo_em(tmp_path, "F") == {"repeticao": 3, "gravacoes": [item("b")]}
+    assert fluxo_em(tmp_path, "Vazio") == {"repeticao": 1, "gravacoes": []}
+
+
+def test_excluir_que_falha_nao_mexe_nos_fluxos(app, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar_fluxo("F", gravacoes=("a",))
+    with open(tmp_path / "gravacoes" / "a.json", encoding="utf-8"):
+        assert app.excluir("a")
+    assert fluxo_em(tmp_path, "F")["gravacoes"] == [item("a")]
+
+
+def test_fluxo_que_nao_atualiza_e_avisado_e_os_outros_sao_atualizados(app, criar, criar_fluxo, tmp_path, notificadas, monkeypatch):
+    criar("a")
+    criar_fluxo("Preso", gravacoes=("a",))
+    criar_fluxo("Preso 2", gravacoes=("a",))
+    criar_fluxo("Livre", gravacoes=("a",))
+    (tmp_path / "fluxos" / "Danificado.json").write_text("{", encoding="utf-8")
+    original = clicker_bot_app.escrever_json
+
+    def escrever(arquivo, dados, novo=False):
+        if arquivo.stem.startswith("Preso"):
+            raise OSError("em uso")
+        original(arquivo, dados, novo)
+
+    monkeypatch.setattr(clicker_bot_app, "escrever_json", escrever)
+    notificadas()
+    assert app.renomear("a", "z") is None
+    assert (tmp_path / "gravacoes" / "z.json").exists()
+    assert fluxo_em(tmp_path, "Livre")["gravacoes"] == [item("z")]
+    assert fluxo_em(tmp_path, "Preso")["gravacoes"] == [item("a")]
+    avisos = [d for e, d in notificadas() if e == "aviso"]
+    assert len(avisos) == 1 and "Preso 2, Preso." in avisos[0] and "Livre" not in avisos[0]

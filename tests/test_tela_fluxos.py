@@ -805,3 +805,93 @@ def test_aviso_de_nada_selecionado_fala_de_gravacao_ou_fluxo_e_o_botao_tambem(ab
     expect(pagina.locator("#executar .rotulo")).to_contain_text("fluxo")
     popup(pagina)
     expect(pagina.get_by_role("status")).to_contain_text("gravação ou um fluxo")
+
+
+# ---- gravações usadas em fluxos ----
+
+
+def abrir_excluir_gravacao(pagina, nome):
+    aba(pagina, "Gravações").click()
+    pagina.get_by_role("button", name=f"{nome} 1:12").click(button="right")
+    pagina.get_by_role("menuitem", name="Excluir").click()
+    modal = pagina.get_by_role("dialog", name="Excluir gravação")
+    expect(modal).to_be_visible()
+    return modal
+
+
+def test_excluir_gravacao_lista_os_fluxos_que_a_usam(abrir_parado, criar, criar_fluxo):
+    criar("a")
+    criar("b")
+    criar_fluxo("Um", gravacoes=("a",))
+    criar_fluxo("Dois", gravacoes=("a", "a", "b"))
+    criar_fluxo("Outro", gravacoes=("b",))
+    modal = abrir_excluir_gravacao(abrir_fluxos(abrir_parado), "a")
+    expect(modal.locator(".nota-excluir")).to_be_visible()
+    expect(modal.locator(".nota-excluir")).to_contain_text("Dois")
+    expect(modal.locator(".nota-excluir")).to_contain_text("Um")
+    expect(modal.locator(".nota-excluir")).not_to_contain_text("Outro")
+
+
+def test_excluir_gravacao_sem_fluxos_fica_como_na_v1(abrir_parado, criar, criar_fluxo):
+    criar("a")
+    criar("b")
+    criar_fluxo("F", gravacoes=("b",))
+    modal = abrir_excluir_gravacao(abrir_fluxos(abrir_parado), "a")
+    expect(modal.locator(".nota-excluir")).to_be_hidden()
+    pagina = modal.page
+    modal.get_by_role("button", name="Excluir").click()
+    expect(modal).to_be_hidden()
+    aba(pagina, "Fluxos").click()
+    expect(tile(pagina, "F")).to_contain_text("1 gravação")
+
+
+def test_excluir_gravacao_cancelado_nao_mexe_nos_fluxos(abrir_parado, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar_fluxo("F", gravacoes=("a",))
+    modal = abrir_excluir_gravacao(abrir_fluxos(abrir_parado), "a")
+    modal.get_by_role("button", name="Voltar").click()
+    expect(modal).to_be_hidden()
+    assert (tmp_path / "gravacoes" / "a.json").exists()
+    assert [g["nome"] for g in salvo(tmp_path, "F")["gravacoes"]] == ["a"]
+
+
+def test_excluir_gravacao_atualiza_a_aba_fluxos_e_a_janela_de_edicao(abrir_parado, criar, criar_fluxo, tmp_path):
+    criar("a")
+    criar("b")
+    criar_fluxo("F", gravacoes=("a", "b"))
+    pagina = abrir_fluxos(abrir_parado)
+    modal = abrir_excluir_gravacao(pagina, "a")
+    modal.get_by_role("button", name="Excluir").click()
+    expect(modal).to_be_hidden()
+    assert [g["nome"] for g in salvo(tmp_path, "F")["gravacoes"]] == ["b"]
+    aba(pagina, "Fluxos").click()
+    expect(tile(pagina, "F")).to_contain_text("1 gravação")
+    assert ordem(abrir_edicao(pagina, "F")) == ["b"]
+
+
+def test_renomear_gravacao_atualiza_a_janela_de_edicao_do_fluxo(abrir_parado, criar, criar_fluxo):
+    criar("a")
+    criar_fluxo("F", gravacoes=("a",))
+    pagina = abrir_fluxos(abrir_parado)
+    aba(pagina, "Gravações").click()
+    pagina.get_by_role("button", name="a 1:12").click(button="right")
+    pagina.get_by_role("menuitem", name="Renomear").click()
+    renomear = pagina.get_by_role("dialog", name="Renomear gravação")
+    renomear.get_by_label("Nome").fill("nova")
+    renomear.get_by_role("button", name="Renomear").click()
+    expect(renomear).to_be_hidden()
+    aba(pagina, "Fluxos").click()
+    modal = abrir_edicao(pagina, "F")
+    assert ordem(modal) == ["nova"]
+    expect(itens(modal).first).not_to_have_class(re.compile("ausente"))
+
+
+def test_lista_de_fluxos_do_excluir_nao_estoura_o_modal(abrir_parado, criar, criar_fluxo):
+    criar("a")
+    for i in range(60):
+        criar_fluxo(f"Fluxo com um nome bem comprido numero {i} " + "x" * 40, gravacoes=("a",))
+    modal = abrir_excluir_gravacao(abrir_fluxos(abrir_parado), "a")
+    caixa, tela = modal.bounding_box(), modal.page.viewport_size
+    assert caixa["y"] >= 0 and caixa["y"] + caixa["height"] <= tela["height"]
+    assert caixa["x"] >= 0 and caixa["x"] + caixa["width"] <= tela["width"]
+    expect(modal.get_by_role("button", name="Excluir")).to_be_in_viewport()

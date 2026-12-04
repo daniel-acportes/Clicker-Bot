@@ -304,6 +304,7 @@ dialog input {
 dialog input::placeholder { color: var(--placeholder-color); }
 dialog input:focus-visible { outline: none; border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 .dica { font-size: 15px; color: var(--terciary-color); }
+.nota-excluir { max-height: 6.5em; overflow-y: auto; scrollbar-width: none; overflow-wrap: anywhere; }
 .erro {
   padding: 11px 14px; border-radius: 12px; font-size: 16px; color: var(--error-text-color);
   border: 1px solid color-mix(in srgb, var(--danger-color) 60%, transparent);

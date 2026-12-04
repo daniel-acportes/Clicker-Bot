@@ -260,6 +260,7 @@ async function renomear(nome) {
   antes.set(novo, antes.get(nome));
   if (novo !== nome) antes.delete(nome);
   await carregar(antes);
+  carregarFluxos(posicoes($("#lista-fluxos"))); // os fluxos que a usam têm o nome novo
   $(`#lista .gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
 }
 
@@ -292,8 +293,13 @@ async function excluir(nome, tipo = "gravacao") {
   $("#titulo-excluir").textContent = alvo.titulo;
   modal.querySelector(".antes").textContent = alvo.antes;
   modal.querySelector(".depois").textContent = alvo.depois;
-  modal.querySelector(".nota-excluir").textContent = alvo.nota;
-  modal.querySelector(".nota-excluir").hidden = !alvo.nota;
+  let nota = alvo.nota;
+  if (tipo === "gravacao") {
+    const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.gravacoes.some((g) => g.nome === nome));
+    if (usam.length) nota = `Ela também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
+  }
+  modal.querySelector(".nota-excluir").textContent = nota;
+  modal.querySelector(".nota-excluir").hidden = !nota;
   modal.querySelector(".alvo").textContent = nome;
   const item = $(`${alvo.lista} .gravacao[data-nome="${CSS.escape(nome)}"]`);
   delete modal.dataset.falhou;
@@ -307,6 +313,7 @@ async function excluir(nome, tipo = "gravacao") {
     ).finished;
   }
   await alvo.recarregar(antes);
+  if (tipo === "gravacao") carregarFluxos(posicoes($("#lista-fluxos")));
 }
 
 $("#excluir form").onsubmit = async (evento) => {

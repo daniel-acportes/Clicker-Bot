@@ -460,8 +460,30 @@ class App:
                     if not origem.exists():
                         return "Essa gravação não existe mais."
                     return "Não foi possível renomear. Ela pode estar em uso; tente um nome mais curto."
+            if novo != nome:
+                self._atualizar_fluxos(nome, novo)
             if self._selecao == ("gravacao", nome):
                 self._selecao = ("gravacao", novo)
+
+    def _atualizar_fluxos(self, nome, novo):
+        """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação. Avisa os que não conseguir atualizar."""
+        falharam = []
+        for arquivo in sorted(self._fluxos.glob("*.json")):
+            try:
+                fluxo = ler_fluxo(arquivo)  # o danificado já é avisado em listar_fluxos
+            except ERROS_DE_LEITURA:
+                continue
+            if not any(g["nome"] == nome for g in fluxo["gravacoes"]):
+                continue
+            fluxo["gravacoes"] = [
+                g | {"nome": novo} if g["nome"] == nome else g for g in fluxo["gravacoes"] if novo or g["nome"] != nome
+            ]
+            try:
+                escrever_json(arquivo, fluxo)
+            except OSError:
+                falharam.append(arquivo.stem)
+        if falharam:  # um aviso só: o seguinte cobriria o anterior
+            self._notificar("aviso", f"Não foi possível atualizar os fluxos: {', '.join(falharam)}.")
 
     def excluir(self, nome):
         """Apaga uma gravação. Devolve o motivo, se for recusado."""
@@ -477,6 +499,7 @@ class App:
                 return "Não foi possível excluir. A gravação pode estar em uso."
             else:
                 erro = None
+                self._atualizar_fluxos(nome, None)
             if self._selecao == ("gravacao", nome):
                 self._selecao = None
             return erro

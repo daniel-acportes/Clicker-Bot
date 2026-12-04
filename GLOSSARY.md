@@ -12,6 +12,10 @@ _Avoid_: Macro, procedimento, script
 Uma interação de mouse ou teclado dentro de uma gravação, com o momento em que ocorreu e, no mouse, a posição na tela.
 _Avoid_: Ação, evento, passo
 
+**Regravar**:
+Gravar de novo uma gravação salva, trocando o conteúdo antigo pelo novo.
+_Avoid_: Editar
+
 **Trajeto**:
 O caminho do cursor entre as etapas de uma gravação.
 
@@ -26,6 +30,10 @@ _Avoid_: Loop, repetição
 **Fluxo**:
 Uma sequência ordenada de gravações já salvas, executadas uma após a outra.
 
+**Avançar**:
+Encerrar a gravação atual de um fluxo e seguir para a próxima.
+_Avoid_: Pular
+
 **Atalho**:
-A tecla ou combinação, escolhida pelo usuário, que inicia e interrompe a gravação ou a execução.
+A tecla ou combinação, escolhida pelo usuário, que inicia e interrompe a gravação ou a execução, ou avança um fluxo.
 _Avoid_: Hotkey

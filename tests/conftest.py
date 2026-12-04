@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -230,3 +232,46 @@ def abrir_parado(abrir):
     """Abre a tela com reduced-motion: sem animação o Playwright não espera os elementos assentarem.
     Os testes da animação e do reduced-motion em si usam `abrir` direto."""
     return lambda **opcoes: abrir(reduced_motion="reduce", **opcoes)
+
+
+CORES_DAS_FOTOS = {"vermelho": "#e00000", "verde": "#00c000", "azul": "#0000e0"}
+
+
+@pytest.fixture(scope="session")
+def jpegs(navegador, tmp_path_factory):
+    """Uma foto JPEG de verdade (1280×540, a tela de 2560×1080 reduzida à metade) de cada cor."""
+    pasta = tmp_path_factory.mktemp("jpegs")
+    pagina = navegador.new_page(viewport={"width": 1280, "height": 540})
+    for nome, cor in CORES_DAS_FOTOS.items():
+        pagina.set_content(f'<body style="margin:0;background:{cor}"></body>')
+        (pasta / f"{nome}.jpg").write_bytes(pagina.screenshot(type="jpeg", quality=90))
+    pagina.close()
+    return pasta
+
+
+@pytest.fixture
+def criar_execucao(tmp_path, jpegs):
+    """Escreve no disco uma execução do histórico no formato que o App lê. `fotos`: (tempo, cliques[, cor]) de cada uma;
+    sem cor, as fotos alternam entre vermelho, verde e azul."""
+
+    def criar_execucao(id, nome="g", fotos=(), tipo="gravacao", resultado="terminou", motivo=None, inicio="2026-12-04T07:30:00",
+                       duracao=12.0, agendado=False, area=(0, 0, 2560, 1080), apagadas=()):
+        pasta = tmp_path / "historico" / id
+        pasta.mkdir(parents=True)
+        dados = {"tipo": tipo, "nome": nome, "inicio": inicio, "fim": inicio, "agendado": agendado,
+                 "duracao": duracao, "resultado": resultado, "motivo": motivo}
+        (pasta / "execucao.json").write_text(json.dumps(dados), encoding="utf-8")
+        linhas = []
+        for n, (tempo, cliques, *cor) in enumerate(fotos):
+            arquivo = f"{n:06d}.jpg"
+            origem = jpegs / f"{cor[0] if cor else list(CORES_DAS_FOTOS)[n % 3]}.jpg"
+            if n not in apagadas:
+                try:
+                    os.link(origem, pasta / arquivo)
+                except OSError:
+                    shutil.copy(origem, pasta / arquivo)
+            linhas.append({"arquivo": arquivo, "tempo": tempo, "area": list(area)})
+            linhas += [{"arquivo": arquivo, "tempo": tempo, "clique": list(c)} for c in cliques]
+        (pasta / "fotos.jsonl").write_text("".join(json.dumps(linha) + "\n" for linha in linhas), encoding="utf-8")
+
+    return criar_execucao

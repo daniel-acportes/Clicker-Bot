@@ -33,6 +33,19 @@
       <p id="vazio-agendamentos">Nenhum agendamento ainda. Use o botão + para executar uma gravação ou um fluxo em um horário.</p>
       <div id="lista-agendamentos" data-itens=".agendamento"></div>
     </section>
+    <section id="aba-historico" role="tabpanel" aria-labelledby="botao-historico" hidden>
+      <h1>Histórico</h1>
+      <div class="painel-fotos">
+        <span class="caixa icone" aria-hidden="true">photo_camera</span>
+        <div class="texto-fotos">
+          <strong>Fotos da tela <span class="estado"></span></strong>
+          <span class="dica">As fotos mostram tudo que está na tela, inclusive senhas e dados pessoais.</span>
+        </div>
+        <label class="chave"><input type="checkbox" role="switch" aria-label="Fotos da tela"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
+      </div>
+      <p id="vazio-historico">Nenhuma execução ainda. Execute uma gravação ou um fluxo e ela aparece aqui, com as fotos da tela.</p>
+      <div id="lista-historico" data-itens=".execucao"></div>
+    </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
@@ -66,6 +79,9 @@
     <button type="button" role="tab" id="botao-agendamentos" class="aba" data-aba="agendamentos" aria-selected="false" aria-controls="aba-agendamentos" tabindex="-1">
       <span class="icone" aria-hidden="true">alarm</span><span class="nome-aba">Agendamentos</span>
     </button>
+    <button type="button" role="tab" id="botao-historico" class="aba" data-aba="historico" aria-selected="false" aria-controls="aba-historico" tabindex="-1">
+      <span class="icone" aria-hidden="true">history</span><span class="nome-aba">Histórico</span>
+    </button>
   </div>
   <div id="flutuantes" data-aba="gravacoes">
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
@@ -95,6 +111,13 @@
         Execute uma gravação ou um fluxo em um horário, nos dias que você escolher.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">add</span></span>
+    </button>
+    <button id="apagar-historico" class="flutuante destrutivo" aria-label="Apagar histórico" aria-describedby="sobre-apagar-historico" aria-haspopup="dialog" hidden>
+      <span class="rotulo" id="sobre-apagar-historico">
+        <strong>Apagar histórico</strong>
+        Apaga todas as execuções e as fotos delas.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">delete_sweep</span></span>
     </button>
   </div>
   <div id="aviso" role="status" popover="manual"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
@@ -375,6 +398,62 @@
     </form>
   </dialog>
 
+  <dialog id="ver-execucao" aria-labelledby="titulo-ver-execucao">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">history</span>
+        <div class="titulos">
+          <h2 id="titulo-ver-execucao"></h2>
+          <span class="sub-execucao"></span>
+        </div>
+        <span class="resultado"><span class="icone" aria-hidden="true"></span><span class="texto"></span></span>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="motivo-execucao" hidden></p>
+      <p class="faltam-fotos dica" role="status" hidden>Algumas fotos desta execução não estão mais salvas. Aparecem só as que restaram.</p>
+      <div class="palco">
+        <div class="quadro">
+          <img alt="Foto da tela" hidden>
+          <span class="foto-falta" role="status" hidden><span class="icone" aria-hidden="true">image_not_supported</span>Esta foto não está mais salva.</span>
+        </div>
+        <p class="sem-fotos" role="status" hidden><span class="icone" aria-hidden="true">image_not_supported</span><span>Esta execução não tem fotos. Elas só ficam salvas com as fotos da tela ligadas, na aba Histórico.</span></p>
+      </div>
+      <div class="controle">
+        <div class="linha-controle">
+          <button type="button" class="tocar" aria-label="Reproduzir"><span class="icone" aria-hidden="true">play_arrow</span></button>
+          <span class="legenda" aria-live="off"></span>
+          <div class="segmentado velocidades" role="radiogroup" aria-label="Velocidade do vídeo">
+            <label><input type="radio" name="video" value="1" checked>1×</label>
+            <label><input type="radio" name="video" value="2">2×</label>
+            <label><input type="radio" name="video" value="4">4×</label>
+            <label><input type="radio" name="video" value="8">8×</label>
+            <label><input type="radio" name="video" value="16">16×</label>
+          </div>
+        </div>
+        <div class="linha-tempo">
+          <canvas class="marcas" role="img" aria-label="Cliques na barra de tempo"></canvas>
+          <input type="range" class="tempo" aria-label="Tempo da execução" min="0" max="1" step="any" value="0">
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="apagar" class="perigo" aria-labelledby="titulo-apagar">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete_sweep</span>
+        <h2 id="titulo-apagar">Apagar histórico</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Todas as execuções e as fotos delas serão apagadas e não poderão ser recuperadas.</p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Voltar</button>
+        <button class="botao principal">Apagar</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="atalhos" aria-labelledby="titulo-atalhos">
     <form method="dialog">
       <header>
@@ -527,6 +606,18 @@
         <button type="button" class="botao religar">Religar</button>
       </div>
     </div>
+  </template>
+  <template id="modelo-execucao">
+    <button type="button" class="execucao">
+      <span class="alvo-tile" aria-hidden="true"><span class="icone"></span></span>
+      <span class="alvo-texto">
+        <span class="alvo-nome"></span>
+        <span class="quando-execucao"></span>
+        <span class="motivo-execucao" hidden></span>
+        <span class="fotos-n"></span>
+      </span>
+      <span class="resultado"><span class="icone" aria-hidden="true"></span><span class="texto"></span></span>
+    </button>
   </template>
   <template id="modelo-item-fluxo">
     <li class="item-fluxo">

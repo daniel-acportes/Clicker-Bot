@@ -9,6 +9,7 @@ import pytest
 PASTA = Path(__file__).parent.parent / "capturas"
 GRAVACAO, FLUXOS = "#lista .selecionar", "#botao-fluxos"
 AGENDA, NOVO = "#botao-agendamentos", "#novo-agendamento"
+HISTORICO = "#botao-historico"
 AGORA = datetime(2026, 12, 4, 7, 0)  # a hora do dispositivo falso; a página a usa também (ver `agendar`)
 # o clique no aviso do Windows: o __main__ manda isto à página
 AVISO = lambda pagina: pagina.evaluate(  # noqa: E731
@@ -49,9 +50,16 @@ TELAS = {
     "agendamento-desligar": [AGENDA, ".agendamento:has(.hora:text('07:30')) .chave"],
     "agendamento-aviso": [AVISO],
     "agendamento-excluir": [AGENDA, ".agendamento:has(.hora:text('09:00')) .abrir", "#agendamento .excluir-agendamento"],
+    # com execuções (ver `historiar`): duas boas, uma com erro, uma interrompida e uma sem fotos; "historico-vazio" não tem nenhuma
+    "historico": [HISTORICO],
+    "historico-vazio": [HISTORICO],
+    "historico-execucao": [HISTORICO, ".execucao:has-text('Fechamento do dia')"],
+    "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
+    "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
+COM_HISTORICO = {t for t in TELAS if t.startswith("historico") and t != "historico-vazio"}
 ESTREITAS = {"particoes-trilha": {"width": 560, "height": 720}}  # a trilha estoura e ganha as setas
 
 
@@ -87,9 +95,31 @@ def agendar(app):
     app.ligar_agendamento(ids[3], False)
 
 
+TELA_FALSA = """<body style="margin:0;width:1280px;height:540px;background:linear-gradient(135deg,#1f2a44,#3b4f7a);font:14px sans-serif">
+<div style="position:absolute;left:60px;top:50px;width:640px;height:380px;background:#f4f4f4;border-radius:8px;box-shadow:0 8px 30px #0008">
+<div style="height:30px;background:#dcdcdc;border-radius:8px 8px 0 0"></div>
+<div style="padding:24px;color:#333"><b style="font-size:20px">Planilha de fechamento</b>
+<div style="margin-top:18px;height:14px;width:80%;background:#ddd"></div><div style="margin-top:12px;height:14px;width:60%;background:#ddd"></div>
+<div style="margin-top:12px;height:14px;width:70%;background:#ddd"></div><div style="margin-top:12px;height:14px;width:40%;background:#ddd"></div></div></div>
+<div style="position:absolute;left:0;right:0;bottom:0;height:36px;background:#101828"></div></body>"""
+
+
+def historiar(criar_execucao, jpegs, navegador):
+    """Uma foto de tela falsa (1280×540) e as execuções: a aberta tem cliques nas duas primeiras fotos."""
+    pagina = navegador.new_page(viewport={"width": 1280, "height": 540})
+    pagina.set_content(TELA_FALSA)
+    (jpegs / "tela.jpg").write_bytes(pagina.screenshot(type="jpeg", quality=90))
+    pagina.close()
+    fotos = [(float(i), c, "tela") for i, c in enumerate([[(1000, 300), (300, 700)], [(1400, 160)], [], [], []])]
+    criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos)
+    criar_execucao("2026-12-04_06-00-00-000", nome="Abrir planilha", inicio="2026-12-04T06:00:00", duracao=72.0, agendado=True, fotos=fotos[:2])
+    criar_execucao("2026-12-03_18-00-00-000", nome="Relatório", inicio="2026-12-03T18:00:00", duracao=3.0, resultado="erro", motivo="Não foi possível mover o mouse.")
+    criar_execucao("2026-12-03_09-00-00-000", nome="Baixar notas", inicio="2026-12-03T09:00:00", duracao=None, resultado="interrompida", motivo="O app foi fechado durante a execução.")
+
+
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
-def test_captura(abrir_parado, criar, criar_fluxo, app, tela, modo):
+def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, tela, modo):
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
@@ -97,6 +127,8 @@ def test_captura(abrir_parado, criar, criar_fluxo, app, tela, modo):
         particionar(app, tela)
     if tela in COM_AGENDAMENTOS:
         agendar(app)
+    if tela in COM_HISTORICO:
+        historiar(criar_execucao, jpegs, navegador)
     pagina = abrir_parado(color_scheme=modo, viewport=ESTREITAS.get(tela, {"width": 1000, "height": 720}))
     if tela in COM_AGENDAMENTOS:
         pagina.clock.set_fixed_time(AGORA)  # a página mostra "falta quanto" e o calendário a partir da hora dela

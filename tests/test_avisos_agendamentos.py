@@ -226,3 +226,35 @@ def test_nao_rodar_o_que_ja_comecou_ou_passou_devolve_o_motivo_e_nao_cancela_out
 @pytest.mark.parametrize("id, ocorrencia", [("nada", OCORRENCIA), (None, "ontem"), (None, None), (None, 3)])
 def test_nao_rodar_recusa_o_que_nao_existe(app, agendar, id, ocorrencia):
     assert isinstance(app.nao_rodar(id or agendar(), ocorrencia), str)
+
+
+def test_pc_suspenso_durante_a_espera_nao_roda_horas_depois(app, agendar, dispositivo, notificadas):
+    agendar(antecedencia=5)
+    dispositivo.bloqueada = True
+    conferir(app, dispositivo, notificadas, (8, 0, 0))
+    dispositivo.bloqueada = False
+    assert conferir(app, dispositivo, notificadas, (8, 5, 0)) == [EM_30]
+    textos = conferir(app, dispositivo, notificadas, (14, 0, 0), (14, 0, 1))  # suspenso às 8:05:10
+    assert len(textos) == 1 and "não rodou" in textos[0]
+    assert dispositivo.enviadas == []
+
+
+def test_desligar_e_ligar_esquece_o_atraso_antigo(app, agendar, dispositivo, notificadas, esperar_fim):
+    id = agendar(antecedencia=5)
+    dispositivo.bloqueada = True
+    conferir(app, dispositivo, notificadas, (8, 0, 0))
+    dispositivo.bloqueada = False
+    app.ligar_agendamento(id, False)
+    app.ligar_agendamento(id, True)
+    for hora in ((7, 59, 30), (8, 0, 0)):  # na semana seguinte, nada o impede: começa na hora
+        em(dispositivo, SEXTA + 7, *hora)
+        app.conferir_agendamentos()
+    esperar_fim()
+    assert dispositivo.enviadas
+
+
+def test_saindo_do_app_nenhum_agendamento_comeca(app, agendar, dispositivo, notificadas):
+    agendar(antecedencia=0)
+    assert app.fechar() is True
+    conferir(app, dispositivo, notificadas, (8, 0, 0))
+    assert dispositivo.enviadas == [] and app.agendamentos()[0]["ligado"]

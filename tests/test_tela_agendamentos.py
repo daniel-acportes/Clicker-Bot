@@ -697,3 +697,21 @@ def test_salvar_a_edicao_liga_o_agendamento(abrir_parado, app, criar):
     pagina.locator("#agendamento .principal").click()
     expect(pagina.locator("#agendamento")).to_be_hidden()
     assert app.agendamentos()[0]["ligado"] is True
+
+
+def test_data_unica_cancelada_pelo_aviso_nao_promete_voltar(abrir_parado, app, criar):
+    criar("g")
+    app.salvar_agendamento({"hora": "08:00", "dias": None, "data": "2026-12-10", "tipo": "gravacao", "nome": "g", "repeticoes": 1, "antecedencia": 5})
+    app.pular_agendamento(app.agendamentos()[0]["id"])
+    pagina = abrir_parado()
+    pagina.locator("#botao-agendamentos").click()
+    expect(pagina.locator("#lista-agendamentos .pausa .texto")).to_have_text("Não vai rodar")
+
+
+def test_novo_depois_das_23h_sugere_o_dia_seguinte(abrir_parado, criar):
+    criar("g")
+    pagina = abrir_parado()
+    pagina.clock.set_fixed_time("2026-12-04T23:30:00")  # sexta
+    pagina.locator("#botao-agendamentos").click()
+    pagina.locator("#novo-agendamento").click()
+    assert pagina.evaluate("[...document.querySelector('#agendamento form').dia].filter((d) => d.checked).map((d) => d.value)") == ["5"]

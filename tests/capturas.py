@@ -29,6 +29,7 @@ TELAS = {
     "executar": [GRAVACAO, "#executar"],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
+    "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
     "novo-fluxo": [FLUXOS, "#novo-fluxo", ".opcao", ".opcao", "#itens-fluxo .ajustar"],
     "novo-fluxo-busca": [FLUXOS, "#novo-fluxo", ".opcao", ("#fluxo input[type=search][name=busca-salvas]", "rel"), "#fluxo legend:has-text('Gravações do fluxo')"],

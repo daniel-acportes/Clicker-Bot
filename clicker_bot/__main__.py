@@ -182,15 +182,16 @@ def sair():
         saindo = True
         icone.Dispose()  # sem isto o ícone fica lá até o mouse passar por cima
         janela.destroy()
-    else:
-        instalador = None
-        fila.submit(abrir)
+        return True
+    instalador = None
+    fila.submit(abrir)
+    return False
 
 
 def instalar(arquivo):
     global instalador
     instalador = arquivo
-    sair()
+    return sair()
 
 
 def procurar_atualizacoes():

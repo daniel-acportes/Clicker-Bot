@@ -1231,7 +1231,7 @@ function criarCartao(a, i) {
   ].join(" · ");
   const pausa = cartao.querySelector(".pausa");
   pausa.hidden = !pausado;
-  if (pausado) pausa.querySelector(".texto").textContent = `Pausado só desta vez · volta ${quando(a.proxima)}`;
+  if (pausado) pausa.querySelector(".texto").textContent = a.proxima ? `Pausado só desta vez · volta ${quando(a.proxima)}` : "Não vai rodar";
   abrirBotao.setAttribute("aria-label", `Editar o agendamento de ${a.nome} às ${a.hora}`);
   abrirBotao.onclick = () => abrirAgendamento(a);
   chave.checked = a.ligado;
@@ -1517,15 +1517,15 @@ for (const radio of formAgenda.tipo) radio.onchange = mostrarAlvos;
 
 async function abrirAgendamento(a = null) {
   await carregarAlvos();
-  const agora = new Date();
-  const [h, m] = a ? a.hora.split(":").map(Number) : [(agora.getHours() + 1) % 24, 0]; // a próxima hora cheia
+  const sugerida = new Date(Date.now() + 60 * 60 * 1000); // a próxima hora cheia, que pode ser amanhã
+  const [h, m] = a ? a.hora.split(":").map(Number) : [sugerida.getHours(), 0];
   modalAgenda.dataset.id = a?.id ?? "";
   $("#titulo-agendamento").textContent = a ? "Editar agendamento" : "Novo agendamento";
   modalAgenda.querySelector(".caixa").textContent = a ? "alarm" : "alarm_add";
   rodas.hora.definir(h);
   rodas.minuto.definir(m);
   formAgenda.modo.value = a?.data ? "data" : "dias";
-  for (const dia of formAgenda.dia) dia.checked = a ? Boolean(a.dias?.includes(Number(dia.value))) : Number(dia.value) === semana(agora);
+  for (const dia of formAgenda.dia) dia.checked = a ? Boolean(a.dias?.includes(Number(dia.value))) : Number(dia.value) === semana(sugerida);
   caixaDosDias.hidden = Boolean(a?.data);
   caixaDoCalendario.hidden = !a?.data;
   calendario.definir(a?.data ?? null);

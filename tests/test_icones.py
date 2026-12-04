@@ -1,5 +1,7 @@
 import json
 
+from pathlib import Path
+
 import pytest
 
 import clicker_bot.app as clicker_bot_app
@@ -312,3 +314,27 @@ def test_arquivo_de_icones_danificado_nao_impede_o_app(dispositivo, criar, tmp_p
     assert icone_da_gravacao(app, "g") == PADRAO_GRAVACAO
     assert app.renomear("g", "h") is None
     assert app.salvar_fluxo("f", [item("h")]) is None
+
+
+def test_organizacao_em_uso_por_outro_programa_nao_e_apagada(app, criar, tmp_path, monkeypatch):
+    criar("g")
+    app.renomear("g", "g", "home", "Trabalho")
+    antes = (tmp_path / "organizacao.json").read_bytes()
+    ler = Path.read_bytes
+
+    def em_uso(arquivo):
+        if arquivo.name == "organizacao.json":
+            raise PermissionError("em uso")
+        return ler(arquivo)
+
+    monkeypatch.setattr(Path, "read_bytes", em_uso)
+    assert app.renomear("g", "g", "mail") is not None
+    monkeypatch.undo()
+    assert (tmp_path / "organizacao.json").read_bytes() == antes
+
+
+def test_organizacao_danificada_fica_guardada_antes_de_ser_trocada(app, criar, tmp_path):
+    criar("g")
+    (tmp_path / "organizacao.json").write_text("{estragado", encoding="utf-8")
+    assert app.renomear("g", "g", "mail") is None
+    assert (tmp_path / "organizacao.json.danificado").read_text(encoding="utf-8") == "{estragado"

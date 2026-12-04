@@ -292,12 +292,12 @@ class App:
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova.
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False.
     """
 
     def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen):
         self._instalar, self._abrir_url = instalar, abrir_url
-        self._versao_nova, self._baixando = None, False
+        self._versao_nova, self._baixando, self._fechando = None, False, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
@@ -374,10 +374,22 @@ class App:
         if icone is not None and not (isinstance(icone, str) and icone in self._icones):
             return "Esse ícone não existe."
 
+    def _ler_organizacao(self):
+        """O organizacao.json, para ser reescrito. Um OSError recusa a escrita: trocar um arquivo que não deu para ler o perderia."""
+        try:
+            texto = self._organizacao.read_bytes()
+        except FileNotFoundError:
+            return {}
+        with suppress(ValueError):
+            if isinstance(dados := json.loads(texto), dict):
+                return dados
+        self._organizacao.with_name("organizacao.json.danificado").write_bytes(texto)
+        return {}
+
     def _organizar(self, tipo, mudar):
         """Aplica `mudar(itens, particoes)` aos itens e às partições de `tipo` no organizacao.json e grava, deixando o resto
         como está. Devolve o conteúdo de antes se gravou (para `_desfazer`), ou None; OSError se não conseguiu gravar."""
-        antes = ler_config(self._organizacao)
+        antes = self._ler_organizacao()
         grupo = antes.get(tipo)
         grupo = grupo if isinstance(grupo, dict) else {}
         itens = grupo.get("itens")
@@ -942,7 +954,7 @@ class App:
         """Por que a gravação ou o fluxo não pode ser agendado, ou None."""
         arquivo = self._arquivo(nome, self._fluxos if tipo == "fluxo" else None)
         if not arquivo or not arquivo.is_file():
-            return f"Essa {'gravação' if tipo == 'gravacao' else 'fluxo'} não existe mais."
+            return "Essa gravação não existe mais." if tipo == "gravacao" else "Esse fluxo não existe mais."
         if tipo == "fluxo":
             try:
                 fluxo = ler_fluxo(arquivo)
@@ -1029,6 +1041,7 @@ class App:
             agendamento, agora = self._achar(id), self._dispositivo.hora()
             if not agendamento:
                 return "Esse agendamento não existe mais."
+            self._esquecer(id)
             if not ligado:
                 return self._mudar_agendamento(id, {"ligado": False})
             if agendamento["data"] and agendamentos.proxima(agendamento, agora) is None:
@@ -1075,6 +1088,8 @@ class App:
     def conferir_agendamentos(self):
         """Avisa, roda, adia (até 10 minutos) ou cancela os agendamentos. Uma thread o chama a cada segundo."""
         with self._trava:
+            if self._fechando:
+                return
             if self._aviso_inicial:
                 aviso, self._aviso_inicial = self._aviso_inicial, None
                 self._notificar("aviso", aviso)
@@ -1096,6 +1111,9 @@ class App:
                         self._esquecer(a["id"], impedimento)
                         continue
                     if agora - esperando[1] < AVISO_FINAL:
+                        continue
+                    if agora - esperando[1] > 2 * AVISO_FINAL:  # o aviso ficou velho: volta a valer o limite, e avisa de novo
+                        self._esquecer(a["id"], "o PC estava suspenso")
                         continue
                 elif agora - quando > agendamentos.JANELA:
                     motivo = self._motivos.get(a["id"], "o PC ou o app estava desligado")
@@ -1210,8 +1228,8 @@ class App:
             )
             with self._trava:
                 erro = self._motivo_para_nao_atualizar()  # começou durante o download
-            if not erro:
-                self._instalar(arquivo)
+            if not erro and self._instalar(arquivo) is False:
+                erro = "O app não pôde fechar para atualizar. Tente de novo."
         except Exception:
             erro = "Não foi possível atualizar. Verifique a internet e tente de novo."
         self._baixando = False
@@ -1224,6 +1242,7 @@ class App:
     def fechar(self):
         """Diz se o app pode fechar sem perder uma gravação."""
         with self._trava:
+            self._fechando = True  # nenhum agendamento começa daqui em diante
             execucao = self._execucao
         if execucao:
             self._pedir_parada()
@@ -1235,7 +1254,8 @@ class App:
                 self._terminar_gravacao(pelo_app=True)
             if self._sem_nome:
                 self._notificar("aviso", "Salve ou descarte a gravação antes de fechar.")
-            return not self._sem_nome
+            self._fechando = not self._sem_nome
+            return self._fechando
 
     def _ao_atalho(self, nome):
         if nome == "gravar":

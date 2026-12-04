@@ -144,3 +144,10 @@ def test_tela_mostra_o_progresso_e_a_falha(abrir_parado):
     pagina.evaluate("aoNotificar('atualizacao', { erro: 'Falhou.' })")
     expect(modal.get_by_role("alert")).to_have_text("Falhou.")
     expect(modal.get_by_role("button", name="Atualizar")).to_be_enabled()
+
+
+def test_atualizar_avisa_se_o_app_nao_pode_fechar(atualizavel, notificadas):
+    atualizavel._instalar = lambda arquivo: False
+    atualizavel.procurar_atualizacao()
+    atualizavel.atualizar()
+    assert esperar(notificadas, "erro")[-1]["erro"]

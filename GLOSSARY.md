@@ -37,3 +37,15 @@ _Avoid_: Pular
 **Atalho**:
 A tecla ou combinação, escolhida pelo usuário, que inicia e interrompe a gravação ou a execução, ou avança um fluxo.
 _Avoid_: Hotkey
+
+**Agendamento**:
+A ordem de executar uma gravação ou um fluxo em um horário, nos dias da semana escolhidos ou em uma data.
+_Avoid_: Alarme, despertador, tarefa
+
+**Partição**:
+Um grupo com nome que organiza gravações ou fluxos. Cada item fica em no máximo uma, e as das gravações são separadas das dos fluxos.
+_Avoid_: Pasta, categoria, seção
+
+**Histórico**:
+As execuções passadas, cada uma com a data, o resultado e as fotos da tela.
+_Avoid_: Log, vídeo, registro

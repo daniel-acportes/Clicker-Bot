@@ -199,7 +199,7 @@ class App:
         self._config = pasta / "config.json"
         self._notificar = notificar
         self._trava = RLock()
-        self._selecionada = None
+        self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
         self._execucao = None  # thread enquanto executa
@@ -227,7 +227,7 @@ class App:
                 gravacoes.append(
                     {"nome": arquivo.stem, "duracao": dados["duracao"], "etapas": sum(e["tipo"] != "movimento" for e in dados["etapas"])}
                 )
-        return {"gravacoes": gravacoes, "danificadas": danificadas, "selecionada": self._selecionada}
+        return {"gravacoes": gravacoes, "danificadas": danificadas, "selecionada": self._selecionado("gravacao")}
 
     def listar_fluxos(self):
         fluxos, danificados = [], []
@@ -236,10 +236,17 @@ class App:
                 fluxos.append({"nome": arquivo.stem} | ler_fluxo(arquivo))
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
-        return {"fluxos": fluxos, "danificados": danificados}
+        return {"fluxos": fluxos, "danificados": danificados, "selecionado": self._selecionado("fluxo")}
+
+    def _selecionado(self, tipo):
+        """Nome do item selecionado se for desse tipo; uma gravação e um fluxo podem ter o mesmo nome."""
+        return self._selecao[1] if self._selecao and self._selecao[0] == tipo else None
 
     def selecionar(self, nome):
-        self._selecionada = nome
+        self._selecao = ("gravacao", nome)
+
+    def selecionar_fluxo(self, nome):
+        self._selecao = ("fluxo", nome)
 
     def atalhos(self):
         return self._atalhos
@@ -289,40 +296,69 @@ class App:
                 self._notificar("inicio")
 
     def executar(self):
-        """Começa a executar a gravação selecionada ou, se já estiver executando, para."""
+        """Começa a executar a gravação ou o fluxo selecionado ou, se já estiver executando, para."""
         with self._trava:
             if self._execucao:
                 self._parar.set()
                 return
             if self._etapas is not None:
                 return
-            dados = aviso = None
-            if self._sem_nome:
-                aviso = "Dê um nome à gravação antes de executar."
-            elif not self._selecionada:
-                aviso = "Selecione uma gravação para executar."
-            else:
-                try:
-                    dados = ler(self._gravacoes / f"{self._selecionada}.json")
-                except ERROS_DE_LEITURA:
-                    aviso = "Não foi possível ler a gravação selecionada."
-                else:
-                    if dados["resolucao"] != self._dispositivo.resolucao():
-                        aviso = "A resolução da tela mudou desde a gravação."
+            aviso = "Dê um nome à gravação antes de executar." if self._sem_nome else None
+            passos = repeticao = None
+            if not aviso:
+                passos, repeticao, aviso = self._preparar()
             if aviso:
                 self._notificar("aviso", aviso)
                 return
             self._parar = Event()
-            self._execucao = Thread(target=self._rodar, args=(dados, self._parar, self._notificar("inicio")), daemon=True)
+            self._execucao = Thread(target=self._rodar, args=(passos, repeticao, self._parar, self._notificar("inicio")), daemon=True)
             self._execucao.start()
 
-    def ajustes(self):
-        """Ajustes da gravação selecionada, ou None se não há como abrir o popup de execução."""
-        with self._trava:
-            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecionada:
-                return None
+    def _preparar(self):
+        """Lê o que está selecionado. Devolve (passos, repetição, aviso); passo = (gravação, velocidade, ciclos)."""
+        tipo, nome = self._selecao or (None, None)
+        if tipo == "gravacao" and nome:
             try:
-                return ler(self._gravacoes / f"{self._selecionada}.json")["ajustes"]
+                dados = ler(self._gravacoes / f"{nome}.json")
+            except ERROS_DE_LEITURA:
+                return None, None, "Não foi possível ler a gravação selecionada."
+            if dados["resolucao"] != self._dispositivo.resolucao():
+                return None, None, "A resolução da tela mudou desde a gravação."
+            return [(dados, dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"])], 1, None
+        if tipo != "fluxo" or not nome:
+            return None, None, "Selecione uma gravação ou um fluxo para executar."
+        try:
+            fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
+        except ERROS_DE_LEITURA:
+            return None, None, "Não foi possível ler o fluxo selecionado."
+        if not fluxo["gravacoes"]:
+            return None, None, "O fluxo selecionado não tem gravações."
+        passos = []
+        for item in fluxo["gravacoes"]:  # tudo é conferido antes de enviar qualquer coisa
+            arquivo = self._gravacoes / f"{item['nome']}.json"
+            try:
+                dados = ler(arquivo)
+            except FileNotFoundError:
+                return None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
+            except ERROS_DE_LEITURA:
+                return None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
+            if dados["resolucao"] != self._dispositivo.resolucao():
+                return None, None, f'A resolução da tela mudou desde a gravação "{item["nome"]}" do fluxo.'
+            passos.append((dados, item["velocidade"], item["ciclos"]))
+        return passos, fluxo["repeticao"], None
+
+    def ajustes(self):
+        """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
+        Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}."""
+        with self._trava:
+            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao:
+                return None
+            tipo, nome = self._selecao
+            try:
+                if tipo == "fluxo":
+                    fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
+                    return {"nome": nome, "repeticao": fluxo["repeticao"]} if fluxo["gravacoes"] else None
+                return {"nome": nome} | ler(self._gravacoes / f"{nome}.json")["ajustes"]
             except ERROS_DE_LEITURA:
                 return None
 
@@ -331,9 +367,9 @@ class App:
         if not ajustes_validos(velocidade, ciclos):
             return "A velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
         with self._trava:
-            if not self._selecionada:
+            if not (nome := self._selecionado("gravacao")):
                 return "Selecione uma gravação."
-            arquivo = self._gravacoes / f"{self._selecionada}.json"
+            arquivo = self._gravacoes / f"{nome}.json"
             try:
                 dados = ler(arquivo)
             except ERROS_DE_LEITURA:
@@ -343,6 +379,23 @@ class App:
                 escrever_json(arquivo, dados)
             except OSError:
                 return "Não foi possível salvar os ajustes."
+
+    def salvar_repeticao(self, repeticao):
+        """Salva a repetição (1 a 99, ou None para até parar) no fluxo selecionado. Devolve o motivo, se for recusada."""
+        if not (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99):
+            return "A repetição vai de 1 a 99 vezes."
+        with self._trava:
+            if not (nome := self._selecionado("fluxo")):
+                return "Selecione um fluxo."
+            arquivo = self._fluxos / f"{nome}.json"
+            try:
+                dados = ler_fluxo(arquivo)
+            except ERROS_DE_LEITURA:
+                return "Não foi possível ler o fluxo selecionado."
+            try:
+                escrever_json(arquivo, dados | {"repeticao": repeticao})
+            except OSError:
+                return "Não foi possível salvar a repetição."
 
     def salvar(self, nome):
         """Salva a gravação que acabou de ser feita. Devolve o motivo, se for recusada."""
@@ -360,7 +413,7 @@ class App:
             except OSError:
                 return "Não foi possível salvar. Tente um nome mais curto."
             self._sem_nome = None
-            self._selecionada = nome
+            self._selecao = ("gravacao", nome)
 
     def _arquivo(self, nome, pasta=None):
         """Arquivo da gravação (ou do fluxo, em `pasta`), ou None se o nome da página não serve."""
@@ -385,8 +438,8 @@ class App:
                     if not origem.exists():
                         return "Essa gravação não existe mais."
                     return "Não foi possível renomear. Ela pode estar em uso; tente um nome mais curto."
-            if self._selecionada == nome:
-                self._selecionada = novo
+            if self._selecao == ("gravacao", nome):
+                self._selecao = ("gravacao", novo)
 
     def excluir(self, nome):
         """Apaga uma gravação. Devolve o motivo, se for recusado."""
@@ -402,8 +455,8 @@ class App:
                 return "Não foi possível excluir. A gravação pode estar em uso."
             else:
                 erro = None
-            if self._selecionada == nome:
-                self._selecionada = None
+            if self._selecao == ("gravacao", nome):
+                self._selecao = None
             return erro
 
     def salvar_fluxo(self, nome, gravacoes, original=None):
@@ -455,6 +508,8 @@ class App:
                     with suppress(OSError):
                         destino.rename(antigo)
                 return "Não foi possível salvar o fluxo."
+            if self._selecao == ("fluxo", original):
+                self._selecao = ("fluxo", nome)
 
     def excluir_fluxo(self, nome):
         """Apaga um fluxo, nunca as gravações dele. Devolve o motivo, se for recusado."""
@@ -465,9 +520,14 @@ class App:
             try:
                 arquivo.unlink()
             except FileNotFoundError:
-                return "Esse fluxo não existe mais."
+                erro = "Esse fluxo não existe mais."
             except OSError:
                 return "Não foi possível excluir. O fluxo pode estar em uso."
+            else:
+                erro = None
+            if self._selecao == ("fluxo", nome):
+                self._selecao = None
+            return erro
 
     def janela_voltou(self):
         """Abrir o app durante a gravação a termina: os cliques nele não fazem parte da tarefa."""
@@ -540,13 +600,13 @@ class App:
         }
         self._notificar("fim", {"nomear": True})
 
-    def _rodar(self, dados, parar, janela):
+    def _rodar(self, passos, repeticao, parar, janela):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
         presas, aviso = {}, {}
         try:
-            self._tocar(dados, parar, presas)
+            self._tocar(passos, repeticao, parar, presas)
         except Exception as erro:
             aviso = {"aviso": f"A execução parou por um erro: {erro}"}
         for etapa in presas.values():
@@ -556,22 +616,29 @@ class App:
             self._execucao = None
         self._notificar("fim", aviso)
 
-    def _tocar(self, dados, parar, presas):
-        dispositivo, velocidade = self._dispositivo, dados["ajustes"]["velocidade"]
-        ciclos = dados["ajustes"]["ciclos"]
-        inicio, duracao = dispositivo.agora(), dados["duracao"]
-        for ciclo in count() if ciclos is None else range(ciclos):
-            base = inicio + ciclo * duracao / velocidade
-            for etapa in dados["etapas"]:
-                dispositivo.esperar(base + etapa["tempo"] / velocidade, parar)
-                if parar.is_set():
-                    return
-                dispositivo.enviar(etapa)
-                if "pressionar" in etapa:
-                    if etapa["pressionar"]:
-                        presas[identidade(etapa)] = etapa
-                    else:
-                        presas.pop(identidade(etapa), None)
-            dispositivo.esperar(base + duracao / velocidade, parar)
+    def _tocar(self, passos, repeticao, parar, presas):
+        """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso."""
+        inicio = self._dispositivo.agora()
+        for _ in count() if repeticao is None else range(repeticao):
+            for dados, velocidade, ciclos in passos:
+                for _ in count() if ciclos is None else range(ciclos):
+                    inicio = self._ciclo(dados, velocidade, inicio, parar, presas)
+                    if parar.is_set():
+                        return
+
+    def _ciclo(self, dados, velocidade, inicio, parar, presas):
+        """Uma passada pela gravação a partir de `inicio`. Devolve onde o próximo ciclo começa."""
+        dispositivo = self._dispositivo
+        for etapa in dados["etapas"]:
+            dispositivo.esperar(inicio + etapa["tempo"] / velocidade, parar)
             if parar.is_set():
-                return
+                return inicio
+            dispositivo.enviar(etapa)
+            if "pressionar" in etapa:
+                if etapa["pressionar"]:
+                    presas[identidade(etapa)] = etapa
+                else:
+                    presas.pop(identidade(etapa), None)
+        fim = inicio + dados["duracao"] / velocidade
+        dispositivo.esperar(fim, parar)
+        return fim

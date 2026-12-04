@@ -281,7 +281,8 @@ dialog[open]::backdrop { opacity: 1; transition-duration: .5s; }
 @starting-style { dialog[open]::backdrop { opacity: 0; } }
 dialog form { padding: 24px 28px 26px; }
 dialog header { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
-dialog h2 { flex: 1; margin: 0; font-size: 28px; font-weight: 600; }
+dialog h2 { flex: 1; min-width: 0; margin: 0; font-size: 28px; font-weight: 600; overflow-wrap: anywhere; }
+#ajustes .alvo-titulo { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; color: var(--secondary-color); }
 dialog p { margin: 0 0 16px; line-height: 1.3; }
 .caixa {
   display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;

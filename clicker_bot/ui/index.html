@@ -43,7 +43,7 @@
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
       <span class="rotulo" id="sobre-executar">
         <strong>Executar <span class="tecla"></span></strong>
-        Escolha a velocidade e os ciclos da gravação selecionada antes de começar.
+        Escolha a velocidade e os ciclos da gravação selecionada, ou a repetição do fluxo, antes de começar.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">play_arrow</span></span>
     </button>
@@ -85,7 +85,7 @@
     <form method="dialog" novalidate>
       <header>
         <span class="caixa icone" aria-hidden="true">play_arrow</span>
-        <h2 id="titulo-ajustes">Executar gravação</h2>
+        <h2 id="titulo-ajustes"><span class="verbo">Executar gravação</span> <span class="alvo-titulo"></span></h2>
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
       <div class="linha">
@@ -104,7 +104,7 @@
       </fieldset>
       <div class="ciclos" inert>
         <div>
-          <label>Quantidade de ciclos<input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
+          <label><span class="rotulo-ciclos">Quantidade de ciclos</span><input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
         </div>
       </div>
       <p class="erro" role="alert" hidden></p>

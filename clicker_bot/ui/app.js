@@ -161,8 +161,9 @@ function formatarDuracao(segundos) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function marcarSelecionada(nome) {
-  for (const item of document.querySelectorAll("#lista .gravacao")) {
+/** Marca o tile de `nome` em `lista`; sem nome, desmarca todos. A seleção é uma só: marque as duas listas. */
+function marcarSelecionada(lista, nome) {
+  for (const item of document.querySelectorAll(`${lista} .gravacao`)) {
     item.querySelector(".selecionar").setAttribute("aria-pressed", item.dataset.nome === nome);
   }
 }
@@ -200,10 +201,11 @@ async function carregar(antes) {
     detalhes: `${formatarDuracao(duracao)} · ${etapas} ${etapas === 1 ? "etapa" : "etapas"}`,
     aoSelecionar: async () => {
       await api().selecionar(nome);
-      marcarSelecionada(nome);
+      marcarSelecionada("#lista", nome);
+      marcarSelecionada("#lista-fluxos", null);
     },
   })), antes);
-  marcarSelecionada(selecionada);
+  marcarSelecionada("#lista", selecionada);
   if (danificadas.length) avisar(`Não foi possível ler: ${danificadas.join(", ")}.`, true);
 }
 
@@ -236,6 +238,7 @@ async function nomear() {
   }
   trocarAba("gravacoes"); // salvar leva à lista, onde a nova gravação aparece
   carregar();
+  marcarSelecionada("#lista-fluxos", null); // a nova gravação ficou selecionada no lugar do fluxo
 }
 
 $("#nomear form").onsubmit = async (evento) => {
@@ -319,6 +322,7 @@ $("#excluir form").onsubmit = async (evento) => {
 $("#gravar").onclick = () => api().gravar();
 
 const PADRAO = { velocidade: 1, ciclos: null };
+let repeticaoDeFluxo = false; // o popup está aberto para um fluxo: só a repetição
 
 function mostrarVelocidade() {
   const campo = $("#velocidade");
@@ -330,7 +334,7 @@ function mostrarVelocidade() {
 const formulario = $("#ajustes form");
 
 function preencher({ velocidade, ciclos }) {
-  formulario.velocidade.value = velocidade;
+  formulario.velocidade.value = velocidade ?? 1;
   formulario.ciclos.value = ciclos ?? "";
   formulario.modo.value = ciclos === null ? "parar" : "numero";
   mostrarVelocidade();
@@ -344,13 +348,13 @@ for (const radio of formulario.modo) {
     if (!formulario.ciclos.value) formulario.ciclos.value = 1;
   };
 }
-$("#ajustes .restaurar").onclick = () => preencher(PADRAO);
+$("#ajustes .restaurar").onclick = () => preencher(repeticaoDeFluxo ? { ciclos: 1 } : PADRAO);
 
 formulario.onsubmit = async (evento) => {
   evento.preventDefault();
   const modal = $("#ajustes");
   const ciclos = formulario.modo.value === "parar" ? null : Number(formulario.ciclos.value);
-  const motivo = await api().salvar_ajustes(Number(formulario.velocidade.value), ciclos);
+  const motivo = await (repeticaoDeFluxo ? api().salvar_repeticao(ciclos) : api().salvar_ajustes(Number(formulario.velocidade.value), ciclos));
   if (motivo) recusar(modal, motivo);
   else modal.close("ok");
 };
@@ -359,7 +363,13 @@ async function executar() {
   const ajustes = await api().ajustes();
   // Sem ajustes (nada selecionado, gravando ou executando), o App avisa ou para.
   if (!ajustes) return api().executar();
-  preencher(ajustes);
+  repeticaoDeFluxo = "repeticao" in ajustes;
+  const modal = $("#ajustes");
+  modal.querySelector(".verbo").textContent = repeticaoDeFluxo ? "Executar fluxo" : "Executar gravação";
+  Object.assign(modal.querySelector(".alvo-titulo"), { textContent: ajustes.nome, title: ajustes.nome }); // a reticência esconde o resto
+  modal.querySelector(".rotulo-ciclos").textContent = repeticaoDeFluxo ? "Quantidade de repetições" : "Quantidade de ciclos";
+  modal.querySelector(".linha").hidden = $("#velocidade").hidden = repeticaoDeFluxo;
+  preencher(repeticaoDeFluxo ? { ciclos: ajustes.repeticao } : ajustes);
   if (await abrir($("#ajustes")) === "ok") api().executar();
 }
 
@@ -461,14 +471,19 @@ let fluxos = []; // como o App os devolveu
 let salvas = new Set(); // nomes das gravações que existem, para apontar a que sumiu
 
 async function carregarFluxos(antes) {
-  const { fluxos: lidos, danificados } = await api().listar_fluxos();
+  const { fluxos: lidos, danificados, selecionado } = await api().listar_fluxos();
   fluxos = lidos;
   $("#vazio-fluxos").hidden = lidos.length > 0;
   montarTiles($("#lista-fluxos"), lidos.map(({ nome, gravacoes }) => ({
     tipo: "fluxo", nome, icone: "account_tree",
     detalhes: `${gravacoes.length} ${gravacoes.length === 1 ? "gravação" : "gravações"}`,
-    aoSelecionar: abrirMenu, // o próximo ticket troca isto por selecionar o fluxo
+    aoSelecionar: async () => {
+      await api().selecionar_fluxo(nome);
+      marcarSelecionada("#lista-fluxos", nome);
+      marcarSelecionada("#lista", null);
+    },
   })), antes);
+  marcarSelecionada("#lista-fluxos", selecionado);
   if (danificados.length) avisar(`Não foi possível ler os fluxos: ${danificados.join(", ")}.`, true);
 }
 

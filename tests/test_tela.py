@@ -196,7 +196,7 @@ def test_confirmar_salva_e_comeca(abrir, criar, app, dispositivo):
         assert time.monotonic() < prazo, "a execução não começou"
         time.sleep(0.01)
     app.fechar()
-    assert app.ajustes() == {"velocidade": 2.5, "ciclos": 2}
+    assert app.ajustes() == {"nome": "g", "velocidade": 2.5, "ciclos": 2}
 
 
 def test_cancelar_nao_muda_nada(abrir, criar, app, dispositivo):
@@ -207,13 +207,13 @@ def test_cancelar_nao_muda_nada(abrir, criar, app, dispositivo):
     modal.get_by_label("Velocidade").fill("3")
     modal.get_by_role("button", name="Cancelar").click()
     expect(modal).to_be_hidden()
-    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1.5, "ciclos": 7}
     assert dispositivo.enviadas == []
     modal = abrir_popup(pagina)
     modal.get_by_label("Velocidade").fill("3")
     pagina.keyboard.press("Escape")
     expect(modal).to_be_hidden()
-    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1.5, "ciclos": 7}
 
 
 def test_restaurar_volta_os_campos_sem_salvar(abrir, criar, app):
@@ -224,7 +224,7 @@ def test_restaurar_volta_os_campos_sem_salvar(abrir, criar, app):
     modal.get_by_role("button", name="Restaurar").click()
     expect(modal.locator("output")).to_have_text("1×")
     expect(modal.get_by_role("radio", name="Até parar")).to_be_checked()
-    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1.5, "ciclos": 7}
 
 
 @pytest.mark.parametrize("valor", ["0", "100", "2.5", ""])
@@ -238,7 +238,7 @@ def test_ciclos_invalidos_sao_recusados_no_popup(abrir, criar, app, dispositivo,
     modal.get_by_role("button", name="Começar").click()
     expect(modal.get_by_role("alert")).to_be_visible()
     expect(modal).to_be_visible()
-    assert app.ajustes() == {"velocidade": 1, "ciclos": None}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1, "ciclos": None}
     assert dispositivo.enviadas == []
 
 
@@ -420,7 +420,7 @@ def test_renomear_pelo_menu_mantem_selecao_e_ordem(abrir_parado, criar, app, tmp
     expect(pagina.get_by_role("button", name="z 1:12")).to_have_attribute("aria-pressed", "true")
     assert (tmp_path / "gravacoes" / "z.json").exists() and not (tmp_path / "gravacoes" / "b.json").exists()
     assert app.listar()["selecionada"] == "z"
-    assert app.ajustes() == {"velocidade": 2, "ciclos": 4}
+    assert app.ajustes() == {"nome": "z", "velocidade": 2, "ciclos": 4}
 
 
 def test_renomear_recusado_fica_no_modal_com_erro(abrir_parado, criar, tmp_path):

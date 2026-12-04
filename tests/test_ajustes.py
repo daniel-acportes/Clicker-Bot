@@ -17,13 +17,13 @@ def selecionada(app, criar):
 
 
 def test_devolve_os_ajustes_salvos_da_gravacao_selecionada(app, selecionada):
-    assert app.ajustes() == {"velocidade": 1.5, "ciclos": 7}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1.5, "ciclos": 7}
 
 
 def test_gravacao_nova_tem_1x_e_rodar_ate_parar(app, criar):
     criar("g")
     app.selecionar("g")
-    assert app.ajustes() == {"velocidade": 1, "ciclos": None}
+    assert app.ajustes() == {"nome": "g", "velocidade": 1, "ciclos": None}
 
 
 def test_sem_gravacao_utilizavel_nao_ha_ajustes(app, criar):
@@ -43,7 +43,7 @@ def test_salva_ajustes_validos_sem_mexer_no_resto(app, criar, lido, velocidade, 
     criar("g", duracao=3.5)
     app.selecionar("g")
     assert app.salvar_ajustes(velocidade, ciclos) is None
-    assert app.ajustes() == {"velocidade": velocidade, "ciclos": ciclos}
+    assert app.ajustes() == {"nome": "g", "velocidade": velocidade, "ciclos": ciclos}
     dados = lido()
     assert dados["etapas"] == ETAPAS
     assert dados["duracao"] == 3.5 and dados["resolucao"] == [1920, 1080]

@@ -1,2 +1,2 @@
 #!/bin/sh
-exec .venv/Scripts/python -m pytest -q -x
+exec .venv/Scripts/python -m pytest -q -x -n 4

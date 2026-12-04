@@ -254,10 +254,12 @@ class App:
         return self._selecao[1] if self._selecao and self._selecao[0] == tipo else None
 
     def selecionar(self, nome):
-        self._selecao = ("gravacao", nome)
+        with self._trava:  # não muda enquanto executar() lê o que está selecionado
+            self._selecao = ("gravacao", nome)
 
     def selecionar_fluxo(self, nome):
-        self._selecao = ("fluxo", nome)
+        with self._trava:
+            self._selecao = ("fluxo", nome)
 
     def atalhos(self):
         return self._atalhos
@@ -508,8 +510,11 @@ class App:
         falharam = []
         for arquivo in sorted(self._fluxos.glob("*.json")):
             try:
-                fluxo = ler_fluxo(arquivo)  # o danificado já é avisado em listar_fluxos
-            except ERROS_DE_LEITURA:
+                fluxo = ler_fluxo(arquivo)
+            except OSError:  # em uso por outro programa: pode ter ficado com o nome antigo
+                falharam.append(arquivo.stem)
+                continue
+            except ERROS_DE_LEITURA:  # o danificado já é avisado em listar_fluxos
                 continue
             if not any(g["nome"] == nome for g in fluxo["gravacoes"]):
                 continue

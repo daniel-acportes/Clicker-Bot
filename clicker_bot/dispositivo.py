@@ -23,7 +23,7 @@ VK_ESC, VK_SEM_FUNCAO = 0x1B, 0xE8
 ORDEM = ("ctrl", "alt", "shift")
 NOME_DA_TECLA = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift"}
 MOD_DO_HOTKEY = {"alt": 0x1, "ctrl": 0x2, "shift": 0x4}
-ESPERA_MAXIMA_DO_SOLTAR = 5  # segundos, só para a tecla engolida
+ESPERA_MAXIMA_DO_SOLTAR = 5  # segundos
 MOD_NOREPEAT, ID_DO_TESTE = 0x4000, 0x1C1C
 BOTOES = {
     0x0201: ("left", True), 0x0202: ("left", False),
@@ -74,11 +74,12 @@ class Dispositivo:
 
     def esperar_soltar(self, parar):
         """Espera o usuário soltar os modificadores e a tecla do atalho, ou até `parar` ser acionado."""
-        # Só a tecla engolida tem limite: o Windows não diz se ela ainda está apertada, e o soltar
-        # pode ter se perdido na tela de bloqueio.
+        # O Windows não diz se ainda estão apertados a tecla engolida e o modificador que a execução soltou,
+        # e o soltar do usuário pode ter se perdido na tela de bloqueio: só esses dois têm limite.
         fim = self.agora() + ESPERA_MAXIMA_DO_SOLTAR
         while not parar.wait(0.01) and (self._apertados() or self._engolidas and self.agora() < fim):
-            pass
+            if self.agora() >= fim:
+                self._soltas.clear()
 
     def enviar(self, etapa):
         if etapa["tipo"] == "tecla":

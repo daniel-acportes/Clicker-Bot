@@ -209,7 +209,7 @@ async function carregar(antes) {
     },
   })), antes);
   marcarSelecionada("#lista", selecionada);
-  if (danificadas.length) avisar(`Não foi possível ler: ${danificadas.join(", ")}.`, true);
+  return danificadas;
 }
 
 /** Monta os tiles de uma lista. Com `antes`, quem já existia não entra de novo: só desliza. */
@@ -238,7 +238,8 @@ async function concluirGravacao(modal) {
   while (await abrir(modal) !== "ok") {
     if (await abrir($("#descartar")) === "ok") return api().descartar();
   }
-  trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
+  if (modalFluxo.open) await mostrarSalvas(); // montando um fluxo: a gravação aparece na janela
+  else trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
   carregar();
   marcarSelecionada("#lista-fluxos", null); // a gravação ficou selecionada no lugar do fluxo
 }
@@ -516,7 +517,7 @@ async function carregarFluxos(antes) {
     },
   })), antes);
   marcarSelecionada("#lista-fluxos", selecionado);
-  if (danificados.length) avisar(`Não foi possível ler os fluxos: ${danificados.join(", ")}.`, true);
+  return danificados;
 }
 
 const textoDe = (velocidade, ciclos) => [
@@ -692,7 +693,7 @@ function soltarArraste(evento, cancelar = false) {
   for (const tipo of ["pointerup", "pointercancel"]) alca.removeEventListener(tipo, soltarArraste);
   if (!ativo) return;
   const antes = posicoes(listaItens, porElemento); // o item solto parte de onde o ponteiro o deixou
-  if (cancelar || evento?.type === "pointercancel") for (const item of original) listaItens.append(item);
+  if (cancelar || evento?.type === "pointercancel") for (const item of original) if (item.isConnected) listaItens.append(item); // um deles pode ter sido tirado
   li.classList.remove("arrastando");
   li.style.translate = "";
   lugar.classList.remove("visivel");
@@ -720,13 +721,10 @@ listaItens.addEventListener("keydown", (evento) => {
   else recusar(modalFluxo, `${li.dataset.nome}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.`);
 });
 
-async function abrirFluxo(fluxo = null) {
+/** As gravações que a janela oferece para o fluxo. */
+async function mostrarSalvas() {
   const { gravacoes } = await api().listar();
   salvas = new Set(gravacoes.map((g) => g.nome));
-  modalFluxo.dataset.original = fluxo?.nome ?? "";
-  $("#titulo-fluxo").textContent = fluxo ? "Editar fluxo" : "Novo fluxo";
-  formFluxo.nome.value = fluxo?.nome ?? "";
-  listaItens.replaceChildren(...(fluxo?.gravacoes ?? []).map(criarItem));
   $("#gravacoes-salvas").replaceChildren(...gravacoes.map(({ nome }) => {
     const opcao = document.createElement("button");
     opcao.type = "button";
@@ -739,6 +737,14 @@ async function abrirFluxo(fluxo = null) {
   }));
   $("#gravacoes-salvas").hidden = !gravacoes.length;
   $("#sem-salvas").hidden = gravacoes.length > 0;
+}
+
+async function abrirFluxo(fluxo = null) {
+  await mostrarSalvas();
+  modalFluxo.dataset.original = fluxo?.nome ?? "";
+  $("#titulo-fluxo").textContent = fluxo ? "Editar fluxo" : "Novo fluxo";
+  formFluxo.nome.value = fluxo?.nome ?? "";
+  listaItens.replaceChildren(...(fluxo?.gravacoes ?? []).map(criarItem));
   corpoFluxo.scrollTop = 0;
   anunciar("");
   renumerar();
@@ -934,8 +940,12 @@ async function iniciar() {
   try { temaSalvo = await api().tema(); } catch { /* fica o padrão */ }
   mostrarEscolha(temaSalvo);
   mostrarAtalhos(await api().atalhos());
-  carregar();
-  carregarFluxos();
+  const [gravacoes, fluxos] = await Promise.all([carregar(), carregarFluxos()]);
+  const avisos = [
+    gravacoes.length && `Não foi possível ler: ${gravacoes.join(", ")}.`,
+    fluxos.length && `Não foi possível ler os fluxos: ${fluxos.join(", ")}.`,
+  ].filter(Boolean);
+  if (avisos.length) avisar(avisos.join(" "), true); // um só: o segundo cobriria o primeiro
 }
 
 let fimDaRolagem;

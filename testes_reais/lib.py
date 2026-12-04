@@ -8,7 +8,7 @@ SAIDA=tempfile.mkdtemp()
 sys.path.insert(0,os.path.dirname(S))
 class LII(ctypes.Structure): _fields_=[('cb',w.UINT),('t',w.DWORD)]
 def ocioso():
-    l=LII(8); u.GetLastInputInfo(ctypes.byref(l)); return (ctypes.windll.kernel32.GetTickCount()-l.t)/1000
+    l=LII(8); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount()-l.t)&0xFFFFFFFF)/1000
 def exigir_pc_livre(parado=15,limite=300):
     """Só deixa começar depois de `parado` segundos sem mouse nem teclado; desiste após `limite`."""
     print(f'Esperando {parado} s sem ninguém usar o mouse e o teclado...',flush=True)

@@ -904,3 +904,50 @@ def test_setas_no_menu_do_fluxo_chegam_a_excluir(abrir_parado, criar_fluxo):
     expect(pagina.get_by_role("menuitem", name="Editar")).to_be_focused()
     pagina.keyboard.press("ArrowDown")
     expect(pagina.get_by_role("menuitem", name="Excluir")).to_be_focused()
+
+
+def test_gravacao_feita_com_a_janela_aberta_aparece_nela_e_a_aba_continua_em_fluxos(abrir_parado, criar, dispositivo):
+    criar("a")
+    pagina = abrir_fluxos(abrir_parado)
+    modal = novo_fluxo(pagina)
+    adicionar(modal, "a")
+    dispositivo.atalho_de_gravar()
+    dispositivo.tecla(65, True)
+    dispositivo.tecla(65, False)
+    dispositivo.atalho_de_gravar()
+    nomear = janela(pagina, "Nova gravação")
+    nomear.get_by_label("Nome").fill("nova")
+    salvar(nomear)
+    expect(nomear).to_be_hidden()
+    adicionar(modal, "nova")
+    assert ordem(modal) == ["a", "nova"]
+    modal.get_by_label("Nome").fill("f")
+    salvar(modal)
+    expect(tile(pagina, "f")).to_be_visible()
+
+
+def test_gravacao_e_fluxo_danificados_aparecem_no_mesmo_aviso(abrir_parado, criar, criar_fluxo, tmp_path):
+    criar("ruim", etapas=None)
+    criar_fluxo("bom")
+    (tmp_path / "fluxos" / "torto.json").write_text("{", encoding="utf-8")
+    pagina = abrir_parado()
+    expect(pagina.get_by_role("status").filter(has_text="ruim")).to_contain_text("torto")
+
+
+def test_cancelar_o_arraste_nao_traz_de_volta_um_item_tirado(abrir, criar, criar_fluxo):
+    criar_fluxo("f", gravacoes=("a", "b", "c"))
+    pagina = abrir()
+    aba(pagina, "Fluxos").click()
+    modal = abrir_edicao(pagina, "f")
+    pagina.wait_for_timeout(700)
+    caixa = itens(modal).nth(1).locator(".alca").bounding_box()
+    x, y = caixa["x"] + 10, caixa["y"] + 10
+    pagina.mouse.move(x, y)
+    pagina.evaluate("() => document.querySelector('.item-fluxo .tirar').click()")
+    pagina.mouse.down()
+    pagina.mouse.move(x, y + 20)
+    expect(itens(modal)).to_have_count(2)
+    pagina.keyboard.press("Escape")
+    pagina.wait_for_timeout(100)
+    assert ordem(modal) == ["b", "c"]
+    pagina.mouse.up()

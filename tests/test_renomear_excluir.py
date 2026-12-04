@@ -204,3 +204,16 @@ def test_fluxo_que_nao_atualiza_e_avisado_e_os_outros_sao_atualizados(app, criar
     assert fluxo_em(tmp_path, "Preso")["gravacoes"] == [item("a")]
     avisos = [d for e, d in notificadas() if e == "aviso"]
     assert len(avisos) == 1 and "Preso 2, Preso." in avisos[0] and "Livre" not in avisos[0]
+
+
+def test_fluxo_que_nao_abre_ao_renomear_tambem_e_avisado(app, criar, criar_fluxo, notificadas, monkeypatch):
+    criar("a")
+    criar_fluxo("Preso", gravacoes=("a",))
+
+    def em_uso(arquivo):
+        raise PermissionError("em uso")
+
+    monkeypatch.setattr(clicker_bot_app, "ler_fluxo", em_uso)
+    notificadas()
+    assert app.renomear("a", "z") is None
+    assert [e for e, d in notificadas() if "Preso" in d] == ["aviso"]

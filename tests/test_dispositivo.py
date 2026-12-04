@@ -133,3 +133,14 @@ def test_esperar_soltar_nao_trava_para_sempre_com_um_soltar_perdido(com_avancar,
     assert not solta_em(fio)  # segurar os modificadores não tem limite
     windows.clear()  # soltou na tela de bloqueio: nenhum soltar chega ao app
     assert solta_em(fio, 1)
+
+
+def test_esperar_soltar_nao_trava_com_um_ctrl_que_a_execucao_soltou_e_o_usuario_largou_na_tela_de_bloqueio(
+    com_avancar, windows, monkeypatch
+):
+    aparelho, tecla = com_avancar
+    monkeypatch.setattr(modulo, "ESPERA_MAXIMA_DO_SOLTAR", 0.1)
+    tecla(CTRL, DESCE)
+    enviar_ctrl(aparelho, windows, False)  # nenhum soltar do usuário chega ao app
+    fio, _ = espera_em_segundo_plano(aparelho)
+    assert solta_em(fio, 1)

@@ -141,6 +141,22 @@ def criar(tmp_path):
     return criar
 
 
+@pytest.fixture
+def criar_fluxo(tmp_path):
+    """Grava um arquivo de fluxo válido, com os campos trocados por quem chama."""
+
+    def criar_fluxo(nome, gravacoes=("g",), **campos):
+        dados = {
+            "repeticao": 1,
+            "gravacoes": [{"nome": g, "velocidade": 1, "ciclos": 1} for g in gravacoes],
+        } | campos
+        pasta = tmp_path / "fluxos"
+        pasta.mkdir(exist_ok=True)
+        (pasta / f"{nome}.json").write_text(json.dumps(dados), encoding="utf-8")
+
+    return criar_fluxo
+
+
 @pytest.fixture(scope="session")
 def navegador():
     with sync_playwright() as p:
@@ -173,3 +189,10 @@ def abrir(navegador, app, notificadas):
     yield abrir
     for contexto in contextos:
         contexto.close()
+
+
+@pytest.fixture
+def abrir_parado(abrir):
+    """Abre a tela com reduced-motion: sem animação o Playwright não espera os elementos assentarem.
+    Os testes da animação e do reduced-motion em si usam `abrir` direto."""
+    return lambda **opcoes: abrir(reduced_motion="reduce", **opcoes)

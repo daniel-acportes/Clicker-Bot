@@ -267,13 +267,6 @@ def menu(pagina):
     return pagina.get_by_role("menu")
 
 
-@pytest.fixture
-def abrir_parado(abrir):
-    """Abre a tela com reduced-motion: sem animação o Playwright não espera os elementos assentarem.
-    Os testes da animação e do reduced-motion em si usam `abrir` direto."""
-    return lambda **opcoes: abrir(reduced_motion="reduce", **opcoes)
-
-
 def abrir_menu(pagina, nome, rolar=False):
     item(pagina, nome).get_by_role("button", name=f"{nome} 1:12").hover()
     if rolar:
@@ -1227,7 +1220,7 @@ def test_nome_da_aba_aparece_no_hover_e_no_foco(abrir_parado):
     expect(nome).to_have_css("opacity", "1")
 
 
-def test_fluxos_vazio_convida_a_criar_o_primeiro_sem_botao_de_criar(abrir_parado, criar):
+def test_fluxos_vazio_convida_a_criar_o_primeiro_na_aba(abrir_parado, criar):
     criar("g")
     pagina = abrir_parado()
     aba(pagina, "Fluxos").click()

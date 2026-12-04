@@ -52,7 +52,7 @@ h1 {
 .redondo:is(:hover, :focus-visible) { border-color: var(--primary-color); transform: translateY(-2px); box-shadow: var(--glow-soft); }
 .redondo:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
 #vazio, #vazio-fluxos { text-align: center; color: var(--terciary-color); }
-#lista { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
+#lista, #lista-fluxos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
 
 .gravacao {
   position: relative; width: 154px;
@@ -215,12 +215,12 @@ dialog, #aviso, .rotulo, .nome-aba {
 .aba:is(:hover, :focus-visible) .nome-aba { opacity: 1; transform: translate(0, -50%); }
 
 #flutuantes { position: fixed; right: 28px; bottom: 28px; display: flex; flex-direction: column; gap: 14px; }
-/* gravar só existe em Gravações: sai encolhendo e o executar desce para o canto (68px + 14px de vão) */
-#gravar {
+/* gravar só existe em Gravações e o + só em Fluxos, um no lugar do outro: o que sai encolhe e o executar não se mexe (68px + 14px de vão) */
+#gravar, #novo-fluxo {
   transition: transform .5s var(--ease-spring), border-radius .4s var(--ease-out), box-shadow .45s var(--ease-out), border-color .35s ease,
     opacity .3s ease, margin-bottom .5s var(--ease-out), visibility 0s;
 }
-#flutuantes[data-aba="fluxos"] #gravar {
+#flutuantes[data-aba="fluxos"] #gravar, #flutuantes[data-aba="gravacoes"] #novo-fluxo {
   opacity: 0; visibility: hidden; pointer-events: none; margin-bottom: -82px; transform: scale(.6);
   transition: transform .25s var(--ease-in-out), opacity .25s var(--ease-in-out), margin-bottom .25s var(--ease-in-out), visibility 0s .25s;
 }
@@ -430,6 +430,116 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
   to { opacity: 0; transform: translateY(calc(var(--sentido, 1) * (var(--i) + 1) * 44px)) scale(.45); }
 }
 @keyframes entrar { from { opacity: 0; transform: translateY(14px) scale(.92); } }
+
+/* janela do fluxo */
+#fluxo { width: min(560px, calc(100vw - 48px)); max-height: calc(100dvh - 32px); overflow: hidden; }
+#fluxo form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }
+#fluxo header { margin: 0; padding: 24px 28px 14px; }
+.rolavel { overflow-y: auto; scrollbar-width: none; }
+.corpo { flex: 1 1 auto; min-height: 0; padding: 12px 28px; }
+.corpo, .salvas {
+  mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 1) 12px, rgba(0, 0, 0, 1) calc(100% - 12px), transparent);
+}
+#fluxo .erro { margin: 8px 28px 0; }
+#fluxo footer { margin-top: 14px; padding: 0 28px 24px; }
+#fluxo fieldset { margin-bottom: 20px; }
+#fluxo fieldset:last-child { margin-bottom: 0; }
+#fluxo .dica { margin: 0; }
+.contagem { letter-spacing: .02em; }
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 420px) {
+  #fluxo header, .corpo, #fluxo footer { padding-inline: 18px; }
+  #fluxo .erro { margin-inline: 18px; }
+  #fluxo h2 { font-size: 24px; }
+}
+
+.salvas { display: flex; flex-wrap: wrap; gap: 8px; max-height: 112px; padding: 12px 4px; margin: -12px -4px; }
+.opcao {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 38px; padding: 0 16px 0 10px;
+  border-radius: 999px; border: 1px solid var(--border-medium); background: rgba(var(--ink-rgb), .04);
+  font-size: 17px; font-weight: 600;
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease;
+}
+.opcao .icone { font-size: 20px; flex: none; transition: transform .5s var(--ease-spring); }
+.opcao .texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opcao:is(:hover, :focus-visible) { transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+.opcao:is(:hover, :focus-visible) .icone { transform: rotate(90deg) scale(1.1); }
+.opcao:active { transform: scale(.97); transition-duration: .18s; }
+
+.pista { position: relative; }
+#itens-fluxo { margin: 0; padding: 0; list-style: none; }
+.item-fluxo {
+  position: relative; margin-bottom: 8px; padding: 6px 8px 6px 4px; border-radius: 18px;
+  border: 1px solid var(--border-soft); background: rgba(var(--ink-rgb), .05);
+  transition: border-color .3s ease, box-shadow .4s var(--ease-out), background-color .3s ease;
+}
+.item-fluxo:hover { border-color: var(--border-medium); }
+.item-fluxo.ausente { border-color: color-mix(in srgb, var(--danger-color) 60%, transparent); }
+.item-fluxo.arrastando {
+  z-index: 2; scale: 1.02; pointer-events: none; transition: none; cursor: grabbing;
+  background: var(--primary-dark-color); border-color: var(--primary-color);
+  box-shadow: 0 14px 28px -10px rgba(0, 0, 0, .7), var(--glow-strong);
+}
+.linha-item { display: flex; align-items: center; gap: 6px; }
+.alca {
+  flex: none; width: 30px; height: 40px; border-radius: 10px; color: var(--terciary-color); font-size: 22px;
+  cursor: grab; touch-action: none; transition: color .3s ease, transform .4s var(--ease-spring);
+}
+.alca:is(:hover, :focus-visible) { color: var(--text-color); transform: scale(1.1); }
+.posicao { flex: none; min-width: 16px; text-align: center; font-size: 15px; font-weight: 600; color: var(--terciary-color); user-select: none; }
+.bloco-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 2px 0; }
+.nome-item { font-size: 19px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.resumo {
+  margin-top: 4px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--primary-color);
+  background: rgba(var(--ink-rgb), .08); font-size: 15px; line-height: 22px; color: var(--secondary-color);
+}
+.ausente-nota { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 15px; line-height: 1.15; color: var(--error-text-color); }
+.ausente-nota .icone { font-size: 18px; flex: none; }
+.ajustar, .tirar {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent; font-size: 21px;
+  color: var(--secondary-color);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease, color .3s ease, background-color .3s ease;
+}
+.ajustar:is(:hover, :focus-visible), .tirar:is(:hover, :focus-visible) {
+  color: var(--text-color); border-color: var(--primary-color); transform: translateY(-1px); box-shadow: var(--glow-soft);
+}
+.ajustar.alterado { color: var(--text-color); border-color: var(--border-medium); }
+.ajustar[aria-expanded="true"] { background: var(--face-color); color: var(--on-face-color); border-color: transparent; }
+.tirar:is(:hover, :focus-visible) {
+  color: var(--danger-soft-color); border-color: var(--danger-color);
+  box-shadow: 0 0 14px 1px color-mix(in srgb, var(--danger-color) 35%, transparent);
+}
+.ajustar:active, .tirar:active { transform: scale(.94); transition-duration: .18s; }
+
+.ajustes-item {
+  display: grid; grid-template-rows: 1fr; opacity: 1;
+  transition: grid-template-rows .5s var(--ease-spring), opacity .4s var(--ease-out);
+}
+.ajustes-item[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
+.ajustes-item > div { min-height: 0; overflow: hidden; margin: 0 -6px; padding: 0 6px; }
+.campos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 10px 6px 6px 8px; }
+#fluxo .campos label { flex: 1 1 96px; margin: 0; font-size: 12px; }
+#fluxo .campos input[type="number"] { height: 40px; margin-top: 4px; padding: 0 12px; font-size: 17px; }
+#fluxo .campos input:disabled { opacity: .35; }
+#fluxo .campos .chip {
+  position: relative; display: flex; flex: none; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 10px;
+  border-radius: 999px; border: 1px solid var(--border-medium); font-size: 16px; letter-spacing: .02em; text-transform: none;
+  color: var(--secondary-color); cursor: pointer;
+  transition: background-color .3s ease, color .3s ease, transform .4s var(--ease-spring), box-shadow .4s var(--ease-out);
+}
+.chip .icone { font-size: 20px; }
+#fluxo .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.chip:hover { color: var(--text-color); transform: translateY(-1px); }
+.chip:has(:checked) { background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-soft); }
+.chip:has(:focus-visible) { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
+
+/* o alvo do arraste: o buraco onde o item vai cair */
+.lugar {
+  position: absolute; left: 0; right: 0; top: 0; border-radius: 18px; border: 2px dashed var(--primary-color);
+  background: rgba(var(--ink-rgb), .06); pointer-events: none;
+  transition: top .35s var(--ease-out), height .3s ease, opacity .25s ease, visibility 0s;
+}
+.lugar:not(.visivel) { opacity: 0; visibility: hidden; transition: opacity .25s var(--ease-in-out), visibility 0s .25s; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

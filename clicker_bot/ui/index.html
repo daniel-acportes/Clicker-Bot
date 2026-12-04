@@ -23,6 +23,7 @@
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
+      <div id="lista-fluxos"></div>
     </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
@@ -38,7 +39,7 @@
       <span class="icone" aria-hidden="true">account_tree</span><span class="nome-aba">Fluxos</span>
     </button>
   </div>
-  <div id="flutuantes">
+  <div id="flutuantes" data-aba="gravacoes">
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
       <span class="rotulo" id="sobre-executar">
         <strong>Executar <span class="tecla"></span></strong>
@@ -52,6 +53,13 @@
         Tudo que você digitar, inclusive senhas, fica salvo em texto legível.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">radio_button_checked</span></span>
+    </button>
+    <button id="novo-fluxo" class="flutuante" aria-label="Novo fluxo" aria-describedby="sobre-novo-fluxo">
+      <span class="rotulo" id="sobre-novo-fluxo">
+        <strong>Novo fluxo</strong>
+        Junte gravações salvas em uma sequência.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">add</span></span>
     </button>
   </div>
   <div id="aviso" role="status" popover="manual"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
@@ -146,12 +154,46 @@
         <h2 id="titulo-excluir">Excluir gravação</h2>
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
-      <p>A gravação <strong class="alvo"></strong> será excluída e não poderá ser recuperada.</p>
+      <p><span class="antes"></span><strong class="alvo"></strong><span class="depois"></span></p>
+      <p class="dica nota-excluir"></p>
       <p class="erro" role="alert" hidden></p>
       <footer>
         <button type="button" class="botao cancelar" autofocus>Voltar</button>
         <button class="botao principal">Excluir</button>
       </footer>
+    </form>
+  </dialog>
+
+  <dialog id="fluxo" aria-labelledby="titulo-fluxo">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">account_tree</span>
+        <h2 id="titulo-fluxo">Novo fluxo</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel">
+        <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Abrir o caixa e conferir"></label>
+        <fieldset>
+          <legend>Adicionar gravação</legend>
+          <div id="gravacoes-salvas" class="salvas rolavel"></div>
+          <p id="sem-salvas" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na aba Gravações e volte aqui.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Gravações do fluxo <span class="contagem"></span></legend>
+          <div class="pista">
+            <ol id="itens-fluxo"></ol>
+            <div class="lugar" aria-hidden="true"></div>
+          </div>
+          <p id="vazio-itens" class="dica">Nenhuma gravação no fluxo. Escolha acima as que ele vai executar, na ordem.</p>
+        </fieldset>
+      </div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+      <span id="anuncio-fluxo" class="so-leitor" role="status"></span>
+      <span id="dica-mover" hidden>Use as setas para cima e para baixo para mudar a posição.</span>
     </form>
   </dialog>
 
@@ -233,7 +275,7 @@
 
   <div id="menu" role="menu" aria-label="Ações da gravação" popover="manual">
     <button type="button" role="menuitem" class="acao" data-acao="renomear" style="--i: 0">
-      <span class="icone" aria-hidden="true">edit</span>Renomear
+      <span class="icone" aria-hidden="true">edit</span><span class="titulo">Renomear</span>
     </button>
     <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
       <span class="icone" aria-hidden="true">delete</span>Excluir
@@ -253,6 +295,28 @@
       </button>
       <button type="button" class="engrenagem icone" aria-label="Ações" aria-haspopup="menu" aria-expanded="false">settings</button>
     </div>
+  </template>
+  <template id="modelo-item-fluxo">
+    <li class="item-fluxo">
+      <div class="linha-item">
+        <button type="button" class="alca icone" aria-describedby="dica-mover">drag_indicator</button>
+        <span class="posicao" aria-hidden="true"></span>
+        <span class="bloco-nome">
+          <span class="nome-item"></span>
+          <span class="resumo" hidden></span>
+          <span class="ausente-nota"><span class="icone" aria-hidden="true">warning</span>Essa gravação não existe mais.</span>
+        </span>
+        <button type="button" class="ajustar icone" aria-expanded="false">tune</button>
+        <button type="button" class="tirar icone">delete</button>
+      </div>
+      <div class="ajustes-item" inert>
+        <div><div class="campos">
+          <label>Velocidade<input type="number" name="velocidade" min="0.2" max="4" step="0.1" inputmode="decimal"></label>
+          <label>Ciclos<input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
+          <label class="chip"><input type="checkbox" name="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
+        </div></div>
+      </div>
+    </li>
   </template>
   <script src="app.js"></script>
 </body>

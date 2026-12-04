@@ -104,6 +104,33 @@ def tema_salvo(salvo):
     return TEMA_PADRAO
 
 
+def ler_fluxo(arquivo):
+    """Devolve o conteúdo do fluxo ou lança um dos ERROS_DE_LEITURA. Um fluxo sem gravações é válido."""
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    repeticao, gravacoes = dados["repeticao"], dados["gravacoes"]
+    if not (
+        (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99)
+        and type(gravacoes) is list
+        and all(item_valido(g) for g in gravacoes)
+    ):
+        raise ValueError(f"fluxo inválido: {arquivo.name}")
+    return {"repeticao": repeticao, "gravacoes": gravacoes}
+
+
+def item_com_nome(item):
+    """Uma gravação dentro de um fluxo, ainda sem olhar a velocidade e os ciclos daquele ponto."""
+    return (
+        isinstance(item, dict)
+        and item.keys() == {"nome", "velocidade", "ciclos"}
+        and type(item["nome"]) is str
+        and not motivo_do_nome(item["nome"])
+    )
+
+
+def item_valido(item):
+    return item_com_nome(item) and ajustes_validos(item["velocidade"], item["ciclos"])
+
+
 def ler_config(arquivo):
     """Conteúdo do config.json; ausente ou danificado vale como vazio."""
     try:
@@ -113,10 +140,10 @@ def ler_config(arquivo):
     return dados if isinstance(dados, dict) else {}
 
 
-def motivo_do_nome(nome):
-    """Por que o nome (já sem espaços nas pontas) não serve para uma gravação, ou None."""
+def motivo_do_nome(nome, para="a gravação"):
+    """Por que o nome (já sem espaços nas pontas) não serve para uma gravação ou fluxo, ou None."""
     if not nome:
-        return "Informe um nome para a gravação."
+        return f"Informe um nome para {para}."
     if any(c in nome for c in "/\\:") or nome.endswith(".") or os.path.isreserved(nome):
         return 'O Windows não aceita esse nome. Evite \\ / : * ? " < > | e ponto no final.'
 
@@ -168,6 +195,7 @@ class App:
     def __init__(self, dispositivo, pasta, notificar):
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
+        self._fluxos = pasta / "fluxos"
         self._config = pasta / "config.json"
         self._notificar = notificar
         self._trava = RLock()
@@ -200,6 +228,15 @@ class App:
                     {"nome": arquivo.stem, "duracao": dados["duracao"], "etapas": sum(e["tipo"] != "movimento" for e in dados["etapas"])}
                 )
         return {"gravacoes": gravacoes, "danificadas": danificadas, "selecionada": self._selecionada}
+
+    def listar_fluxos(self):
+        fluxos, danificados = [], []
+        for arquivo in sorted(self._fluxos.glob("*.json"), key=lambda a: a.stem.casefold()):
+            try:
+                fluxos.append({"nome": arquivo.stem} | ler_fluxo(arquivo))
+            except ERROS_DE_LEITURA:
+                danificados.append(arquivo.stem)
+        return {"fluxos": fluxos, "danificados": danificados}
 
     def selecionar(self, nome):
         self._selecionada = nome
@@ -325,10 +362,10 @@ class App:
             self._sem_nome = None
             self._selecionada = nome
 
-    def _arquivo(self, nome):
-        """Arquivo da gravação, ou None se o nome da página não é de uma gravação."""
+    def _arquivo(self, nome, pasta=None):
+        """Arquivo da gravação (ou do fluxo, em `pasta`), ou None se o nome da página não serve."""
         if isinstance(nome, str) and not motivo_do_nome(nome):
-            return self._gravacoes / f"{nome}.json"
+            return (pasta or self._gravacoes) / f"{nome}.json"
 
     def renomear(self, nome, novo):
         """Troca o nome de uma gravação. Devolve o motivo, se for recusado."""
@@ -368,6 +405,69 @@ class App:
             if self._selecionada == nome:
                 self._selecionada = None
             return erro
+
+    def salvar_fluxo(self, nome, gravacoes, original=None):
+        """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo.
+        `gravacoes`: lista de {"nome", "velocidade", "ciclos"}. Devolve o motivo, se for recusado."""
+        if not isinstance(nome, str):
+            return motivo_do_nome("", "o fluxo")
+        nome = nome.strip()
+        if motivo := motivo_do_nome(nome, "o fluxo"):
+            return motivo
+        if not isinstance(gravacoes, list) or not gravacoes:
+            return "Adicione ao menos uma gravação ao fluxo."
+        for item in gravacoes:
+            if not item_com_nome(item):
+                return "Uma das gravações do fluxo não está no formato esperado."
+            if not item_valido(item):
+                return f"{item['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
+        with self._trava:
+            repeticao = 1
+            if original is not None:
+                antigo = self._arquivo(original, self._fluxos)
+                if not antigo or not antigo.is_file():
+                    return "Esse fluxo não existe mais."
+                with suppress(*ERROS_DE_LEITURA):
+                    repeticao = ler_fluxo(antigo)["repeticao"]
+            dados = {"repeticao": repeticao, "gravacoes": [i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]}
+            destino = self._fluxos / f"{nome}.json"
+            if original is None:
+                try:
+                    self._fluxos.mkdir(exist_ok=True)
+                    escrever_json(destino, dados, novo=True)
+                except FileExistsError:
+                    return "Já existe um fluxo com esse nome."
+                except OSError:
+                    return "Não foi possível salvar o fluxo. Tente um nome mais curto."
+                return
+            trocou = nome != original
+            if trocou:
+                try:
+                    antigo.rename(destino)  # recusa destino existente; só maiúsculas troca o mesmo arquivo
+                except FileExistsError:
+                    return "Já existe um fluxo com esse nome."
+                except OSError:
+                    return "Não foi possível renomear o fluxo. Ele pode estar em uso; tente um nome mais curto."
+            try:
+                escrever_json(destino, dados)
+            except OSError:
+                if trocou:
+                    with suppress(OSError):
+                        destino.rename(antigo)
+                return "Não foi possível salvar o fluxo."
+
+    def excluir_fluxo(self, nome):
+        """Apaga um fluxo, nunca as gravações dele. Devolve o motivo, se for recusado."""
+        with self._trava:
+            arquivo = self._arquivo(nome, self._fluxos)
+            if not arquivo:
+                return "Esse fluxo não existe mais."
+            try:
+                arquivo.unlink()
+            except FileNotFoundError:
+                return "Esse fluxo não existe mais."
+            except OSError:
+                return "Não foi possível excluir. O fluxo pode estar em uso."
 
     def janela_voltou(self):
         """Abrir o app durante a gravação a termina: os cliques nele não fazem parte da tarefa."""

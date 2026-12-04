@@ -71,6 +71,10 @@ function abrirMenu(item) {
   rolagemAoAbrir = scrollY;
   item.classList.add("aberto");
   item.querySelector(".engrenagem").setAttribute("aria-expanded", "true");
+  const fluxo = item.dataset.tipo === "fluxo";
+  menu.setAttribute("aria-label", fluxo ? "Ações do fluxo" : "Ações da gravação");
+  menu.querySelector(".acao").dataset.acao = fluxo ? "editar" : "renomear";
+  menu.querySelector(".acao .titulo").textContent = fluxo ? "Editar" : "Renomear";
   menu.showPopover();
   posicionarMenu(item);
   menu.querySelector(".acao").focus({ preventScroll: true });
@@ -126,9 +130,9 @@ function prepararMenu(item) {
 menu.addEventListener("click", async (evento) => {
   const acao = evento.target.closest(".acao")?.dataset.acao;
   if (!acao || !itemDoMenu) return;
-  const nome = itemDoMenu.dataset.nome;
+  const { nome, tipo } = itemDoMenu.dataset;
   await fecharMenu({ foco: true });
-  await (acao === "renomear" ? renomear : excluir)(nome);
+  await ACOES[tipo][acao](nome);
 });
 menu.addEventListener("keydown", (evento) => {
   const acoes = [...menu.querySelectorAll(".acao")];
@@ -158,7 +162,7 @@ function formatarDuracao(segundos) {
 }
 
 function marcarSelecionada(nome) {
-  for (const item of document.querySelectorAll(".gravacao")) {
+  for (const item of document.querySelectorAll("#lista .gravacao")) {
     item.querySelector(".selecionar").setAttribute("aria-pressed", item.dataset.nome === nome);
   }
 }
@@ -166,15 +170,16 @@ function marcarSelecionada(nome) {
 const semMovimento = matchMedia("(prefers-reduced-motion: reduce)");
 const ms = (duracao) => (semMovimento.matches ? 0 : duracao);
 
-const posicoes = () => new Map(
-  [...document.querySelectorAll(".gravacao")].map((item) => [item.dataset.nome, item.getBoundingClientRect()]),
-);
+const porNome = (item) => item.dataset.nome;
+const porElemento = (item) => item; // itens do fluxo podem repetir o nome
 
-/** FLIP: cada item parte de onde estava (`antes`, por nome) e desliza até o lugar novo. */
-function deslizar(antes) {
-  for (const item of document.querySelectorAll(".gravacao")) {
-    const velho = antes.get(item.dataset.nome);
-    if (!velho) continue;
+const posicoes = (lista, chave = porNome) => new Map([...lista.children].map((item) => [chave(item), item.getBoundingClientRect()]));
+
+/** FLIP: cada item parte de onde estava (`antes`, por `chave`) e desliza até o lugar novo. Quem está sendo arrastado fica de fora. */
+function deslizar(lista, antes, chave = porNome) {
+  for (const item of lista.children) {
+    const velho = antes.get(chave(item));
+    if (!velho || item.matches(".arrastando")) continue;
     const novo = item.getBoundingClientRect();
     const dx = velho.left - novo.left, dy = velho.top - novo.top;
     if (dx || dy) {
@@ -190,25 +195,37 @@ function deslizar(antes) {
 async function carregar(antes) {
   const { gravacoes, danificadas, selecionada } = await api().listar();
   $("#vazio").hidden = gravacoes.length > 0;
-  $("#lista").replaceChildren(...gravacoes.map(({ nome, duracao, etapas }, i) => {
-    const item = $("#modelo-gravacao").content.cloneNode(true).firstElementChild;
-    item.dataset.nome = nome;
-    item.style.setProperty("--i", i);
-    item.querySelector(".nome").textContent = nome;
-    if (antes) item.style.animation = "none";
-    item.querySelector(".detalhes").textContent =
-      `${formatarDuracao(duracao)} · ${etapas} ${etapas === 1 ? "etapa" : "etapas"}`;
-    prepararMenu(item);
-    item.querySelector(".selecionar").onclick = async () => {
-      if (pressaoLonga) return void (pressaoLonga = false);
+  montarTiles($("#lista"), gravacoes.map(({ nome, duracao, etapas }) => ({
+    tipo: "gravacao", nome, icone: "ads_click",
+    detalhes: `${formatarDuracao(duracao)} · ${etapas} ${etapas === 1 ? "etapa" : "etapas"}`,
+    aoSelecionar: async () => {
       await api().selecionar(nome);
       marcarSelecionada(nome);
+    },
+  })), antes);
+  marcarSelecionada(selecionada);
+  if (danificadas.length) avisar(`Não foi possível ler: ${danificadas.join(", ")}.`, true);
+}
+
+/** Monta os tiles de uma lista. Com `antes`, quem já existia não entra de novo: só desliza. */
+function montarTiles(lista, descricoes, antes) {
+  lista.replaceChildren(...descricoes.map(({ tipo, nome, icone, detalhes, aoSelecionar }, i) => {
+    const item = $("#modelo-gravacao").content.cloneNode(true).firstElementChild;
+    item.dataset.nome = nome;
+    item.dataset.tipo = tipo;
+    item.style.setProperty("--i", i);
+    item.querySelector(".nome").textContent = nome;
+    item.querySelector(".face .icone").textContent = icone;
+    item.querySelector(".detalhes").textContent = detalhes;
+    if (antes?.has(nome)) item.style.animation = "none";
+    prepararMenu(item);
+    item.querySelector(".selecionar").onclick = () => {
+      if (pressaoLonga) return void (pressaoLonga = false);
+      return aoSelecionar(item);
     };
     return item;
   }));
-  marcarSelecionada(selecionada);
-  if (antes) deslizar(antes);
-  if (danificadas.length) avisar(`Não foi possível ler: ${danificadas.join(", ")}.`, true);
+  if (antes) deslizar(lista, antes);
 }
 
 async function nomear() {
@@ -236,11 +253,11 @@ async function renomear(nome) {
   const fechou = abrir(modal);
   campo.select();
   if (await fechou !== "ok") return;
-  const antes = posicoes(), novo = modal.dataset.novo;
+  const antes = posicoes($("#lista")), novo = modal.dataset.novo;
   antes.set(novo, antes.get(nome));
   if (novo !== nome) antes.delete(nome);
   await carregar(antes);
-  document.querySelector(`.gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
+  $(`#lista .gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
 }
 
 $("#renomear form").onsubmit = async (evento) => {
@@ -254,28 +271,45 @@ $("#renomear form").onsubmit = async (evento) => {
   }
 };
 
-async function excluir(nome) {
-  const modal = $("#excluir");
+const EXCLUIR = {
+  gravacao: {
+    lista: "#lista", recarregar: carregar, excluir: (nome) => api().excluir(nome), titulo: "Excluir gravação",
+    antes: "A gravação ", depois: " será excluída e não poderá ser recuperada.", nota: "",
+  },
+  fluxo: {
+    lista: "#lista-fluxos", recarregar: carregarFluxos, excluir: (nome) => api().excluir_fluxo(nome), titulo: "Excluir fluxo",
+    antes: "O fluxo ", depois: " será excluído e não poderá ser recuperado.", nota: "As gravações dele continuam salvas.",
+  },
+};
+
+async function excluir(nome, tipo = "gravacao") {
+  const modal = $("#excluir"), alvo = EXCLUIR[tipo];
   modal.dataset.nome = nome;
+  modal.dataset.tipo = tipo;
+  $("#titulo-excluir").textContent = alvo.titulo;
+  modal.querySelector(".antes").textContent = alvo.antes;
+  modal.querySelector(".depois").textContent = alvo.depois;
+  modal.querySelector(".nota-excluir").textContent = alvo.nota;
+  modal.querySelector(".nota-excluir").hidden = !alvo.nota;
   modal.querySelector(".alvo").textContent = nome;
-  const item = document.querySelector(`.gravacao[data-nome="${CSS.escape(nome)}"]`);
+  const item = $(`${alvo.lista} .gravacao[data-nome="${CSS.escape(nome)}"]`);
   delete modal.dataset.falhou;
   const confirmado = await abrir(modal) === "ok";
   if (!confirmado && !modal.dataset.falhou) return;
-  const antes = posicoes();
+  const antes = posicoes($(alvo.lista));
   if (confirmado && item) {
     await item.animate(
       { opacity: [1, 0], transform: ["none", "scale(.8)"] },
       { duration: ms(250), easing: "ease-in-out", fill: "forwards" },
     ).finished;
   }
-  await carregar(antes);
+  await alvo.recarregar(antes);
 }
 
 $("#excluir form").onsubmit = async (evento) => {
   evento.preventDefault();
   const modal = $("#excluir");
-  const motivo = await api().excluir(modal.dataset.nome);
+  const motivo = await EXCLUIR[modal.dataset.tipo].excluir(modal.dataset.nome);
   if (motivo) {
     modal.dataset.falhou = true;
     recusar(modal, motivo);
@@ -419,6 +453,278 @@ for (const botao of abas) {
     trocarAba(abas[i].dataset.aba);
   };
 }
+
+/* fluxos */
+const modalFluxo = $("#fluxo"), formFluxo = $("#fluxo form"), listaItens = $("#itens-fluxo");
+const corpoFluxo = modalFluxo.querySelector(".corpo"), lugar = modalFluxo.querySelector(".lugar");
+let fluxos = []; // como o App os devolveu
+let salvas = new Set(); // nomes das gravações que existem, para apontar a que sumiu
+
+async function carregarFluxos(antes) {
+  const { fluxos: lidos, danificados } = await api().listar_fluxos();
+  fluxos = lidos;
+  $("#vazio-fluxos").hidden = lidos.length > 0;
+  montarTiles($("#lista-fluxos"), lidos.map(({ nome, gravacoes }) => ({
+    tipo: "fluxo", nome, icone: "account_tree",
+    detalhes: `${gravacoes.length} ${gravacoes.length === 1 ? "gravação" : "gravações"}`,
+    aoSelecionar: abrirMenu, // o próximo ticket troca isto por selecionar o fluxo
+  })), antes);
+  if (danificados.length) avisar(`Não foi possível ler os fluxos: ${danificados.join(", ")}.`, true);
+}
+
+const textoDe = (velocidade, ciclos) => [
+  velocidade !== 1 && `${String(velocidade).replace(".", ",")}×`,
+  ciclos === null ? "até avançar" : ciclos !== 1 && `${ciclos} ciclos`,
+].filter(Boolean).join(" · ");
+
+function ajustesDe(li) {
+  const [velocidade, ciclos, ateAvancar] = li.querySelectorAll(".campos input");
+  return { velocidade, ciclos, ateAvancar };
+}
+
+function mostrarResumo(li) {
+  const { velocidade, ciclos, ateAvancar } = ajustesDe(li);
+  ciclos.disabled = ateAvancar.checked;
+  const texto = textoDe(Number(velocidade.value), ateAvancar.checked ? null : Number(ciclos.value));
+  const resumo = li.querySelector(".resumo");
+  resumo.hidden = !texto;
+  resumo.textContent = texto;
+  li.querySelector(".ajustar").classList.toggle("alterado", Boolean(texto));
+}
+
+function renumerar() {
+  const todos = [...listaItens.children];
+  todos.forEach((li, i) => (li.querySelector(".posicao").textContent = i + 1));
+  modalFluxo.querySelector(".contagem").textContent = todos.length ? `(${todos.length})` : "";
+  $("#vazio-itens").hidden = todos.length > 0;
+}
+
+function anunciar(texto) {
+  const lugarDoAnuncio = $("#anuncio-fluxo");
+  lugarDoAnuncio.textContent = "";
+  lugarDoAnuncio.textContent = texto;
+}
+
+function criarItem({ nome, velocidade = 1, ciclos = 1 }) {
+  const li = $("#modelo-item-fluxo").content.cloneNode(true).firstElementChild;
+  const { velocidade: campoVelocidade, ciclos: campoCiclos, ateAvancar } = ajustesDe(li);
+  const [alca, ajustar, tirar] = li.querySelectorAll(".alca, .ajustar, .tirar");
+  li.dataset.nome = nome;
+  li.querySelector(".nome-item").textContent = nome;
+  alca.setAttribute("aria-label", `Mover ${nome}`);
+  ajustar.setAttribute("aria-label", `Ajustar ${nome}`);
+  tirar.setAttribute("aria-label", `Tirar ${nome} do fluxo`);
+  campoVelocidade.value = velocidade;
+  campoCiclos.value = ciclos ?? 1;
+  ateAvancar.checked = ciclos === null;
+  if (salvas.has(nome)) li.querySelector(".ausente-nota").remove();
+  else li.classList.add("ausente");
+  mostrarResumo(li);
+  li.querySelector(".campos").addEventListener("input", () => mostrarResumo(li));
+  ajustar.onclick = () => {
+    const aberto = ajustar.getAttribute("aria-expanded") !== "true";
+    ajustar.setAttribute("aria-expanded", aberto);
+    li.querySelector(".ajustes-item").inert = !aberto;
+  };
+  tirar.onclick = () => tirarItem(li);
+  alca.onkeydown = (evento) => moverComSetas(evento, li, alca);
+  alca.addEventListener("pointerdown", (evento) => comecarPressao(evento, li, alca));
+  return li;
+}
+
+async function tirarItem(li) {
+  if (li.matches(".saindo")) return;
+  li.classList.add("saindo");
+  const proximo = li.nextElementSibling ?? li.previousElementSibling;
+  await li.animate(
+    { opacity: [1, 0], transform: ["none", "scale(.9)"] },
+    { duration: ms(250), easing: "ease-in-out", fill: "forwards" },
+  ).finished;
+  const antes = posicoes(listaItens, porElemento);
+  li.remove();
+  renumerar();
+  deslizar(listaItens, antes, porElemento);
+  (proximo?.querySelector(".tirar") ?? formFluxo.nome).focus({ preventScroll: true });
+}
+
+function adicionar(nome) {
+  const li = criarItem({ nome });
+  listaItens.append(li);
+  renumerar();
+  li.animate(
+    { opacity: [0, 1], transform: ["translateY(14px) scale(.92)", "none"] },
+    { duration: ms(500), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
+  );
+  li.scrollIntoView({ block: "nearest", behavior: semMovimento.matches ? "auto" : "smooth" });
+  anunciar(`${nome} adicionada na posição ${listaItens.children.length}.`);
+}
+
+function moverComSetas(evento, li, alca) {
+  const passo = { ArrowUp: -1, ArrowDown: 1 }[evento.key];
+  if (!passo) return;
+  evento.preventDefault();
+  const todos = [...listaItens.children], i = todos.indexOf(li), vizinho = todos[i + passo];
+  if (!vizinho) return;
+  const antes = posicoes(listaItens, porElemento);
+  if (passo > 0) vizinho.after(li);
+  else vizinho.before(li);
+  deslizar(listaItens, antes, porElemento);
+  renumerar();
+  alca.focus(); // mover o nó no DOM tira o foco
+  anunciar(`${li.dataset.nome}: posição ${i + passo + 1} de ${todos.length}`);
+}
+
+/* arrastar pela alça (§2.14): começa ao mover mais de 10px, Esc cancela, as bordas rolam, o alvo é tracejado */
+let arraste = null; // { li, id, x0, y0, y, pegada, ativo, original, quadro }
+
+function comecarPressao(evento, li, alca) {
+  if (evento.button !== 0 || arraste) return;
+  arraste = { li, id: evento.pointerId, x0: evento.clientX, y0: evento.clientY, y: evento.clientY, ativo: false };
+  arraste.pegada = evento.clientY - li.getBoundingClientRect().top;
+  alca.setPointerCapture(evento.pointerId);
+  alca.addEventListener("pointermove", moverArraste);
+  for (const tipo of ["pointerup", "pointercancel"]) alca.addEventListener(tipo, soltarArraste);
+  arraste.alca = alca;
+}
+
+function moverArraste(evento) {
+  arraste.y = evento.clientY;
+  if (!arraste.ativo) {
+    if (Math.hypot(evento.clientX - arraste.x0, evento.clientY - arraste.y0) <= 10) return;
+    arraste.ativo = true;
+    arraste.original = [...listaItens.children];
+    arraste.li.classList.add("arrastando");
+    lugar.style.transition = "none";
+    posicionarLugar();
+    lugar.offsetHeight; // fixa a posição inicial antes de a transição voltar
+    lugar.style.transition = "";
+    lugar.classList.add("visivel");
+    arraste.quadro = requestAnimationFrame(rolarAoArrastar);
+  }
+  atualizarArraste();
+}
+
+function posicionarLugar() {
+  lugar.style.top = `${arraste.li.offsetTop}px`;
+  lugar.style.height = `${arraste.li.offsetHeight}px`;
+}
+
+function atualizarArraste() {
+  const { li, y, pegada } = arraste;
+  const topo = y - pegada; // onde o item está na tela
+  const centro = topo + li.offsetHeight / 2 - listaItens.getBoundingClientRect().top;
+  const antes = posicoes(listaItens, porElemento);
+  let irmao, mudou = false;
+  while ((irmao = li.nextElementSibling) && centro > irmao.offsetTop + irmao.offsetHeight / 2) (irmao.after(li), mudou = true);
+  while ((irmao = li.previousElementSibling) && centro < irmao.offsetTop + irmao.offsetHeight / 2) (irmao.before(li), mudou = true);
+  if (mudou) {
+    deslizar(listaItens, antes, porElemento);
+    renumerar();
+    arraste.alca.setPointerCapture(arraste.id); // mover o nó no DOM solta a captura
+  }
+  li.style.translate = `0 ${topo - listaItens.getBoundingClientRect().top - li.offsetTop}px`;
+  posicionarLugar();
+}
+
+function rolarAoArrastar() {
+  const { top, bottom } = corpoFluxo.getBoundingClientRect(), zona = 48;
+  const { y } = arraste;
+  const empurrao = y < top + zona ? y - top - zona : y > bottom - zona ? y - bottom + zona : 0;
+  if (empurrao) {
+    corpoFluxo.scrollTop += Math.sign(empurrao) * Math.min(18, 3 + Math.abs(empurrao) / 3);
+    atualizarArraste();
+  }
+  arraste.quadro = requestAnimationFrame(rolarAoArrastar);
+}
+
+function soltarArraste(evento, cancelar = false) {
+  const { li, alca, ativo, original, quadro } = arraste;
+  arraste = null;
+  cancelAnimationFrame(quadro);
+  alca.removeEventListener("pointermove", moverArraste);
+  for (const tipo of ["pointerup", "pointercancel"]) alca.removeEventListener(tipo, soltarArraste);
+  if (!ativo) return;
+  const antes = posicoes(listaItens, porElemento); // o item solto parte de onde o ponteiro o deixou
+  if (cancelar || evento?.type === "pointercancel") for (const item of original) listaItens.append(item);
+  li.classList.remove("arrastando");
+  li.style.translate = "";
+  lugar.classList.remove("visivel");
+  deslizar(listaItens, antes, porElemento);
+  renumerar();
+}
+
+document.addEventListener("keydown", (evento) => {
+  if (evento.key !== "Escape" || !arraste?.ativo) return;
+  evento.preventDefault();
+  evento.stopPropagation();
+  soltarArraste(null, true);
+}, true);
+modalFluxo.addEventListener("cancel", (evento) => { if (arraste?.ativo) evento.preventDefault(); });
+modalFluxo.addEventListener("close", () => arraste && soltarArraste(null, true));
+
+/* a janela */
+listaItens.addEventListener("keydown", (evento) => {
+  const campo = evento.target.closest(".ajustes-item input");
+  if (evento.key !== "Enter" || !campo) return;
+  evento.preventDefault(); // Enter num ajuste confirma o valor; só o botão Salvar (ou Enter no nome) salva o fluxo
+  const li = campo.closest(".item-fluxo");
+  const valido = [...li.querySelectorAll(".campos input[type=number]")].every((c) => c.disabled || (c.value !== "" && c.checkValidity()));
+  if (valido) modalFluxo.querySelector(".erro").hidden = true;
+  else recusar(modalFluxo, `${li.dataset.nome}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.`);
+});
+
+async function abrirFluxo(fluxo = null) {
+  const { gravacoes } = await api().listar();
+  salvas = new Set(gravacoes.map((g) => g.nome));
+  modalFluxo.dataset.original = fluxo?.nome ?? "";
+  $("#titulo-fluxo").textContent = fluxo ? "Editar fluxo" : "Novo fluxo";
+  formFluxo.nome.value = fluxo?.nome ?? "";
+  listaItens.replaceChildren(...(fluxo?.gravacoes ?? []).map(criarItem));
+  $("#gravacoes-salvas").replaceChildren(...gravacoes.map(({ nome }) => {
+    const opcao = document.createElement("button");
+    opcao.type = "button";
+    opcao.className = "opcao";
+    opcao.setAttribute("aria-label", `Adicionar ${nome}`);
+    opcao.innerHTML = '<span class="icone" aria-hidden="true">add</span><span class="texto"></span>';
+    opcao.querySelector(".texto").textContent = nome;
+    opcao.onclick = () => adicionar(nome);
+    return opcao;
+  }));
+  $("#gravacoes-salvas").hidden = !gravacoes.length;
+  $("#sem-salvas").hidden = gravacoes.length > 0;
+  corpoFluxo.scrollTop = 0;
+  anunciar("");
+  renumerar();
+  const fechou = abrir(modalFluxo);
+  if (fluxo) formFluxo.nome.select();
+  if (await fechou !== "ok") return;
+  const antes = posicoes($("#lista-fluxos")), novo = modalFluxo.dataset.novo;
+  if (fluxo) {
+    antes.set(novo, antes.get(fluxo.nome));
+    if (novo !== fluxo.nome) antes.delete(fluxo.nome);
+  }
+  await carregarFluxos(antes);
+  $(`#lista-fluxos .gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
+}
+
+formFluxo.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const dados = [...listaItens.querySelectorAll(".item-fluxo:not(.saindo)")].map((li) => {
+    const { velocidade, ciclos, ateAvancar } = ajustesDe(li);
+    return { nome: li.dataset.nome, velocidade: Number(velocidade.value), ciclos: ateAvancar.checked ? null : Number(ciclos.value) };
+  });
+  const motivo = await api().salvar_fluxo(formFluxo.nome.value, dados, modalFluxo.dataset.original || null);
+  if (motivo) return recusar(modalFluxo, motivo);
+  modalFluxo.dataset.novo = formFluxo.nome.value.trim();
+  modalFluxo.close("ok");
+};
+
+$("#novo-fluxo").onclick = () => abrirFluxo();
+
+const ACOES = {
+  gravacao: { renomear, excluir },
+  fluxo: { editar: (nome) => abrirFluxo(fluxos.find((f) => f.nome === nome)), excluir: (nome) => excluir(nome, "fluxo") },
+};
 
 /* temas */
 const modalTemas = $("#temas"), formTemas = $("#temas form"), campoHex = formTemas.hex;
@@ -581,6 +887,7 @@ async function iniciar() {
   mostrarEscolha(temaSalvo);
   mostrarAtalhos(await api().atalhos());
   carregar();
+  carregarFluxos();
 }
 
 let fimDaRolagem;

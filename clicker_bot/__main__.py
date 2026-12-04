@@ -13,7 +13,8 @@ from clicker_bot.app import App
 from clicker_bot.dispositivo import Dispositivo
 
 RAIZ = Path(__file__).parent.parent
-SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_RESTORE = 6, 7, 9
+SW_MINIMIZE, SW_SHOWMINNOACTIVE = 6, 7
+WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
 
 
 def cor_de_fundo(modo):
@@ -49,7 +50,8 @@ def mostrar(evento, dados):
         if evento == "fim":
             bipe(587)
         if user32.IsIconic(alca):  # em uma janela maximizada, restaurar a diminuiria
-            user32.ShowWindow(alca, SW_RESTORE)
+            # Restaurar com ShowWindow a partir desta thread deixa o WebView2 em branco e sem cliques.
+            user32.SendMessageW(alca, WM_SYSCOMMAND, SC_RESTORE, 0)
         user32.SetForegroundWindow(alca)
     janela.run_js(f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})")
 

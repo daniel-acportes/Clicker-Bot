@@ -1,19 +1,11 @@
 import sys, time, tempfile, traceback, ctypes
 from ctypes import wintypes as w
 from pathlib import Path
-S=sys.argv[1]; sys.path[:0]=['.',S]
 import lib
-class LII(ctypes.Structure): _fields_=[('cb',w.UINT),('t',w.DWORD)]
-def ocioso():
-    l=LII(8); lib.u.GetLastInputInfo(ctypes.byref(l)); return (ctypes.windll.kernel32.GetTickCount()-l.t)/1000
-t=time.time()
-while ocioso()<8:
-    if time.time()-t>400: raise SystemExit('ABORTADO: PC em uso')
-    time.sleep(.5)
 from clicker_bot.app import App
 from clicker_bot.dispositivo import Dispositivo
 app=App(Dispositivo(),Path(tempfile.mkdtemp()),lambda e,d=None:print('  evento',e,d))
-time.sleep(.5); arq=S+'/log.txt'
+time.sleep(.5); arq=lib.SAIDA+'/log.txt'
 def resumo():
     ev=[(float(a),b) for a,b in (l.split() for l in open(arq))]
     for k in 'WM':

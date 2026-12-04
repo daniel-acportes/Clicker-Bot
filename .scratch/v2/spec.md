@@ -74,7 +74,7 @@ Uma aba de fluxos, em que o usuário monta uma sequência de gravações salvas 
 ## Observações
 
 - Segurar botão ou tecla já funciona. Conferido em 2026-12-04 com entradas reais do Windows: 2,02 s de tecla e 1,5 s de botão foram repetidos com o mesmo tempo.
-- As melhorias da retro da v1 entram como um ticket pequeno, antes dos outros: guardar no projeto os testes reais (estão em `testes-reais/`, nesta pasta), rodar os testes a cada commit, barrar cores fixas com um teste e anotar no `CLAUDE.md` como abrir e testar o app.
+- As melhorias da retro da v1 entram como um ticket pequeno, antes dos outros: guardar no projeto os testes reais (estão em `testes_reais/`, na raiz), rodar os testes a cada commit, barrar cores fixas com um teste e anotar no `CLAUDE.md` como abrir e testar o app.
 - Trabalhar na branch `v2`, um ticket por vez, porque quase todos mexem na mesma tela.
 - O repositório no GitHub é público.
 

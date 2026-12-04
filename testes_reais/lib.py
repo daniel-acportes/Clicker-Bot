@@ -1,8 +1,22 @@
-import ctypes, subprocess, sys, time, os
+"""Base dos testes reais: importar este módulo já espera o PC ficar livre."""
+import ctypes, subprocess, sys, tempfile, time, os
 from ctypes import wintypes as w
 from pynput._util.win32 import INPUT, INPUT_union, KEYBDINPUT, MOUSEINPUT
 u=ctypes.windll.user32
 S=os.path.dirname(os.path.abspath(__file__))
+SAIDA=tempfile.mkdtemp()
+sys.path.insert(0,os.path.dirname(S))
+class LII(ctypes.Structure): _fields_=[('cb',w.UINT),('t',w.DWORD)]
+def ocioso():
+    l=LII(8); u.GetLastInputInfo(ctypes.byref(l)); return (ctypes.windll.kernel32.GetTickCount()-l.t)/1000
+def exigir_pc_livre(parado=15,limite=300):
+    """Só deixa começar depois de `parado` segundos sem mouse nem teclado; desiste após `limite`."""
+    print(f'Esperando {parado} s sem ninguém usar o mouse e o teclado...',flush=True)
+    fim=time.time()+limite
+    while ocioso()<parado:
+        if time.time()>fim: raise SystemExit('ABORTADO: alguém está usando o PC')
+        time.sleep(.2)
+exigir_pc_livre()
 def titulo():
     b=ctypes.create_unicode_buffer(200); u.GetWindowTextW(u.GetForegroundWindow(),b,200); return b.value
 def mandar(i): u.SendInput(1,ctypes.byref(i),ctypes.sizeof(INPUT))

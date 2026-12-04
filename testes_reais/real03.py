@@ -1,6 +1,5 @@
 import sys, threading, time, json, tempfile, traceback
 from pathlib import Path
-S=sys.argv[1]; sys.path[:0]=['.',S]
 import lib, webview
 import clicker_bot.app as ap
 pasta=Path(tempfile.mkdtemp()); orig=ap.App.__init__; ref=[]
@@ -17,7 +16,7 @@ def teste():
     jan=webview.windows[0]; alvo=None
     try:
         jan.events.loaded.wait(20); time.sleep(1.5); app=ref[0]
-        arq=S+"/alvo.txt"; alvo=lib.abrir_alvo(arq)
+        arq=lib.SAIDA+"/alvo.txt"; alvo=lib.abrir_alvo(arq)
         lib.toque(F9,lib.CTRL); time.sleep(.6)
         assert lib.titulo()=="ALVO-TESTE", lib.titulo()
         lib.clique(400,350); lib.digitar(); lib.toque(0x24,lib.CTRL); lib.toque(0x5A); lib.toque(0x23,lib.CTRL); lib.toque(0x57); time.sleep(.3)

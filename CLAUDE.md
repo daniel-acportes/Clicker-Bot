@@ -13,3 +13,12 @@ The five default triage labels, unchanged. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Abrir e testar
+
+Comandos na raiz do projeto:
+
+- Clone novo: `python -m venv .venv`, `.venv\Scripts\python -m pip install -r requirements.txt` e `git config core.hooksPath .githooks`. O último ativa o hook que roda a suíte a cada commit (cerca de 1 minuto) e recusa o commit se ela falhar.
+- Abrir o app: `.venv\Scripts\python -m clicker_bot`
+- Suíte: `.venv\Scripts\python -m pytest -q`. Usa um dispositivo falso e o Edge sem janela.
+- Testes reais: `.venv\Scripts\python testes_reais\segurar.py` (ou `real03.py`, `real06.py`). **Eles mexem no mouse e no teclado de verdade**: avise o usuário antes e feche o app. Só começam depois de 15 s sem ninguém usar o PC.

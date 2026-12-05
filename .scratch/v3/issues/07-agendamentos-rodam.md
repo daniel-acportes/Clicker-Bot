@@ -27,3 +27,5 @@
 ## Comments
 
 - 2026-12-04: teste real passou (`testes_reais/agendar.py`). A tela bloqueada foi conferida só no estado desbloqueado: bloquear o PC impediria os outros testes.
+
+- 2026-12-04: com a tela bloqueada de verdade, `tela_bloqueada()` passou de falso para verdadeiro.

@@ -11,10 +11,10 @@ body {
   background: var(--background-dark-color); color: var(--text-color);
   font: 500 18px Rajdhani, sans-serif; letter-spacing: .02em;
 }
-/* sem tema conhecido a página não pinta nada: a janela mostra a própria cor de fundo (ver app.js) */
+/* sem tema conhecido a página não pinta nada: a janela mostra a própria cor de fundo (ver temas.js) */
 html:not([data-theme]) { visibility: hidden; }
 html:not([data-theme]) body { background: transparent; }
-/* a troca de tema (~0,4 s) só vale enquanto o app.js mantém data-animando; a primeira aplicação não a tem.
+/* a troca de tema (~0,4 s) só vale enquanto o temas.js mantém data-animando; a primeira aplicação não a tem.
    dialog e #aviso têm a própria lista, com a entrada e a saída. */
 html[data-animando] :not(dialog, #aviso) {
   transition: background-color .4s ease, color .4s ease, border-color .4s ease, box-shadow .4s ease,

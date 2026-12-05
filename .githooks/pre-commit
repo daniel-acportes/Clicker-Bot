@@ -1,2 +1,3 @@
 #!/bin/sh
-exec .venv/Scripts/python -m pytest -q -x -n 4
+# o .venv é o da pasta principal, também em uma worktree
+exec "$(git rev-parse --git-common-dir)/../.venv/Scripts/python" .githooks/testes.py

@@ -27,6 +27,9 @@ TELAS = {
     "editar-fluxo": [FLUXOS, "#lista-fluxos .selecionar", "#lista-fluxos .engrenagem", "[data-acao=editar]"],
     "excluir": [GRAVACAO, "#lista .engrenagem", "[data-acao=excluir]"],
     "executar": [GRAVACAO, "#executar"],
+    "nomear": [lambda pagina: pagina.evaluate("() => { nomear(); }")],
+    "descartar": [lambda pagina: pagina.evaluate("() => { nomear(); }"), lambda pagina: pagina.keyboard.press("Escape")],
+    "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
     "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
@@ -57,6 +60,25 @@ TELAS = {
     "historico-execucao": [HISTORICO, ".execucao:has-text('Fechamento do dia')"],
     "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
+}
+# Cada janela (<dialog>) do index.html e a tela acima que a mostra.
+JANELAS = {
+    "atualizacao": "atualizar",
+    "nomear": "nomear",
+    "ajustes": "executar",
+    "descartar": "descartar",
+    "substituir": "substituir",
+    "editar": "editar",
+    "renomear-particao": "renomear-particao",
+    "excluir": "excluir",
+    "fluxo": "novo-fluxo",
+    "agendamento": "agendamento-novo",
+    "desligar": "agendamento-desligar",
+    "aviso-agendamento": "agendamento-aviso",
+    "ver-execucao": "historico-execucao",
+    "apagar": "historico-apagar",
+    "atalhos": "atalhos",
+    "temas": "temas",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
@@ -145,4 +167,6 @@ def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navega
     if tela == "agendamentos":
         pagina.mouse.move(960, 300)  # sem o rótulo da aba sobre o primeiro cartão
     pagina.wait_for_timeout(200)  # a grade de ícones chega do App um instante depois
+    for janela in (j for j, t in JANELAS.items() if t == tela):
+        assert pagina.locator(f"dialog#{janela}[open]").count() == 1, f"o print {tela} não mostra a janela {janela}"
     pagina.screenshot(path=PASTA / f"{tela}-{'escuro' if modo == 'dark' else 'claro'}.png", animations="disabled")

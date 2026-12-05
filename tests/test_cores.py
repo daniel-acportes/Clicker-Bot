@@ -22,7 +22,7 @@ def cores_fixas(texto):
     return COR.findall(PERMITIDAS.sub("", texto))
 
 
-@pytest.mark.parametrize("arquivo", ["style.css", "index.html", "app.js"])
+@pytest.mark.parametrize("arquivo", ["style.css", "index.html", *(js.name for js in UI.glob("*.js"))])
 def test_toda_cor_da_interface_vem_dos_tokens(arquivo):
     assert cores_fixas((UI / arquivo).read_text(encoding="utf-8")) == []
 

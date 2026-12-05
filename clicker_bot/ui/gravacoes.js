@@ -1,0 +1,131 @@
+/** Pede o nome ou a substituição da gravação que acabou de ser feita; cancelar só descarta depois de confirmar. */
+async function concluirGravacao(modal) {
+  while (await abrir(modal) !== "ok") {
+    if (await abrir($("#descartar")) === "ok") return api().descartar();
+  }
+  if (modalFluxo.open) await mostrarSalvas(); // montando um fluxo: a gravação aparece na janela
+  else trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
+  carregar();
+  marcarSelecionada("#lista-fluxos", null); // a gravação ficou selecionada no lugar do fluxo
+}
+
+function nomear() {
+  $("#nomear input").value = "";
+  return concluirGravacao($("#nomear"));
+}
+
+async function regravar(nome) {
+  const motivo = await api().regravar(nome);
+  if (motivo) avisar(motivo, true);
+}
+
+function substituir(nome) {
+  $("#substituir .alvo").textContent = nome;
+  return concluirGravacao($("#substituir"));
+}
+
+$("#substituir form").onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#substituir");
+  const motivo = await api().substituir();
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
+
+$("#nomear form").onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#nomear");
+  const motivo = await api().salvar(evento.target.nome.value);
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
+
+const modalEditar = $("#editar"), formEditar = $("#editar form");
+
+async function editarGravacao(nome) {
+  const campo = formEditar.nome;
+  modalEditar.dataset.nome = nome;
+  campo.value = nome;
+  const { icone, particao } = $(`#lista .gravacao[data-nome="${CSS.escape(nome)}"]`).dataset;
+  seletorEditar.definir(icone);
+  particaoEditar.definir("gravacao", particao || null);
+  const fechou = abrir(modalEditar);
+  campo.select();
+  const resultado = await fechou;
+  if (resultado === "regravar") return regravar(nome); // o que foi mudado na janela fica de fora
+  if (resultado !== "ok") return;
+  const antes = posicoes($("#lista")), novo = modalEditar.dataset.novo;
+  antes.set(novo, antes.get(nome));
+  if (novo !== nome) antes.delete(nome);
+  await carregar(antes);
+  carregarFluxos(posicoes($("#lista-fluxos"))); // os fluxos que a usam têm o nome novo
+  $(`#lista .gravacao[data-nome="${CSS.escape(novo)}"] .selecionar`)?.focus({ preventScroll: true });
+}
+
+formEditar.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const novo = formEditar.nome.value.trim();
+  const motivo = await api().renomear(modalEditar.dataset.nome, novo, seletorEditar.valor, particaoEditar.valor);
+  if (motivo) recusar(modalEditar, motivo);
+  else {
+    modalEditar.dataset.novo = novo;
+    modalEditar.close("ok");
+  }
+};
+modalEditar.querySelector(".regravar").onclick = () => modalEditar.close("regravar");
+
+$("#gravar").onclick = () => api().gravar();
+
+const PADRAO = { velocidade: 1, ciclos: null };
+let repeticaoDeFluxo = false; // o popup está aberto para um fluxo: só a repetição
+
+function mostrarVelocidade() {
+  const campo = $("#velocidade");
+  const { min, max } = campo;
+  campo.style.setProperty("--p", `${(campo.value - min) / (max - min) * 100}%`);
+  $("#ajustes output").textContent = `${String(Number(campo.value)).replace(".", ",")}×`;
+}
+
+const formulario = $("#ajustes form");
+
+function preencher({ velocidade, ciclos }) {
+  formulario.velocidade.value = velocidade ?? 1;
+  formulario.ciclos.value = ciclos ?? "";
+  formulario.modo.value = ciclos === null ? "parar" : "numero";
+  mostrarVelocidade();
+  $("#ajustes .ciclos").inert = ciclos === null;
+}
+
+$("#velocidade").oninput = mostrarVelocidade;
+for (const radio of formulario.modo) {
+  radio.onchange = () => {
+    $("#ajustes .ciclos").inert = radio.value === "parar";
+    if (!formulario.ciclos.value) formulario.ciclos.value = 1;
+  };
+}
+$("#ajustes .restaurar").onclick = () => preencher(repeticaoDeFluxo ? { ciclos: 1 } : PADRAO);
+
+formulario.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const modal = $("#ajustes");
+  const ciclos = formulario.modo.value === "parar" ? null : Number(formulario.ciclos.value);
+  const motivo = await (repeticaoDeFluxo ? api().salvar_repeticao(ciclos) : api().salvar_ajustes(Number(formulario.velocidade.value), ciclos));
+  if (motivo) recusar(modal, motivo);
+  else modal.close("ok");
+};
+
+async function executar() {
+  const ajustes = await api().ajustes();
+  // Sem ajustes (nada selecionado, gravando ou executando), o App avisa ou para.
+  if (!ajustes) return api().executar();
+  repeticaoDeFluxo = "repeticao" in ajustes;
+  const modal = $("#ajustes");
+  modal.querySelector(".verbo").textContent = repeticaoDeFluxo ? "Executar fluxo" : "Executar gravação";
+  Object.assign(modal.querySelector(".alvo-titulo"), { textContent: ajustes.nome, title: ajustes.nome }); // a reticência esconde o resto
+  modal.querySelector(".rotulo-ciclos").textContent = repeticaoDeFluxo ? "Quantidade de repetições" : "Quantidade de ciclos";
+  modal.querySelector(".linha").hidden = $("#velocidade").hidden = repeticaoDeFluxo;
+  preencher(repeticaoDeFluxo ? { ciclos: ajustes.repeticao } : ajustes);
+  if (await abrir($("#ajustes")) === "ok") api().executar();
+}
+
+$("#executar").onclick = executar;

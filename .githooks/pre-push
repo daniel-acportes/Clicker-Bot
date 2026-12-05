@@ -1,0 +1,3 @@
+#!/bin/sh
+grep -q refs/heads/main || exit 0
+exec "$(git rev-parse --git-common-dir)/../.venv/Scripts/python" -m pytest -q -x -n 4

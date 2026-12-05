@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-human
+**Status:** resolved
 
 **Classificação:** Opus inline (integração externa)
 
@@ -19,8 +19,10 @@
 - [x] Pelo código-fonte, o botão não aparece.
 - [x] Um comando monta e publica a release. Ele só roda quando o usuário manda publicar.
 - [x] O checklist do §5 do `DESIGN.md` foi conferido.
-- [ ] Teste real, depois da primeira publicação autorizada: atualizar de uma versão para a seguinte.
+- [x] Teste real, depois da primeira publicação autorizada: atualizar de uma versão para a seguinte.
 
 ## Comments
 
 - 2026-12-04: o caminho inteiro passou com um servidor local no lugar do GitHub (`testes_reais/atualizar.py`). O teste entre duas releases de verdade espera o usuário mandar publicar a primeira versão (`publicar.py`).
+
+- 2026-12-04: com a 3.0.0 publicada, o app aberto pelo código-fonte como se fosse a 2.9.9 achou a release no GitHub, baixou, instalou e abriu a 3.0.0.

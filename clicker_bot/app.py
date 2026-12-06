@@ -38,7 +38,7 @@ ARQUIVO_ICONES = Path(__file__).parent / "ui" / "icones.json"  # os nomes (ligad
 ARQUIVO_TERMOS = Path(__file__).parent / "ui" / "icones_pt.json"  # nome do ícone -> palavras em português
 ICONES_PADRAO = {"gravacao": "ads_click", "fluxo": "account_tree"}
 TIPOS = tuple(ICONES_PADRAO)  # as abas: cada uma tem os próprios itens e as próprias partições
-SEM_DADOS = {tipo: {"icone": icone, "particao": None} for tipo, icone in ICONES_PADRAO.items()}  # item sem entrada no organizacao.json
+SEM_DADOS = {tipo: {"icone": icone, "particao": None, "posicao": None} for tipo, icone in ICONES_PADRAO.items()}  # item sem entrada no organizacao.json
 AVISO_FINAL = timedelta(seconds=30)  # o segundo aviso, e quanto um atrasado espera depois de avisar
 TOLERANCIA = timedelta(seconds=5)  # atraso do próprio relógio de 1 s: não é atraso
 MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
@@ -240,12 +240,23 @@ def mudar_item(itens, particoes, nome, novo, icone, padrao, particao=MANTER):
         entrada.pop("icone", None)
     elif icone is not None:
         entrada["icone"] = icone
-    if particao is None:
-        entrada.pop("particao", None)
-    elif particao is not MANTER:
-        entrada["particao"] = particao_de(particoes, particao.strip())
+    if particao is not MANTER:
+        nova = None if particao is None else particao_de(particoes, particao.strip())
+        antiga = entrada.get("particao")
+        if (nova or "").casefold() != (antiga or "").casefold():
+            entrada.pop("posicao", None)  # sem posição, entra depois dos que têm
+        if nova is None:
+            entrada.pop("particao", None)
+        else:
+            entrada["particao"] = nova
     if entrada:
         itens[novo] = entrada
+
+
+def na_ordem(itens):
+    """Os itens como a tela os mostra: os com posição guardada primeiro, o resto em ordem alfabética; some o campo "posicao"."""
+    chave = lambda i: (i["posicao"] is None, i["posicao"] or 0, i["nome"].casefold())  # noqa: E731
+    return [{k: v for k, v in i.items() if k != "posicao"} for i in sorted(itens, key=chave)]
 
 
 def item_novo(itens, particoes, nome, icone, padrao, particao=MANTER):
@@ -379,8 +390,9 @@ class App:
         for nome, entrada in itens.items() if isinstance(itens, dict) else ():
             if not isinstance(entrada, dict):
                 continue
-            icone, particao = entrada.get("icone"), entrada.get("particao")
+            icone, particao, posicao = entrada.get("icone"), entrada.get("particao"), entrada.get("posicao")
             lidos[nome.casefold()] = {
+                "posicao": posicao if type(posicao) is int and posicao >= 0 else None,
                 "icone": icone if isinstance(icone, str) and icone in self._icones else ICONES_PADRAO[tipo],
                 "particao": existentes.get(particao.casefold()) if isinstance(particao, str) else None,
             }
@@ -441,7 +453,7 @@ class App:
                     | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["gravacao"])
                 )
         return {
-            "gravacoes": gravacoes,
+            "gravacoes": na_ordem(gravacoes),
             "danificadas": danificadas,
             "selecionada": self._selecionado("gravacao"),
             "particoes": particoes,
@@ -459,7 +471,7 @@ class App:
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
-        return {"fluxos": fluxos, "danificados": danificados, "selecionado": self._selecionado("fluxo"), "particoes": particoes}
+        return {"fluxos": na_ordem(fluxos), "danificados": danificados, "selecionado": self._selecionado("fluxo"), "particoes": particoes}
 
     def _selecionado(self, tipo):
         """Nome do item selecionado se for desse tipo; uma gravação e um fluxo podem ter o mesmo nome."""
@@ -968,6 +980,55 @@ class App:
                 self._organizar(tipo, mudar)
             except OSError:
                 return "Não foi possível excluir a partição."
+
+    def mover_item(self, tipo, nome, particao, indice):
+        """Leva a gravação ou o fluxo `nome` para a partição `particao` (None: nenhuma) e para a posição `indice` dela, contada
+        sem o próprio item. A ordem de todo o destino passa a ficar guardada. Devolve o motivo, se for recusado."""
+        if tipo not in TIPOS or type(indice) is not int or indice < 0:
+            return "Não foi possível mover."
+        with self._trava:
+            itens = self.listar()["gravacoes"] if tipo == "gravacao" else self.listar_fluxos()["fluxos"]
+            atual = next((i["nome"] for i in itens if i["nome"] == nome), None)
+            if atual is None:
+                return "Esse item não existe mais."
+            destino = None
+            if particao is not None:
+                destino, _ = self._particao(tipo, particao)
+                if not destino:
+                    return "Essa partição não existe mais."
+            ordem = [i["nome"] for i in itens if i["particao"] == destino and i["nome"] != atual]
+            ordem.insert(min(indice, len(ordem)), atual)
+
+            def mudar(guardados, _):
+                for posicao, n in enumerate(ordem):
+                    chave = next((k for k in guardados if k.casefold() == n.casefold()), n)
+                    entrada = guardados[chave] if isinstance(guardados.get(chave), dict) else {}
+                    guardados[chave] = entrada | {"posicao": posicao}
+                    if n == atual:
+                        guardados[chave].pop("particao", None)
+                        if destino is not None:
+                            guardados[chave]["particao"] = destino
+
+            try:
+                self._organizar(tipo, mudar)
+            except OSError:
+                return "Não foi possível mover. Nada foi alterado."
+
+    def ordenar_particoes(self, tipo, nomes):
+        """Guarda a nova ordem das partições de `tipo`: `nomes` tem de ser todas elas, cada uma uma vez. Devolve o motivo, se for recusado."""
+        with self._trava:
+            _, atuais = self._particao(tipo, None)
+            if not isinstance(nomes, list) or sorted(map(str, nomes), key=str.casefold) != sorted(atuais, key=str.casefold) or not all(isinstance(n, str) for n in nomes):
+                return "As partições mudaram. Tente de novo."
+            nova = [next(p for p in atuais if p.casefold() == n.casefold()) for n in nomes]
+
+            def mudar(_, particoes):
+                particoes[:] = nova
+
+            try:
+                self._organizar(tipo, mudar)
+            except OSError:
+                return "Não foi possível mudar a ordem. Nada foi alterado."
 
     def _particao(self, tipo, nome):
         """(nome como está guardado ou None, partições) da partição `nome` de `tipo`."""

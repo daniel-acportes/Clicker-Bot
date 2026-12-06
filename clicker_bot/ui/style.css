@@ -601,7 +601,8 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 
 /* partições: seções com título em pílula (como o h1, menor), e a trilha que leva até elas */
 .particao { margin-top: 56px; scroll-margin-top: 96px; }
-.particao:first-child { margin-top: 0; }
+.particao:first-child, .sem-particao:empty + .particao { margin-top: 0; }
+.particao { transition: margin-top .35s var(--ease-out); }
 .titulo-particao { display: flex; justify-content: center; min-width: 0; margin: 0 0 28px; font-size: inherit; }
 .renomear-particao {
   display: flex; align-items: center; max-width: 100%; padding: 8px 30px; border-radius: 999px;
@@ -639,6 +640,39 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
   box-shadow: 0 0 14px 1px color-mix(in srgb, var(--danger-color) 35%, transparent);
 }
 .excluir-particao:active { transform: scale(.94); transition-duration: .18s; }
+
+/* arrastar itens e partições (§2.14): o item sobe com o glow do destaque, o marcador mostra onde cai, os alvos ficam tracejados */
+.em-arraste { user-select: none; }
+.em-arraste :is(.particao, .sem-particao) {
+  border-radius: 28px; outline: 2px dashed rgba(var(--ink-rgb), .22); outline-offset: 12px;
+  transition: outline-color .25s ease, opacity .3s ease, height .35s var(--ease-out), margin-top .35s var(--ease-out);
+}
+.em-arraste .alvo-queda { outline-color: rgba(var(--ink-rgb), .75); }
+.em-arraste .particao.vazia.alvo-queda { opacity: 1; }
+.sem-particao:empty { height: 0; overflow: hidden; transition: height .35s var(--ease-out); }
+.em-arraste .sem-particao:empty { height: 96px; overflow: visible; }
+.em-arraste .sem-particao:empty::before {
+  content: "Sem partição"; display: grid; place-items: center; height: 100%; color: var(--terciary-color); font-size: 20px;
+}
+.em-arraste .sem-particao:empty + .particao { margin-top: 56px; }
+.gravacao.arrastando { z-index: 30; animation: none; }
+.gravacao.arrastando :is(.engrenagem, .gota) { visibility: hidden; }
+.gravacao.arrastando .tile {
+  border-color: var(--primary-color); transform: translateY(-6px) scale(1.06); transition: none;
+  box-shadow: 0 18px 34px -10px rgba(0, 0, 0, .75), var(--glow-strong);
+}
+.particao.arrastando .renomear-particao { position: relative; z-index: 30; transform: translateY(-4px) scale(1.04); transition: none; box-shadow: var(--glow-strong); }
+.renomear-particao { touch-action: manipulation; user-select: none; }
+#marcador-queda {
+  position: fixed; z-index: 40; pointer-events: none; border-radius: 999px;
+  background: var(--primary-color); box-shadow: var(--glow-strong);
+  opacity: 0; visibility: hidden;
+  transition: opacity .25s var(--ease-in-out), visibility 0s .25s, left .2s var(--ease-out), top .2s var(--ease-out), width .2s var(--ease-out), height .2s var(--ease-out);
+}
+#marcador-queda.visivel {
+  opacity: 1; visibility: visible;
+  transition: opacity .3s var(--ease-out), visibility 0s, left .2s var(--ease-out), top .2s var(--ease-out), width .2s var(--ease-out), height .2s var(--ease-out);
+}
 
 .trilha {
   position: sticky; top: 14px; z-index: 3; width: fit-content; max-width: min(100%, 720px); margin: 0 auto 32px;

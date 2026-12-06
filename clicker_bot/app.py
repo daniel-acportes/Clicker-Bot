@@ -317,7 +317,7 @@ def sem_ultimo_gesto(etapas):
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
     {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False.
     """
@@ -328,6 +328,7 @@ class App:
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
+        self._pontos = pasta / "pontos_de_parada"  # um arquivo por fluxo, longe de fluxos/ para não ser listado como fluxo
         self._config = pasta / "config.json"
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
@@ -603,8 +604,10 @@ class App:
             self._sem_nome = None
             self._selecao = ("gravacao", self._destino)
 
-    def executar(self):
-        """Começa a executar a gravação ou o fluxo selecionado ou, se já estiver executando, para."""
+    def executar(self, continuar=None):
+        """Começa a executar a gravação ou o fluxo selecionado ou, se já estiver executando, para. Um fluxo com ponto de
+        parada não começa sozinho: o evento "ponto" ({"nome", "gravacao", "total"}) pede a escolha, e a página chama de novo
+        com `continuar` True (recomeça na gravação interrompida) ou False (do começo, apagando o ponto)."""
         with self._trava:
             if self._execucao:
                 self._pedir_parada()
@@ -618,14 +621,43 @@ class App:
             if aviso:
                 self._notificar("aviso", aviso)
                 return
-            self._iniciar(passos, repeticao, tempo, self._selecao[0] == "fluxo", self._selecao[1])
+            tipo, nome = self._selecao
+            ponto, comeco = None, (0, 0)
+            if tipo == "fluxo":
+                ponto = self._pontos / f"{nome}.json"
+                achado = self._ler_ponto(ponto, len(passos), repeticao)
+                if achado and continuar is None:
+                    self._notificar("ponto", {"nome": nome, "gravacao": achado[0] + 1, "total": len(passos)})
+                    return
+                if continuar and achado:
+                    comeco = achado
+                elif continuar is False:
+                    with suppress(OSError):
+                        ponto.unlink()
+            self._iniciar(passos, repeticao, tempo, tipo == "fluxo", nome, ponto=ponto, comeco=comeco)
 
-    def _iniciar(self, passos, repeticao, tempo, em_fluxo, nome, agendado=None):
-        """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um."""
+    @staticmethod
+    def _ler_ponto(arquivo, gravacoes, repeticao):
+        """(gravação, repetição) de 0 do ponto de parada, ou None se não há, está danificado ou não cabe mais no fluxo."""
+        try:
+            dados = json.loads(arquivo.read_text(encoding="utf-8"))
+            i, n = dados["gravacao"], dados["repeticao"]
+        except ERROS_DE_LEITURA:
+            return None
+        if type(i) is type(n) is int and 0 <= i < gravacoes and 0 <= n and (repeticao is None or n < repeticao):
+            return i, n
+
+    def _apagar_ponto(self, nome):
+        with suppress(OSError):
+            (self._pontos / f"{nome}.json").unlink()
+
+    def _iniciar(self, passos, repeticao, tempo, em_fluxo, nome, agendado=None, ponto=None, comeco=(0, 0)):
+        """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um.
+        `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa."""
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
-        args = (passos, repeticao, tempo, self._parar, self._interromper, self._notificar("inicio"), agendado)
+        args = (passos, repeticao, tempo, self._parar, self._interromper, self._notificar("inicio"), agendado, ponto, comeco)
         self._execucao = Thread(target=self._rodar, args=args, daemon=True)
         self._execucao.start()
 
@@ -816,6 +848,9 @@ class App:
                 escrever_json(arquivo, fluxo)
             except OSError:
                 falharam.append(arquivo.stem)
+            else:
+                if not novo:  # tirar uma gravação desloca as posições: o ponto não vale mais
+                    self._apagar_ponto(arquivo.stem)
         if falharam:  # um aviso só: o seguinte cobriria o anterior
             self._notificar("aviso", f"Não foi possível atualizar os fluxos: {', '.join(falharam)}.")
 
@@ -910,6 +945,8 @@ class App:
                         destino.rename(antigo)
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
+            self._apagar_ponto(original)
+            self._apagar_ponto(nome)
             if trocou:
                 self._renomear_agendamentos("fluxo", original, nome)
             if self._selecao == ("fluxo", original):
@@ -929,6 +966,7 @@ class App:
                 return "Não foi possível excluir. O fluxo pode estar em uso."
             else:
                 erro = None
+            self._apagar_ponto(nome)
             with suppress(OSError):
                 self._organizar("fluxo", lambda itens, _: tirar_item(itens, nome))
             self._renomear_agendamentos("fluxo", nome, None)
@@ -1393,16 +1431,19 @@ class App:
         }
         self._notificar("fim", {"substituir": self._destino} if self._destino else {"nomear": True})
 
-    def _rodar(self, passos, repeticao, tempo, parar, interromper, janela, agendado=None):
+    def _rodar(self, passos, repeticao, tempo, parar, interromper, janela, agendado=None, ponto=None, comeco=(0, 0)):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
         presas, aviso, registro = {}, {}, self._registro
         resultado, motivo = "terminou", None
         try:
-            self._tocar(passos, repeticao, tempo, parar, interromper, presas)
+            self._tocar(passos, repeticao, tempo, parar, interromper, presas, ponto, comeco)
             if parar.is_set():
                 resultado = "interrompida"
+            elif ponto:  # só o fim normal (também pelo tempo) apaga; parar e erro deixam o ponto
+                with suppress(OSError):
+                    ponto.unlink()
         except Exception as erro:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
             resultado, motivo = "erro", str(erro)
@@ -1419,13 +1460,21 @@ class App:
                 self._dispositivo.enviar(etapa | {"pressionar": False})
         presas.clear()
 
-    def _tocar(self, passos, repeticao, tempo, parar, interromper, presas):
+    def _tocar(self, passos, repeticao, tempo, parar, interromper, presas, ponto=None, comeco=(0, 0)):
         """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
-        Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo."""
+        Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
+        Com `ponto` (arquivo), ao começar cada gravação guarda onde está; `comeco`: (gravação, repetição) por onde começar."""
         inicio = self._dispositivo.agora()
         limite = tempo and inicio + tempo
-        for n in count() if repeticao is None else range(repeticao):
+        primeira, repeticao_inicial = comeco
+        for n in count(repeticao_inicial) if repeticao is None else range(repeticao_inicial, repeticao):
             for i, (dados, velocidade, ciclos) in enumerate(passos):
+                if n == repeticao_inicial and i < primeira:
+                    continue
+                if ponto:
+                    with suppress(OSError):  # sem o ponto a execução segue; só não dá para continuar depois
+                        self._pontos.mkdir(exist_ok=True)
+                        escrever_json(ponto, {"gravacao": i, "repeticao": n})
                 for _ in count() if ciclos is None else range(ciclos):
                     if limite and self._dispositivo.agora() >= limite:
                         return

@@ -227,6 +227,7 @@ function aoNotificar(evento, dados) {
   if (evento === "agendamento") mostrarAviso(dados);
   if (evento === "inicio" && $("#ajustes").open) $("#ajustes").close(""); // a seleção pode mudar
   if (evento === "aviso") avisar(dados);
+  if (evento === "ponto") perguntarPonto(dados);
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && abaAtual === "historico") carregarHistorico(posicoes(listaHistorico));
   if (evento === "fim" && dados.agendado) carregarAgendamentos(posicoes($("#lista-agendamentos")));

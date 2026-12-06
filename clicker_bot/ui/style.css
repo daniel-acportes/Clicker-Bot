@@ -891,7 +891,9 @@ dialog footer .excluir-agendamento {
 }
 .excluir-agendamento .icone { font-size: 20px; }
 .botao.excluir-agendamento:hover { border-color: var(--danger-color); box-shadow: 0 0 18px 1px color-mix(in srgb, var(--danger-color) 35%, transparent); }
-#desligar .pergunta, #aviso-agendamento .pergunta { font-size: 22px; font-weight: 600; line-height: 1.25; color: var(--text-color); }
+#desligar .pergunta, #aviso-agendamento .pergunta, #parada .pergunta { font-size: 22px; font-weight: 600; line-height: 1.25; color: var(--text-color); }
+#parada footer { flex-wrap: wrap; }
+#parada .botao { white-space: nowrap; }
 
 /* histórico: o painel das fotos, os cartões das execuções e o botão de apagar, em tom de perigo */
 .painel-fotos {

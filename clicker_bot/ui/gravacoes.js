@@ -135,4 +135,14 @@ async function executar() {
   if (await abrir($("#ajustes")) === "ok") api().executar();
 }
 
+/** O fluxo parou no meio da última vez: Esc, × e clique fora fecham sem executar. */
+async function perguntarPonto({ nome, gravacao, total }) {
+  const modal = $("#parada");
+  if (modal.open) return;
+  modal.querySelector(".pergunta").textContent = `O fluxo "${nome}" parou na gravação ${gravacao} de ${total}.`;
+  modal.querySelector(".continuar").textContent = `Continuar da gravação ${gravacao} de ${total}`;
+  const escolha = await abrir(modal);
+  if (escolha) api().executar(escolha === "continuar");
+}
+
 $("#executar").onclick = executar;

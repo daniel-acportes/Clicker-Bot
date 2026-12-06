@@ -10,7 +10,7 @@ _Avoid_: Macro, procedimento, script
 
 **Etapa**:
 Uma interação de mouse ou teclado dentro de uma gravação, com o momento em que ocorreu e, no mouse, a posição na tela.
-_Avoid_: Ação, evento, passo
+_Avoid_: Ação (é montada no editor, não gravada), evento, passo
 
 **Regravar**:
 Gravar de novo uma gravação salva, trocando o conteúdo antigo pelo novo.
@@ -32,14 +32,43 @@ Por quanto tempo uma execução continua começando ciclos novos, como alternati
 _Avoid_: Duração (é o tamanho de uma gravação), timer
 
 **Fluxo**:
-Uma sequência ordenada de gravações já salvas, executadas uma após a outra.
+Um fluxograma de blocos montado no editor de fluxos e executado do primeiro ao último bloco, seguindo os ramos das decisões e as voltas dos laços.
+
+**Bloco**:
+Uma peça do fluxo: uma gravação, uma ação, uma decisão, um laço ou um "próximo valor" de uma variável.
+_Avoid_: Nó, passo, item
+
+**Ação**:
+Um único comando montado no editor, sem ter sido gravado: um clique, uma combinação de teclas, digitar um texto, esperar, rolar ou tirar um print guardado.
+_Avoid_: Etapa (é o que se grava), comando
+
+**Condição**:
+Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência, ou o valor de uma variável.
+
+**Decisão**:
+Um bloco que testa uma ou mais condições (todas com "e" ou todas com "ou") e segue pelo ramo ENTÃO, se o teste der verdadeiro, ou pelo SENÃO.
+_Avoid_: SE, if, condicional
+
+**Laço**:
+Um bloco que repete os blocos de dentro dele: um número de vezes, ou até as condições darem verdadeiro.
+_Avoid_: Loop, while, ciclo (é a passagem por uma gravação)
+
+**Variável**:
+Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, progressivo, regressivo ou aleatório) e pode ser usado em condições, em textos digitados e no nome de prints.
+
+**Próximo valor**:
+O bloco que faz uma variável passar ao valor seguinte da sua regra.
+
+**Print guardado**:
+Uma foto da tela tirada por uma ação, guardada numa pasta que o app nunca limpa, ao contrário das fotos do histórico.
+_Avoid_: Captura, screenshot
 
 **Avançar**:
 Encerrar a gravação atual de um fluxo e seguir para a próxima.
 _Avoid_: Pular
 
 **Ponto de parada**:
-A gravação e a repetição em que um fluxo interrompido parou, de onde ele pode continuar na próxima execução manual.
+A gravação e a repetição em que um fluxo interrompido parou, de onde ele pode continuar na próxima execução manual. Só existe em fluxos sem decisões, laços nem variáveis.
 _Avoid_: Checkpoint, progresso, save
 
 **Atalho**:

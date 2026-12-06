@@ -48,6 +48,19 @@ def menu_do_cartao(nome):
     return passo
 
 
+def arrastar_cartao(nome, dx, dy):
+    """Pega o cartão, o leva `dx`/`dy` px adiante e não solta (o marcador mostra onde ele entra)."""
+
+    def passo(pagina):
+        c = pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}')) .cartao").first.bounding_box()
+        x, y = c["x"] + 100, c["y"] + c["height"] / 2
+        pagina.mouse.move(x, y)
+        pagina.mouse.down()
+        pagina.mouse.move(x + dx, y + dy, steps=6)
+
+    return passo
+
+
 def mudar_o_nome(pagina):
     pagina.get_by_label("Nome do fluxo").fill("Fechamento da semana")
     pagina.get_by_label("Nome do fluxo").press("Tab")
@@ -61,6 +74,8 @@ EDITOR = {
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
+    "editor-arrastando": "Fechamento do dia",
+    "editor-zoom": "Fechamento do dia",
     "editor-cartao-menu": "Fechamento do dia",
     "editor-menu": "Fechamento do dia",
     "editor-recusado": "Fechamento do dia",
@@ -76,6 +91,8 @@ EDITOR_TELAS = {
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],
+    "editor-arrastando": [arrastar_cartao("Abrir planilha", 90, 150)],
+    "editor-zoom": [lambda pagina: (pagina.mouse.move(80, 400), pagina.keyboard.down("Control"), pagina.mouse.wheel(0, 250), pagina.keyboard.up("Control"), pagina.mouse.move(80, 700))],
     "editor-cartao-menu": [menu_do_cartao("Abrir planilha")],
     "editor-menu": ["#abrir-menu"],
     "editor-recusado": [lambda pagina: pagina.evaluate("() => { estado.blocos.push(comId({ tipo: 'gravacao', nome: 'Sumiu', velocidade: 1, ciclos: 1 })); desenhar(); }"), SALVAR],

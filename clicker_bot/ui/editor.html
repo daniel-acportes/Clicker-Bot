@@ -17,8 +17,16 @@
 
   <main id="area">
     <p id="vazio-blocos">Nenhum bloco ainda. Use o botão + para adicionar a primeira gravação.</p>
-    <ol id="fila" aria-label="Blocos do fluxo"></ol>
+    <div id="mundo">
+      <ol id="fila" aria-label="Blocos do fluxo" data-fila="[]"></ol>
+      <div id="marcador-bloco" aria-hidden="true"></div>
+    </div>
   </main>
+
+  <div id="vista" role="group" aria-label="Vista">
+    <button type="button" id="centralizar" class="redondo icone" aria-label="Centralizar o fluxo">center_focus_strong</button>
+    <output id="zoom-valor" aria-label="Zoom">100%</output>
+  </div>
 
   <aside id="painel" class="painel" aria-label="Configurar o bloco" inert>
     <header>
@@ -38,8 +46,6 @@
     </div>
     <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
   </aside>
-
-  <div id="rolagem" aria-hidden="true"></div>
 
   <div id="flutuantes">
     <button type="button" id="novo-bloco" class="flutuante" aria-label="Adicionar bloco" aria-haspopup="menu" aria-expanded="false" aria-describedby="sobre-novo-bloco">

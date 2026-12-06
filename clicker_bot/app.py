@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import zipfile
+import zlib
 from contextlib import suppress
 from copy import deepcopy
 from datetime import timedelta
@@ -46,6 +47,7 @@ MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
+MAX_IMPORTACAO = 200 * 1024 * 1024  # o que um .clicker pode ocupar descompactado
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
@@ -77,7 +79,11 @@ def com_tempo(tempo):
 
 def ler(arquivo):
     """Devolve o conteúdo da gravação ou lança um dos ERROS_DE_LEITURA."""
-    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    return conferir_gravacao(json.loads(arquivo.read_text(encoding="utf-8")), arquivo.name)
+
+
+def conferir_gravacao(dados, nome):
+    """Devolve `dados` se são de uma gravação válida ou lança um dos ERROS_DE_LEITURA."""
     largura, altura = dados["resolucao"]
     valida = (
         type(largura) is type(altura) is int
@@ -92,7 +98,7 @@ def ler(arquivo):
         )
     )
     if not valida:
-        raise ValueError(f"gravação inválida: {arquivo.name}")
+        raise ValueError(f"gravação inválida: {nome}")
     return dados
 
 
@@ -148,7 +154,11 @@ def tema_salvo(salvo):
 
 def ler_fluxo(arquivo):
     """Devolve o conteúdo do fluxo ou lança um dos ERROS_DE_LEITURA. Um fluxo sem gravações é válido."""
-    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    return conferir_fluxo(json.loads(arquivo.read_text(encoding="utf-8")), arquivo.name)
+
+
+def conferir_fluxo(dados, nome):
+    """O fluxo de `dados` como `ler_fluxo` o devolve, ou um dos ERROS_DE_LEITURA."""
     repeticao, gravacoes, tempo = dados["repeticao"], dados["gravacoes"], dados.get("tempo")
     if not (
         (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99)
@@ -156,7 +166,7 @@ def ler_fluxo(arquivo):
         and type(gravacoes) is list
         and all(item_valido(g) for g in gravacoes)
     ):
-        raise ValueError(f"fluxo inválido: {arquivo.name}")
+        raise ValueError(f"fluxo inválido: {nome}")
     return {"repeticao": repeticao, "gravacoes": gravacoes} | com_tempo(tempo)
 
 
@@ -341,6 +351,7 @@ class App:
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
+        self._importacao = None  # o pacote lido que espera o "sim" para substituir o que já existe
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
         self._etapas = None  # lista enquanto grava
         self._sem_nome = None  # gravação terminada que ainda não foi salva
@@ -1089,6 +1100,115 @@ class App:
                 temporario.unlink()
             return {"erro": "Não foi possível salvar o arquivo. Escolha outro lugar."}
         return {"salvo": caminho.name}
+
+    def _ler_pacote(self, caminho):
+        """Lê e confere o `.clicker`: {"nome", "gravacoes": {nome: dados}, "fluxos": {nome: dados}} ou lança um dos erros de leitura."""
+        pacote = {"gravacoes": {}, "fluxos": {}}
+        with zipfile.ZipFile(caminho) as z:
+            if sum(i.file_size for i in z.infolist()) > MAX_IMPORTACAO:
+                raise ValueError("arquivo grande demais")
+            manifesto = json.loads(z.read("exportacao.json"))
+            if manifesto["versao"] != VERSAO_DA_EXPORTACAO or type(manifesto["nome"]) is not str:
+                raise ValueError("versão desconhecida")
+            pacote["nome"] = manifesto["nome"].strip()
+            if motivo_do_nome(pacote["nome"]):
+                raise ValueError("nome da exportação inválido")
+            vistos = set()
+            for entrada in z.namelist():
+                pasta, _, arquivo = entrada.partition("/")
+                nome = arquivo.removesuffix(".json")
+                if entrada == "exportacao.json":
+                    continue
+                if pasta not in pacote or not arquivo.endswith(".json") or motivo_do_nome(nome) or (pasta, nome.casefold()) in vistos:
+                    raise ValueError(f"entrada inesperada: {entrada}")
+                vistos.add((pasta, nome.casefold()))
+                dados = json.loads(z.read(entrada))
+                pacote[pasta][nome] = conferir_gravacao(dados, entrada) if pasta == "gravacoes" else conferir_fluxo(dados, entrada)
+        existentes = {a.stem for a in self._gravacoes.glob("*.json")}
+        for nome, dados in pacote["fluxos"].items():
+            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in dados["gravacoes"]):
+                raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
+        return pacote
+
+    def _conflitos(self, pacote):
+        return [
+            {"tipo": tipo, "nome": nome}
+            for tipo, pasta, itens in (("gravacao", self._gravacoes, pacote["gravacoes"]), ("fluxo", self._fluxos, pacote["fluxos"]))
+            for nome in itens
+            if (pasta / f"{nome}.json").exists()
+        ]
+
+    def importar(self):
+        """Abre um `.clicker` escolhido pelo usuário. Devolve {"erro"}, {} (cancelou), {"conflitos": [{"tipo", "nome"}]} (nomes que já
+        existem: a página pergunta e chama `confirmar_importacao` ou `cancelar_importacao`) ou {"importado": {"particao", "gravacoes", "fluxos"}}."""
+        caminho = self._escolher_arquivo("abrir", None)
+        if not caminho:
+            return {}
+        with self._trava:
+            self._importacao = None
+            try:
+                pacote = self._ler_pacote(caminho)
+            except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, zlib.error, *ERROS_DE_LEITURA):
+                return {"erro": "Esse arquivo está danificado ou não é uma exportação deste app."}
+            if conflitos := self._conflitos(pacote):
+                self._importacao = pacote
+                return {"conflitos": conflitos}
+            return self._aplicar(pacote)
+
+    def confirmar_importacao(self):
+        """O "sim" do aviso de `importar`: substitui o que já existe. Mesmo retorno de `importar`, sem conflitos."""
+        with self._trava:
+            pacote, self._importacao = self._importacao, None
+            if not pacote:
+                return {"erro": "Não há importação para confirmar."}
+            existentes = {a.stem for a in self._gravacoes.glob("*.json")} | set(pacote["gravacoes"])
+            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in f["gravacoes"]):
+                return {"erro": "Uma gravação usada pelos fluxos do arquivo não existe mais."}
+            return self._aplicar(pacote)
+
+    def cancelar_importacao(self):
+        self._importacao = None
+
+    def _aplicar(self, pacote):
+        """Grava tudo ou nada: o que falhar desfaz o que já foi escrito."""
+        particao = pacote["nome"][:MAX_PARTICAO].rstrip()
+        escritos, antes = [], []  # (arquivo, bytes de antes ou None); o organizacao.json de antes
+        trocados = []  # (tipo, nome antigo) dos que o "sim" apagou com outras maiúsculas: as referências passam ao nome novo
+        try:
+            for tipo, pasta, itens in (("gravacao", self._gravacoes, pacote["gravacoes"]), ("fluxo", self._fluxos, pacote["fluxos"])):
+                pasta.mkdir(exist_ok=True)
+                for nome, dados in itens.items():
+                    for antigo in [a for a in pasta.glob("*.json") if a.stem.casefold() == nome.casefold()]:  # apaga o item com o nome exato dele
+                        escritos.append((antigo, antigo.read_bytes()))
+                        antigo.unlink()
+                        if antigo.stem != nome:
+                            trocados.append((tipo, antigo.stem, nome))
+                    arquivo = pasta / f"{nome}.json"
+                    escritos.append((arquivo, arquivo.read_bytes() if arquivo.exists() else None))
+                    escrever_json(arquivo, dados)
+            for tipo, itens in (("gravacao", pacote["gravacoes"]), ("fluxo", pacote["fluxos"])):
+                if itens:
+                    def mudar(guardados, particoes, tipo=tipo, itens=itens):
+                        for nome in itens:
+                            item_novo(guardados, particoes, nome, None, ICONES_PADRAO[tipo], particao)
+
+                    antes.append(self._organizar(tipo, mudar))
+        except OSError:
+            for anterior in reversed(antes):
+                self._desfazer(anterior)
+            for arquivo, bytes_antigos in reversed(escritos):
+                with suppress(OSError):
+                    arquivo.unlink() if bytes_antigos is None else arquivo.write_bytes(bytes_antigos)
+            return {"erro": "Não foi possível importar. Nada foi alterado."}
+        for tipo, antigo, nome in trocados:
+            if tipo == "gravacao":
+                self._atualizar_fluxos(antigo, nome)
+            else:
+                self._apagar_ponto(antigo)
+            self._renomear_agendamentos(tipo, antigo, nome)
+        for nome in pacote["fluxos"]:
+            self._apagar_ponto(nome)
+        return {"importado": {"particao": particao, "gravacoes": len(pacote["gravacoes"]), "fluxos": len(pacote["fluxos"])}}
 
     def criar_particao(self, tipo, nome):
         """Cria uma partição vazia no fim das partições de `tipo`. Devolve o motivo, se for recusado."""

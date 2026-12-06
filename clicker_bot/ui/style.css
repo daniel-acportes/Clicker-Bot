@@ -1040,3 +1040,6 @@ dialog footer .excluir-agendamento {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-width: 420px) { #ajustes .segmentado { grid-auto-columns: minmax(0, 1fr); } #ajustes .segmentado label { gap: 4px; font-size: 16px; } #ajustes .segmentado .icone { display: none; } }
+
+/* importar: a lista dos nomes que o aviso vai substituir */
+.conflitos { margin: 0 0 12px; padding-left: 20px; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; }

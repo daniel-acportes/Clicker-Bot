@@ -84,6 +84,7 @@ EDITOR = {
     "editor-variaveis": "Fechamento do dia",
     "editor-variavel-nova": "Fechamento do dia",
     "editor-variavel-condicao": "Fechamento do dia",
+    "editor-variavel-hora": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -124,7 +125,10 @@ COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = [
         { nome: "contador", tipo: "int", regra: "progressivo", inicial: 1, passo: 1, limite: 9 },
         { nome: "preco", tipo: "double", regra: "aleatorio", minimo: 1.5, maximo: 9.99 },
-        { nome: "limite", tipo: "int", regra: "fixo", valor: 5 }];
+        { nome: "limite", tipo: "int", regra: "fixo", valor: 5 },
+        { nome: "prazo", tipo: "date", regra: "progressivo", inicial: "hoje", passo: 7, limite: "31/12/26" },
+        { nome: "saida", tipo: "time", regra: "regressivo", inicial: "18:00:00", passo: 15, unidade: "minutos", limite: null },
+        { nome: "cliente", tipo: "string", regra: "fixo", valor: "Maria" }];
       estado.blocos.splice(1, 0, comId({ tipo: "texto", texto: "Item {contador}" }), comId({ tipo: "proximo", variavel: "contador" }),
         comId({ tipo: "decisao", juncao: "e", condicoes: [{ tipo: "variavel", variavel: "contador", operador: "≥", outra: "limite", negar: false }], entao: [], senao: [] }));
       desenhar(); centralizar({ animar: false }); }"""
@@ -152,6 +156,7 @@ EDITOR_TELAS = {
     "editor-variaveis": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS],
     "editor-variavel-nova": [COM_VARIAVEIS, NOVA_VARIAVEL, ("#variavel-nome", "contador"), lambda pagina: pagina.get_by_role("button", name="Salvar variável").click()],
     "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
+    "editor-variavel-hora": [COM_VARIAVEIS, NOVA_VARIAVEL, lambda pagina: pagina.get_by_label("Tipo", exact=True).select_option("time"), ("#variavel-nome", "abertura")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],

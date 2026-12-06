@@ -25,6 +25,9 @@ const TITULO_DO_LACO = { repetir: "Repetir", repetir_ate: "Repetir até" };
 const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
 // As condições, por tipo: como aparecem no cartão, os campos do painel, como se ligam a eles e a condição nova (o App recusa a incompleta ao salvar e ao testar).
 const OPERADORES = ["=", "≠", "<", ">", "≤", "≥"];
+const OPERADORES_DA_STRING = ["=", "≠", "contém"];
+const ehNumero = (tipo) => tipo === undefined || tipo === "int" || tipo === "double"; // sem variável escolhida ainda, vale como número
+const mostrarValor = (x) => (typeof x === "string" ? x : numero(x)); // texto, data e hora ficam como o usuário escreveu
 const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
 let proximaCondicao = 1; // dá a cada condição de cor o seu grupo de botões "Ponto marcado" / "cursor"
 const CONDICOES = {
@@ -116,7 +119,7 @@ const CONDICOES = {
     },
   },
   variavel: {
-    descricao: (c) => (c.variavel ? `${c.negar ? "não " : ""}${c.variavel} ${c.operador} ${c.outra ?? (c.valor === null ? "?" : numero(c.valor))}` : "Escolha a variável"),
+    descricao: (c) => (c.variavel ? `${c.negar ? "não " : ""}${c.variavel} ${c.operador} ${c.outra ?? (c.valor === null || c.valor === "" ? "?" : mostrarValor(c.valor))}` : "Escolha a variável"),
     titulo: "Variável", icone: "data_object", nova: () => ({ tipo: "variavel", variavel: null, operador: "=", valor: 0, negar: false }),
     html: () => {
       const grupo = `com-${proximaCondicao++}`;
@@ -126,7 +129,7 @@ const CONDICOES = {
           <label class="chip"><input type="radio" name="${grupo}" value="valor">Comparar com um valor</label>
           <label class="chip"><input type="radio" name="${grupo}" value="outra">Comparar com outra variável</label>
         </div>
-        <label class="rotulo-campo var-valor-rotulo">Valor<input type="text" class="campo var-valor" inputmode="decimal" autocomplete="off"></label>
+        <label class="rotulo-campo var-valor-rotulo">Valor<input type="text" class="campo var-valor" autocomplete="off"></label>
         <label class="rotulo-campo var-outra-rotulo">Outra variável<select class="campo var-outra" aria-label="Outra variável"></select></label>`;
     },
     ligar(div, c, mudou) {
@@ -141,12 +144,29 @@ const CONDICOES = {
       };
       escolher(nome, c.variavel);
       escolher(outra, c.outra);
-      operador.value = c.operador;
       valor.value = c.valor ?? "";
-      nome.onchange = () => { c.variavel = nome.value || null; mudou(); };
+      const tipoDe = (nomeDaVariavel) => estado.variaveis.find((v) => v.nome === nomeDaVariavel)?.tipo;
+      const operadores = () => {
+        const lista = tipoDe(c.variavel) === "string" ? OPERADORES_DA_STRING : OPERADORES;
+        if (!lista.includes(c.operador)) c.operador = "=";
+        operador.replaceChildren(...lista.map((o) => new Option(o)));
+        operador.value = c.operador;
+      };
+      operadores();
+      nome.onchange = () => {
+        const mudouDeTipo = ehNumero(tipoDe(c.variavel)) !== ehNumero(tipoDe(nome.value)) || tipoDe(c.variavel) !== tipoDe(nome.value) && !ehNumero(tipoDe(nome.value));
+        c.variavel = nome.value || null;
+        if (mudouDeTipo && "valor" in c) { c.valor = ehNumero(tipoDe(c.variavel)) ? 0 : ""; valor.value = c.valor; }
+        operadores();
+        mudou();
+      };
       outra.onchange = () => { c.outra = outra.value || null; mudou(); };
       operador.onchange = () => { c.operador = operador.value; mudou(); };
       valor.oninput = () => {
+        if (!ehNumero(tipoDe(c.variavel))) {
+          c.valor = tipoDe(c.variavel) === "string" ? valor.value : valor.value.trim();
+          return mudou();
+        }
         const n = valor.value.trim() === "" ? NaN : Number(valor.value.trim().replace(",", "."));
         c.valor = Number.isFinite(n) ? n : null;
         mudou();
@@ -155,7 +175,7 @@ const CONDICOES = {
         r.checked = r.value === ("outra" in c ? "outra" : "valor");
         r.onchange = () => {
           if (r.value === "outra") Object.assign(c, { outra: null }), delete c.valor;
-          else Object.assign(c, { valor: 0 }), delete c.outra;
+          else Object.assign(c, { valor: ehNumero(tipoDe(c.variavel)) ? 0 : "" }), delete c.outra;
           valor.value = c.valor ?? "";
           escolher(outra, c.outra);
           mostrar();
@@ -635,19 +655,32 @@ $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrar
 /* o painel de variáveis do fluxo: a lista, o formulário (criar e editar), o "Próximo valor", apagar e renomear */
 const formVariavel = $("#form-variavel"), erroVariavel = $("#erro-variavel"), recusaVariavel = $("#recusa-variavel");
 const CAMPOS_DA_REGRA = { fixo: ["valor"], progressivo: ["inicial", "passo", "limite"], regressivo: ["inicial", "passo", "limite"], aleatorio: ["minimo", "maximo"] };
-const PADRAO_DOS_CAMPOS = { valor: 0, inicial: 1, passo: 1, limite: null, minimo: 1, maximo: 10 };
+const PADRAO_DOS_CAMPOS = {
+  numero: { valor: 0, inicial: 1, passo: 1, limite: null, minimo: 1, maximo: 10 },
+  string: { valor: "", inicial: "", passo: 1, limite: null, minimo: "", maximo: "" },
+  date: { valor: "hoje", inicial: "hoje", passo: 1, limite: null, minimo: "01/01/26", maximo: "31/12/26" },
+  time: { valor: "agora", inicial: "agora", passo: 1, limite: null, minimo: "00:00:00", maximo: "23:59:59" },
+};
+const grupoDe = (tipo) => (ehNumero(tipo) ? "numero" : tipo);
+const DICA_DO_TIPO = {
+  string: "O texto não muda: só vale a regra fixa.",
+  date: "Datas em dd/mm/aa. Escreva hoje para o dia da execução. O passo é em dias.",
+  time: "Horas em hh:mm:ss. Escreva agora para a hora da execução. Passou de 23:59:59, volta às 00:00:00.",
+};
+let tipoDoFormulario = "int";
 const DICA_DA_REGRA = {
   fixo: "O valor não muda.",
   progressivo: "Cada “Próximo valor” soma o passo. Passou do limite, volta ao valor inicial.",
   regressivo: "Cada “Próximo valor” subtrai o passo. Passou do limite, volta ao valor inicial.",
   aleatorio: "Cada “Próximo valor” sorteia um número entre o mínimo e o máximo, incluídos. Em double, com 2 casas.",
 };
-const limiteDa = (v) => (v.limite === null ? "" : `, até ${numero(v.limite)}`);
+const limiteDa = (v) => (v.limite === null ? "" : `, até ${mostrarValor(v.limite)}`);
+const passoDe = (v) => `${numero(v.passo)}${v.tipo === "date" ? " dias" : v.tipo === "time" ? ` ${v.unidade}` : ""}`;
 const RESUMO_DA_REGRA = {
-  fixo: (v) => `fixa em ${numero(v.valor)}`,
-  progressivo: (v) => `progressiva de ${numero(v.inicial)}, +${numero(v.passo)}${limiteDa(v)}`,
-  regressivo: (v) => `regressiva de ${numero(v.inicial)}, -${numero(v.passo)}${limiteDa(v)}`,
-  aleatorio: (v) => `aleatória de ${numero(v.minimo)} a ${numero(v.maximo)}`,
+  fixo: (v) => `fixa em ${mostrarValor(v.valor)}`,
+  progressivo: (v) => `progressiva de ${mostrarValor(v.inicial)}, +${passoDe(v)}${limiteDa(v)}`,
+  regressivo: (v) => `regressiva de ${mostrarValor(v.inicial)}, -${passoDe(v)}${limiteDa(v)}`,
+  aleatorio: (v) => `aleatória de ${mostrarValor(v.minimo)} a ${mostrarValor(v.maximo)}`,
 };
 let emEdicao; // undefined: sem formulário; null: variável nova; número: o índice da que está sendo editada
 
@@ -694,23 +727,31 @@ function mostrarVariaveis() {
 }
 
 function mostrarCamposDaRegra() {
+  const tipo = $("#variavel-tipo").value, radios = [...formVariavel.querySelectorAll("[name=regra-variavel]")];
+  for (const r of radios) r.closest("label").hidden = tipo === "string" && r.value !== "fixo"; // a String só tem a regra fixa
+  if (tipo === "string") radios.find((r) => r.value === "fixo").checked = true;
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
-  for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra);
-  $("#dica-regra").textContent = DICA_DA_REGRA[regra];
+  for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
+  $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
 }
 
 function abrirFormulario(indice) {
   emEdicao = indice;
-  const v = indice === null ? { nome: "", tipo: "int", regra: "fixo", ...PADRAO_DOS_CAMPOS } : estado.variaveis[indice];
+  const v = indice === null ? { nome: "", tipo: "int", regra: "fixo", ...PADRAO_DOS_CAMPOS.numero } : estado.variaveis[indice];
   $("#variavel-nome").value = v.nome;
-  $("#variavel-tipo").value = v.tipo;
+  $("#variavel-tipo").value = tipoDoFormulario = v.tipo;
+  $("#v-unidade").value = v.unidade ?? "segundos";
   for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.checked = r.value === v.regra;
-  for (const [campo, padrao] of Object.entries(PADRAO_DOS_CAMPOS)) $(`#v-${campo}`).value = numero((campo in v ? v[campo] : padrao) ?? "");
+  preencherCampos(v, PADRAO_DOS_CAMPOS[grupoDe(v.tipo)]);
   erroVariavel.textContent = "";
   mostrarCamposDaRegra();
   formVariavel.hidden = false;
   $("#nova-variavel").hidden = true;
   $("#variavel-nome").focus();
+}
+
+function preencherCampos(v, padrao) {
+  for (const [campo, p] of Object.entries(padrao)) $(`#v-${campo}`).value = mostrarValor((campo in v ? v[campo] : p) ?? "");
 }
 
 function fecharFormulario() {
@@ -723,11 +764,17 @@ const lerNumero = (campo) => {
   const t = $(`#v-${campo}`).value.trim().replace(",", ".");
   return t === "" ? null : Number(t);
 };
+const lerCampo = (campo, tipo) => {
+  if (campo === "passo" || ehNumero(tipo)) return lerNumero(campo);
+  const bruto = $(`#v-${campo}`).value;
+  return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
+};
 
 formVariavel.onsubmit = async (evento) => {
   evento.preventDefault();
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
-  const v = { nome: $("#variavel-nome").value.trim(), tipo: $("#variavel-tipo").value, regra, ...Object.fromEntries(CAMPOS_DA_REGRA[regra].map((c) => [c, lerNumero(c)])) };
+  const v = { nome: $("#variavel-nome").value.trim(), tipo: $("#variavel-tipo").value, regra, ...Object.fromEntries(CAMPOS_DA_REGRA[regra].map((c) => [c, lerCampo(c, $("#variavel-tipo").value)])) };
+  if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
   const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao).map((o) => o.nome));
   if (motivo) {
     erroVariavel.textContent = motivo;
@@ -747,6 +794,12 @@ formVariavel.onsubmit = async (evento) => {
   $("#nova-variavel").focus();
 };
 for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.onchange = mostrarCamposDaRegra;
+$("#variavel-tipo").onchange = () => {
+  const tipo = $("#variavel-tipo").value;
+  if (grupoDe(tipo) !== grupoDe(tipoDoFormulario)) preencherCampos({}, PADRAO_DOS_CAMPOS[grupoDe(tipo)]); // de outro grupo, os valores de antes não servem
+  tipoDoFormulario = tipo;
+  mostrarCamposDaRegra();
+};
 formVariavel.querySelector(".cancelar-variavel").onclick = () => { fecharFormulario(); $("#nova-variavel").focus(); };
 $("#nova-variavel").onclick = () => abrirFormulario(null);
 painelVariaveis.querySelector(".fechar").onclick = fecharVariaveis;

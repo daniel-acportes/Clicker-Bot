@@ -9,9 +9,9 @@ import zipfile
 import zlib
 from contextlib import suppress
 from copy import deepcopy
-from datetime import timedelta
+from datetime import date, timedelta
 from itertools import count
-from operator import eq, ge, gt, le, lt, ne
+from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
 from random import randint
 from secrets import token_hex
@@ -214,15 +214,42 @@ LIMITE_DE_VARIAVEL = 1_000_000_000
 NOME_DE_VARIAVEL = re.compile(r"[^\W\d_]\w*")
 USO_DE_VARIAVEL = re.compile(r"\{([^\W\d_]\w*)\}")  # `{nome}` num texto
 NOME_DE_PRINT = re.compile(r'[^<>:"/\\|?*\x00-\x1f]{0,99}[^<>:"/\\|?*\x00-\x1f. ]')  # sem o que o Windows não aceita num arquivo, nem ponto ou espaço no fim
-# tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim). Um tipo novo entra aqui.
+DATA = re.compile(r"(\d\d)/(\d\d)/(\d\d)")
+HORA = re.compile(r"(\d\d):(\d\d):(\d\d)")
+
+
+def ler_data(texto):
+    """`dd/mm/aa` (anos 2000 a 2099) como o número do dia, ou None se não for uma data."""
+    if type(texto) is str and (m := DATA.fullmatch(texto)):
+        try:
+            return date(2000 + int(m[3]), int(m[2]), int(m[1])).toordinal()
+        except ValueError:
+            pass
+
+
+def ler_hora(texto):
+    """`hh:mm:ss` como os segundos desde a meia-noite, ou None se não for uma hora."""
+    if type(texto) is str and (m := HORA.fullmatch(texto)) and int(m[1]) < 24 and int(m[2]) < 60 and int(m[3]) < 60:
+        return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
+
+
+# tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim, valor salvo -> valor de trabalho).
+# Um tipo novo entra aqui.
 TIPOS_DE_VARIAVEL = {
-    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros"),
+    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros, de até 1 bilhão", lambda n: n),
     "double": (
         lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, 2) == n,
         lambda n: f"{n:.2f}".replace(".", ","),
-        "números com até 2 casas decimais",
+        "números com até 2 casas decimais, de até 1 bilhão",
+        lambda n: n,
     ),
+    "string": (lambda t: type(t) is str and len(t) <= 1000, str, "um texto de até 1000 caracteres", lambda t: t),
+    "date": (lambda t: ler_data(t) is not None, lambda n: date.fromordinal(n).strftime("%d/%m/%y"), "datas no formato dd/mm/aa, como 31/01/26", ler_data),
+    "time": (lambda t: ler_hora(t) is not None, lambda n: f"{n // 3600:02}:{n % 3600 // 60:02}:{n % 60:02}", "horas no formato hh:mm:ss, como 23:59:59", ler_hora),
 }
+AGORA = {"date": ("hoje", "%d/%m/%y"), "time": ("agora", "%H:%M:%S")}  # a palavra que vale o relógio do dispositivo na execução (só no valor e no inicial)
+UNIDADES = {"segundos": 1, "minutos": 60, "horas": 3600}
+CAMPOS_DE_VALOR = ("valor", "inicial", "limite", "minimo", "maximo")
 # regra -> os campos dela (além de nome, tipo e regra)
 REGRAS_DE_VARIAVEL = {
     "fixo": {"valor"},
@@ -230,28 +257,41 @@ REGRAS_DE_VARIAVEL = {
     "regressivo": {"inicial", "passo", "limite"},
     "aleatorio": {"minimo", "maximo"},
 }
-OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge}
+OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "contém": contains}
+OPERADORES_DA_STRING = ("=", "≠", "contém")
 
 
 def motivo_da_variavel(v, outras=()):
     """Por que a variável não serve (`outras`: os nomes das outras do fluxo), ou None."""
-    if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL or v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]]:
+    if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
+        return "A variável não está no formato esperado."
+    unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade:
         return "A variável não está no formato esperado."
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
         return "O nome da variável começa com uma letra e só tem letras, números e _, até 40 caracteres."
     if nome.casefold() in {str(o).casefold() for o in outras}:
         return f"Já existe uma variável chamada {nome}."
-    valido, _, dizer = TIPOS_DE_VARIAVEL[v["tipo"]]
-    campos = {k: x for k, x in v.items() if k not in ("nome", "tipo", "regra")}
-    if not all(valido(x) for k, x in campos.items() if not (k == "limite" and x is None)):
-        return f"{nome}: use {dizer}, de até 1 bilhão."
-    if campos.get("passo", 1) <= 0:
+    tipo = v["tipo"]
+    valido, _, dizer, ler = TIPOS_DE_VARIAVEL[tipo]
+    if tipo == "string" and v["regra"] != "fixo":
+        return f"{nome}: a variável String só tem a regra fixa."
+    palavra = AGORA.get(tipo, ("",))[0]
+    valores = {k: x for k, x in v.items() if k in CAMPOS_DE_VALOR and not (k == "limite" and x is None)}
+    if not all(valido(x) or x == palavra and k in ("valor", "inicial") for k, x in valores.items()):
+        return f"{nome}: use {dizer}."
+    if "unidade" in v and v["unidade"] not in UNIDADES:
+        return f"{nome}: a unidade do passo é segundos, minutos ou horas."
+    passo = v.get("passo", 1)
+    if tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in ("int", "double") and not valido(passo):
+        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão."
+    if passo <= 0:
         return f"{nome}: o passo precisa ser maior que zero."
-    limite = campos.get("limite")
-    if limite is not None and (limite < campos["inicial"] if v["regra"] == "progressivo" else limite > campos["inicial"]):
+    c = {k: ler(x) for k, x in valores.items() if x != palavra}  # com "hoje" ou "agora" não há como comparar antes de executar
+    if c.get("limite") is not None and "inicial" in c and (c["limite"] < c["inicial"] if v["regra"] == "progressivo" else c["limite"] > c["inicial"]):
         return f"{nome}: o limite não pode estar antes do valor inicial."
-    if v["regra"] == "aleatorio" and campos["minimo"] > campos["maximo"]:
+    if v["regra"] == "aleatorio" and c["minimo"] > c["maximo"]:
         return f"{nome}: o mínimo não pode passar do máximo."
 
 
@@ -275,6 +315,14 @@ def sortear(v):
     return n / escala if escala > 1 else n
 
 
+def com_valores_de_trabalho(v, agora):
+    """A variável pronta para executar: valores no formato de trabalho de cada tipo ("hoje" e "agora" lidos de `agora`) e o passo da hora em segundos."""
+    ler = TIPOS_DE_VARIAVEL[v["tipo"]][3]
+    palavra, formato = AGORA.get(v["tipo"], (None, None))
+    pronta = v | {k: ler(agora.strftime(formato) if v[k] == palavra else v[k]) for k in CAMPOS_DE_VALOR if v.get(k) is not None}
+    return pronta | {"passo": pronta["passo"] * UNIDADES[pronta.pop("unidade")]} if "unidade" in pronta else pronta
+
+
 def valor_inicial(v):
     return sortear(v) if v["regra"] == "aleatorio" else v["valor"] if v["regra"] == "fixo" else v["inicial"]
 
@@ -288,7 +336,7 @@ def proximo_valor(v, atual):
     sobe = v["regra"] == "progressivo"
     novo = round(atual + v["passo"] if sobe else atual - v["passo"], 2)  # doubles têm 2 casas: arredondar tira o erro do ponto flutuante
     passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
-    return v["inicial"] if passou else novo
+    return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
 
 
 def usos_de_variaveis(blocos, caminho=()):
@@ -309,6 +357,22 @@ def usos_de_variaveis(blocos, caminho=()):
             yield from usos_de_variaveis(b.get(f, ()), [*aqui, f])
 
 
+def motivo_da_comparacao(c, por_nome):
+    """Por que a condição de variável compara coisas que não se comparam (tipo do valor, da outra variável ou operador), ou None."""
+    v, outra = por_nome.get(c["variavel"].casefold()), por_nome.get(str(c.get("outra")).casefold())
+    if v is None or "outra" in c and outra is None:
+        return  # variável que não existe é dita à parte
+    tipo, grupo = v["tipo"], lambda t: "numero" if t in ("int", "double") else t  # noqa: E731
+    if "outra" in c:
+        igual = grupo(outra["tipo"]) == grupo(tipo)
+    else:
+        igual = numero_entre(c["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL) if grupo(tipo) == "numero" else TIPOS_DE_VARIAVEL[tipo][0](c["valor"])
+    if not igual:
+        return f"{v['nome']}: compare com um valor ou uma variável do mesmo tipo ({tipo}); {TIPOS_DE_VARIAVEL[tipo][2]}."
+    if c["operador"] not in OPERADORES_DA_STRING if tipo == "string" else c["operador"] == "contém":
+        return f"{v['nome']}: o operador {c['operador']} não serve para {tipo}."
+
+
 def recusa_dos_usos(blocos, variaveis):
     """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None."""
     por_nome = {v["nome"].casefold(): v for v in variaveis}
@@ -317,6 +381,9 @@ def recusa_dos_usos(blocos, variaveis):
             return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.", "caminho": caminho}
         if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
             return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
+        for c in b.get("condicoes", ()):
+            if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
+                return {"motivo": motivo, "caminho": caminho}
 
 
 def onde_na_fila(caminho):
@@ -410,7 +477,7 @@ def variavel_valida(r):
     return (
         (com_valor or r.keys() == {"variavel", "operador", "outra"})
         and r["operador"] in OPERADORES and type(r["variavel"]) is str
-        and (numero_entre(r["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL) if com_valor else type(r["outra"]) is str)
+        and ((type(r["valor"]) is str and len(r["valor"]) <= 1000 or numero_entre(r["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL)) if com_valor else type(r["outra"]) is str)
     )
 
 
@@ -440,7 +507,7 @@ CONDICOES = {
     "variavel": (
         variavel_valida,
         "Escolha a variável, o operador e o valor ou a outra variável da condição.",
-        lambda c: f"{'não ' if c['negar'] else ''}{c['variavel']} {c['operador']} {c['outra'] if 'outra' in c else str(c['valor']).replace('.', ',')}",
+        lambda c: f"{'não ' if c['negar'] else ''}{c['variavel']} {c['operador']} {c['outra'] if 'outra' in c else c['valor'] if type(c['valor']) is str else str(c['valor']).replace('.', ',')}",
     ),
 }
 JUNCOES = {"e": all, "ou": any}
@@ -2517,7 +2584,8 @@ class App:
         """`passos`: a fila de blocos de `com_dados`. Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
         Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
-        self._variaveis = {v["nome"].casefold(): [v, valor_inicial(v)] for v in variaveis}  # cada execução começa do valor inicial; o valor segue entre as repetições
+        prontas = [com_valores_de_trabalho(v, self._dispositivo.hora()) for v in variaveis]  # "hoje" e "agora": o relógio de agora, lido uma vez
+        self._variaveis = {v["nome"].casefold(): [v, valor_inicial(v)] for v in prontas}  # cada execução começa do valor inicial; o valor segue entre as repetições
         inicio = self._dispositivo.agora()
         ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False, ate=0)
         primeiro, repeticao_inicial = comeco
@@ -2664,7 +2732,8 @@ class App:
     def _condicao_variavel(self, condicao):
         """A variável está como a condição diz em relação ao valor fixo ou à outra variável?"""
         valor = lambda nome: self._variaveis[nome.casefold()][1]  # noqa: E731
-        return OPERADORES[condicao["operador"]](valor(condicao["variavel"]), condicao["valor"] if "valor" in condicao else valor(condicao["outra"]))
+        ler = TIPOS_DE_VARIAVEL[self._variaveis[condicao["variavel"].casefold()][0]["tipo"]][3]
+        return OPERADORES[condicao["operador"]](valor(condicao["variavel"]), ler(condicao["valor"]) if "valor" in condicao else valor(condicao["outra"]))
 
     def _condicao_texto(self, condicao):
         """O OCR do Windows lê o texto procurado na tela inteira (ou na área marcada), sem diferenciar maiúsculas nem espaços extras?"""

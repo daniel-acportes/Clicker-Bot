@@ -72,7 +72,7 @@
     </div>
     <div data-tipo="esperar" hidden>
       <label class="rotulo-campo" for="segundos">Segundos</label>
-      <input type="number" id="segundos" class="campo" min="0.1" max="3600" step="0.1" inputmode="decimal">
+      <input type="number" id="segundos" class="campo" min="0.1" max="3600" step="0.1">
       <p class="dica">O atalho de avançar encerra a espera antes.</p>
     </div>
     <div data-tipo="rolar" hidden>
@@ -140,7 +140,7 @@
     <button type="button" id="nova-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Nova variável</button>
     <form id="form-variavel" class="condicao" novalidate hidden>
       <label class="rotulo-campo">Nome da variável<input type="text" id="variavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
-      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (2 casas)</option></select></label>
+      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (2 casas)</option><option value="string">String (texto)</option><option value="date">Date (dd/mm/aa)</option><option value="time">Time (hh:mm:ss)</option></select></label>
       <span class="rotulo-campo">Regra</span>
       <div class="campo-ciclos">
         <label class="chip"><input type="radio" name="regra-variavel" value="fixo">Fixa</label>
@@ -148,12 +148,13 @@
         <label class="chip"><input type="radio" name="regra-variavel" value="regressivo">Regressiva</label>
         <label class="chip"><input type="radio" name="regra-variavel" value="aleatorio">Aleatória</label>
       </div>
-      <label class="rotulo-campo" data-regras="fixo">Valor<input type="text" id="v-valor" class="campo" inputmode="decimal" autocomplete="off"></label>
-      <label class="rotulo-campo" data-regras="progressivo regressivo">Valor inicial<input type="text" id="v-inicial" class="campo" inputmode="decimal" autocomplete="off"></label>
-      <label class="rotulo-campo" data-regras="progressivo regressivo">Passo<input type="text" id="v-passo" class="campo" inputmode="decimal" autocomplete="off"></label>
-      <label class="rotulo-campo" data-regras="progressivo regressivo">Limite (opcional)<input type="text" id="v-limite" class="campo" inputmode="decimal" autocomplete="off"></label>
-      <label class="rotulo-campo" data-regras="aleatorio">Mínimo<input type="text" id="v-minimo" class="campo" inputmode="decimal" autocomplete="off"></label>
-      <label class="rotulo-campo" data-regras="aleatorio">Máximo<input type="text" id="v-maximo" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="fixo">Valor<input type="text" id="v-valor" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Valor inicial<input type="text" id="v-inicial" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Passo<input type="text" id="v-passo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo" data-tipos="time">Contar em<select id="v-unidade" class="campo" aria-label="Contar em"><option value="segundos">segundos</option><option value="minutos">minutos</option><option value="horas">horas</option></select></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Limite (opcional)<input type="text" id="v-limite" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Mínimo<input type="text" id="v-minimo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Máximo<input type="text" id="v-maximo" class="campo" autocomplete="off"></label>
       <p id="dica-regra" class="dica"></p>
       <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
       <div class="acoes-condicao">

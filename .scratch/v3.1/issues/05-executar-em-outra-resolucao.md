@@ -6,7 +6,7 @@
 
 **Status:** closed (done)
 
-**Nota:** dispositivo ganhou `modos`, `monitores`, `escala`, `trocar_resolucao` (CDS_FULLSCREEN) e `restaurar_resolucao`. O aviso de início vai no evento "inicio" e o `__main__` o mostra como balão. Teste real novo: `testes_reaisesolucao.py` (troca, registro intocado, volta ao terminar/parar/sair e o Windows desfaz se o processo morrer): 0 falhas. `test_gravar` passou a esperar o campo `escala`.
+**Nota:** dispositivo ganhou `modos`, `monitores`, `escala`, `trocar_resolucao` (CDS_FULLSCREEN) e `restaurar_resolucao`. O aviso de início vai no evento "inicio" e o `__main__` o mostra como balão. Teste real novo: `testes_reais/resolucao.py` (troca, registro intocado, volta ao terminar/parar/sair e o Windows desfaz se o processo morrer): 0 falhas. `test_gravar` passou a esperar o campo `escala`.
 
 **Classificação:** Opus inline (integração com o Windows)
 

@@ -5,7 +5,7 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -16,6 +16,12 @@ const ACOES = {
   print: { titulo: "Print", oferta: "Print guardado", novo: () => ({ tipo: "print" }) },
 };
 // As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
+// Os laços da torre: "Repetir N vezes" e "Repetir até" (sem condição nem blocos dentro: salvar recusa até o usuário completar).
+const LACOS = {
+  repetir: { oferta: "Repetir N vezes", novo: () => ({ tipo: "repetir", vezes: 2, blocos: [] }) },
+  repetir_ate: { oferta: "Repetir até", novo: () => ({ tipo: "repetir_ate", juncao: "e", condicoes: [], limite: null, blocos: [] }) },
+};
+const TITULO_DO_LACO = { repetir: "Repetir", repetir_ate: "Repetir até" };
 const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
 // As condições, por tipo: como aparecem no cartão, os campos do painel, como se ligam a eles e a condição nova (o App recusa a incompleta ao salvar e ao testar).
 const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
@@ -149,7 +155,9 @@ const CONDICOES = {
     },
   },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : ACOES[b.tipo].titulo);
+const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
+const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
+const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
 let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
@@ -198,7 +206,13 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: () => "Print guardado",
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
+  repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
+  repetir_ate: (b) => {
+    const [tipo, n] = Object.entries(b.limite ?? {})[0] ?? [];
+    return `${b.condicoes.length ? "até " : ""}${RESUMOS.decisao(b)}${tipo ? ` · limite de ${n} ${unidadeDe(n, tipo)}` : ""}`;
+  },
 };
+const ehLaco = (b) => b.tipo === "repetir" || b.tipo === "repetir_ate";
 const resumoDe = (b) => RESUMOS[b.tipo](b);
 
 /* a fila de cartões ligados por setas */
@@ -260,6 +274,9 @@ function partesDa(lista, caminho, novos) {
     if (b.tipo === "decisao") {
       li.classList.add("decisao");
       li.append(criarRamos(b, [...caminho, i], novos));
+    } else if (ehLaco(b)) {
+      li.classList.add("laco");
+      li.append(criarCorpoDoLaco(b, [...caminho, i], novos), criarSetaDeVolta());
     }
     partes.push(li);
   });
@@ -281,27 +298,56 @@ function criarRamos(b, caminho, novos) {
     botao.textContent = rotulo;
     botao.setAttribute("aria-label", `Ramo ${rotulo}`);
     botao.onclick = () => selecionarRamo(b.id, nome);
-    const ol = document.createElement("ol");
-    ol.className = "fila-ramo";
-    ol.dataset.fila = JSON.stringify([...caminho, nome]);
-    ol.setAttribute("aria-label", `Blocos do ramo ${rotulo}`);
-    const partes = partesDa(b[nome], [...caminho, nome], novos);
-    if (!partes.length) {
-      const vazio = document.createElement("li");
-      vazio.className = "vazio-ramo";
-      vazio.textContent = "solte um bloco aqui";
-      vazio.onclick = () => selecionarRamo(b.id, nome);
-      partes.push(vazio);
-    }
-    ol.append(...partes);
-    secao.append(botao, ol);
+    secao.append(botao, criarFilaDeDentro(b, nome, [...caminho, nome], novos, `Blocos do ramo ${rotulo}`));
     ramos.append(secao);
   }
   return ramos;
 }
 
+/** A fila `nome` de dentro do bloco `b`; vazia, mostra a área "solte um bloco aqui". */
+function criarFilaDeDentro(b, nome, caminho, novos, rotulo) {
+  const ol = document.createElement("ol");
+  ol.className = "fila-ramo";
+  ol.dataset.fila = JSON.stringify(caminho);
+  ol.setAttribute("aria-label", rotulo);
+  const partes = partesDa(b[nome], caminho, novos);
+  if (!partes.length) {
+    const vazio = document.createElement("li");
+    vazio.className = "vazio-ramo";
+    vazio.textContent = "solte um bloco aqui";
+    vazio.onclick = () => selecionarRamo(b.id, nome);
+    partes.push(vazio);
+  }
+  ol.append(...partes);
+  return ol;
+}
+
+/** Os blocos que o laço repete, dentro da moldura dele (o resumo do laço é o cartão, no topo). */
+function criarCorpoDoLaco(b, caminho, novos) {
+  const corpo = document.createElement("section");
+  corpo.className = "corpo-laco";
+  corpo.dataset.id = b.id;
+  corpo.dataset.ramo = "blocos";
+  const botao = document.createElement("button");
+  botao.type = "button";
+  botao.className = "rotulo-ramo";
+  botao.textContent = "DENTRO";
+  botao.setAttribute("aria-label", "Dentro do laço");
+  botao.onclick = () => selecionarRamo(b.id, "blocos");
+  corpo.append(botao, criarFilaDeDentro(b, "blocos", [...caminho, "blocos"], novos, "Blocos dentro do laço"));
+  return corpo;
+}
+
+/** A seta que sai do fim do laço e volta ao começo dele (o desenho é do CSS). */
+function criarSetaDeVolta() {
+  const seta = document.createElement("span");
+  seta.className = "seta-volta";
+  seta.setAttribute("aria-hidden", "true");
+  return seta;
+}
+
 function marcarRamos() {
-  for (const r of fila.querySelectorAll(".ramo")) r.toggleAttribute("data-selecionado", ramoSelecionado?.id === Number(r.dataset.id) && ramoSelecionado.ramo === r.dataset.ramo);
+  for (const r of fila.querySelectorAll("[data-ramo]")) r.toggleAttribute("data-selecionado", ramoSelecionado?.id === Number(r.dataset.id) && ramoSelecionado.ramo === r.dataset.ramo);
 }
 
 /** Refaz a fila. Os cartões que já estavam deslizam até o lugar novo (FLIP); `novos` entram com mola. */
@@ -336,8 +382,8 @@ function selecionar(id, { abrirPainel = true } = {}) {
   painel.inert = !aberto;
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão" }[b.tipo] ?? "Ação";
-  for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = parte.dataset.tipo !== b.tipo;
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço" }[b.tipo] ?? "Ação";
+  for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = !parte.dataset.tipo.split(" ").includes(b.tipo);
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;
     mostrarVelocidade();
@@ -351,11 +397,13 @@ function selecionar(id, { abrirPainel = true } = {}) {
   $("#cliques").value = b.cliques ?? "";
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
   mostrarTeclas(b);
-  if (b.tipo === "decisao") mostrarDecisao(b);
+  if (b.condicoes) mostrarDecisao(b);
+  if (b.tipo === "repetir") $("#vezes").value = b.vezes;
+  if (b.tipo === "repetir_ate") mostrarLimite(b);
   if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
 }
 
-/** Seleciona um ramo de uma decisão: o próximo bloco do "+" entra no fim dele. */
+/** Seleciona um ramo de uma decisão (ou o corpo de um laço): o próximo bloco do "+" entra no fim dele. */
 function selecionarRamo(id, ramo) {
   selecionar(null);
   ramoSelecionado = { id, ramo };
@@ -415,7 +463,7 @@ for (const r of painel.querySelectorAll("[name=direcao]")) r.onchange = () => aj
 for (const r of painel.querySelectorAll("[name=botao]")) r.onchange = () => ajustar({ botao: r.value });
 $("#duplo").onchange = () => ajustar({ duplo: $("#duplo").checked });
 
-/* a decisão: as condições (por ora, só "app aberto"), a junção "e"/"ou" e o "Testar agora" */
+/* as condições da decisão e do "Repetir até" (o mesmo painel): a junção "e"/"ou" e o "Testar agora" */
 async function lerAbertos() {
   try { abertos = await api().executaveis_abertos(); } catch { abertos = []; }
 }
@@ -461,6 +509,9 @@ function criarCondicao(b, c, i) {
 }
 
 function mostrarDecisao(b) {
+  $("#dica-juncao").textContent = b.tipo === "decisao"
+    ? "Com “E”, todas precisam ser verdadeiras. Com “Ou”, basta uma. A decisão segue pelo ENTÃO se o teste der verdadeiro e pelo SENÃO se der falso."
+    : "Com “E”, todas precisam ser verdadeiras. Com “Ou”, basta uma. As condições são testadas antes de cada volta; quando dão verdadeiro, o laço termina.";
   for (const r of painel.querySelectorAll("[name=juncao]")) r.checked = r.value === b.juncao;
   $("#condicoes").replaceChildren(...b.condicoes.map((c, i) => criarCondicao(b, c, i)));
   lerAbertos().then(() => {
@@ -471,7 +522,7 @@ function mostrarDecisao(b) {
 
 $("#adicionar-condicao").onclick = async () => {
   const b = bloco(selecionado);
-  if (b?.tipo !== "decisao") return;
+  if (!b?.condicoes) return;
   await lerAbertos();
   b.condicoes.push(CONDICOES.app.nova());
   mostrarDecisao(b);
@@ -480,13 +531,42 @@ $("#adicionar-condicao").onclick = async () => {
 for (const tipo of ["cor", "imagem", "texto"]) {
   $(`#adicionar-condicao-${tipo}`).onclick = () => {
     const b = bloco(selecionado);
-    if (b?.tipo !== "decisao") return;
+    if (!b?.condicoes) return;
     b.condicoes.push(CONDICOES[tipo].nova());
     mostrarDecisao(b);
     atualizarCartao(cartaoDe(b.id), b);
   };
 }
 for (const r of painel.querySelectorAll("[name=juncao]")) r.onchange = () => ajustar({ juncao: r.value });
+
+/* os laços: quantas vezes, e o limite opcional do "Repetir até" */
+$("#vezes").oninput = () => {
+  const n = $("#vezes").value === "" ? NaN : Number($("#vezes").value);
+  if (Number.isInteger(n) && n >= 1 && n <= 999) ajustar({ vezes: n }); // fora disso, vale o último número bom
+};
+$("#vezes").onblur = () => { $("#vezes").value = bloco(selecionado)?.vezes ?? ""; };
+
+function mostrarLimite(b) {
+  const [tipo, n] = Object.entries(b.limite ?? {})[0] ?? ["nenhum"];
+  for (const r of painel.querySelectorAll("[name=limite]")) r.checked = r.value === tipo;
+  const campo = $("#limite-valor");
+  campo.hidden = tipo === "nenhum";
+  campo.value = n ?? "";
+  campo.max = LIMITES[tipo]?.max ?? "";
+  campo.setAttribute("aria-label", tipo === "nenhum" ? "Limite" : `Limite de ${tipo}`);
+}
+for (const r of painel.querySelectorAll("[name=limite]")) {
+  r.onchange = () => {
+    ajustar({ limite: r.value === "nenhum" ? null : { [r.value]: r.value === "voltas" ? 10 : 60 } });
+    mostrarLimite(bloco(selecionado));
+    if (r.value !== "nenhum") $("#limite-valor").focus();
+  };
+}
+$("#limite-valor").oninput = () => {
+  const b = bloco(selecionado), tipo = Object.keys(b?.limite ?? {})[0], n = $("#limite-valor").value === "" ? NaN : Number($("#limite-valor").value);
+  if (tipo && Number.isInteger(n) && n >= 1 && n <= LIMITES[tipo].max) ajustar({ limite: { [tipo]: n } });
+};
+$("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrarLimite(b); };
 
 /* marcar na tela: o App esconde o editor e abre o print; a página busca o resultado a cada 100 ms, como na escolha de teclas */
 let buscaDaMarcacao = null;
@@ -811,7 +891,12 @@ function duplicar(id) {
 async function apagar(id) {
   const original = bloco(id);
   if (!original) return;
-  if (original.tipo === "decisao" && (original.entao.length || original.senao.length) && await abrir(modalApagarDecisao) !== "ok") return;
+  if (FILAS.some((f) => original[f]?.length)) {
+    const laco = ehLaco(original);
+    modalApagarDecisao.querySelector("h2").textContent = laco ? "Apagar o laço" : "Apagar a decisão";
+    modalApagarDecisao.querySelector("p").textContent = laco ? "Os blocos que estão dentro deste laço também serão apagados." : "Os blocos que estão nos ramos desta decisão também serão apagados.";
+    if (await abrir(modalApagarDecisao) !== "ok") return;
+  }
   const li = cartaoDe(id);
   if (li) {
     await li.animate({ opacity: [1, 0], transform: ["none", "scale(.9)"] }, { duration: ms(250), easing: "ease-in-out", fill: "forwards" }).finished;
@@ -894,7 +979,7 @@ $("#abrir-menu").onclick = (evento) => abrirMenu(evento.currentTarget, [
   { icone: "delete_sweep", titulo: "Descartar", acao: descartar, destrutiva: true },
 ]);
 
-/* a torre de blocos: Decisões, Ações e Gravações estão ativas por enquanto */
+/* a torre de blocos: só Variáveis ainda está desativada */
 let versaoDaTorre = 0;
 
 function abrirTorre() {
@@ -957,16 +1042,14 @@ const ofertasDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo 
 });
 $("#lista-acoes").replaceChildren(...ofertasDe(ACOES));
 $("#lista-decisoes").replaceChildren(...ofertasDe(DECISOES));
-torre.querySelector("[data-categoria=decisoes]").onclick = () => {
-  torre.querySelector(".categorias").hidden = true;
-  torre.querySelector(".decisoes").hidden = false;
-  $("#lista-decisoes .opcao").focus();
-};
-torre.querySelector("[data-categoria=acoes]").onclick = () => {
-  torre.querySelector(".categorias").hidden = true;
-  torre.querySelector(".acoes").hidden = false;
-  $("#lista-acoes .opcao").focus();
-};
+$("#lista-lacos").replaceChildren(...ofertasDe(LACOS));
+for (const categoria of ["decisoes", "lacos", "acoes"]) {
+  torre.querySelector(`[data-categoria=${categoria}]`).onclick = () => {
+    torre.querySelector(".categorias").hidden = true;
+    torre.querySelector(`.${categoria}`).hidden = false;
+    $(`#lista-${categoria} .opcao`).focus();
+  };
+}
 
 function filtrarGravacoes() {
   const achou = filtrarOfertas(ofertas, $("#busca-gravacoes").value, "");

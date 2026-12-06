@@ -67,6 +67,10 @@ class Registro:
         verdade = "verdadeiro" if resultado else "falso"
         self._linhas.append({"tempo": self._tempo(), "texto": f"Decisão: {condicoes} → {verdade}, seguiu pelo {nome}", "resultado": resultado, "ramo": ramo})
 
+    def laco(self, texto):
+        """Anota a saída ou o limite de um "Repetir até"."""
+        self._linhas.append({"tempo": self._tempo(), "texto": texto, "resultado": None, "ramo": None})
+
     def passo(self):
         """Fotografa se passou 1 s ou se houve clique (e a última foto tem mais de 1/FOTOS_POR_SEGUNDO s), e anota os cliques."""
         agora = self._tempo()

@@ -51,6 +51,8 @@ MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
 CLIQUES = ("left", "right", "middle")  # os botões que a ação de clique aceita
 VERSAO_DO_FLUXO = 2  # o `versao` do arquivo do fluxo; sem ele, é o formato antigo (uma lista de gravações)
+COM_CONDICOES = ("decisao", "repetir_ate")  # os blocos que decidem por condições
+ESTRUTURAS = (*COM_CONDICOES, "repetir")  # os blocos com blocos dentro: com eles o fluxo não grava ponto de parada
 FILAS = ("entao", "senao", "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e o corpo do laço
 PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
 TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
@@ -287,7 +289,12 @@ CONDICOES = {
     ),
 }
 JUNCOES = {"e": all, "ou": any}
+ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo vazio
 ESPERA_DO_EDITOR = 0.3  # segundos para a janela do editor sumir antes de "Testar agora" ler a tela
+
+
+class LimiteDoLaco(Exception):
+    """Um "Repetir até" chegou ao limite sem as condições darem verdadeiro."""
 
 
 def condicao_valida(condicao):
@@ -305,13 +312,30 @@ def motivo_da_condicao(condicao):
     return "A condição não está no formato esperado."
 
 
-def motivo_da_decisao(bloco):
-    """Por que a decisão (só os campos dela, sem os ramos) não serve, ou None."""
+def motivo_da_decisao(bloco, alvo="decisão"):
+    """Por que a decisão ou o "Repetir até" (só a junção e as condições, sem as filas de dentro) não serve, ou None. `alvo`: como o texto o chama."""
     if bloco.get("juncao") not in JUNCOES or not isinstance(bloco.get("condicoes"), list):
-        return "A decisão não está no formato esperado."
+        return f"A {alvo} não está no formato esperado."
     if not bloco["condicoes"]:
-        return "Adicione ao menos uma condição à decisão."
+        return f"Adicione ao menos uma condição à {alvo}."
     return next(filter(None, map(motivo_da_condicao, bloco["condicoes"])), None)
+
+
+LIMITES_DO_LACO = {"voltas": 99999, "segundos": 86400}  # o que "Repetir até" aceita no limite opcional
+
+
+def limite_valido(limite):
+    return limite is None or isinstance(limite, dict) and len(limite) == 1 and all(
+        k in LIMITES_DO_LACO and type(v) is int and 1 <= v <= LIMITES_DO_LACO[k] for k, v in limite.items()
+    )
+
+
+def vezes_validas(vezes):
+    return type(vezes) is int and 1 <= vezes <= 999
+
+
+def fila_valida(fila):
+    return type(fila) is list and all(bloco_valido(b) for b in fila)
 
 
 def bloco_valido(bloco):
@@ -322,7 +346,16 @@ def bloco_valido(bloco):
         return (
             resto.keys() == {"juncao", "condicoes", "entao", "senao"}
             and motivo_da_decisao(bloco) is None
-            and all(type(bloco[f]) is list and all(bloco_valido(b) for b in bloco[f]) for f in ("entao", "senao"))
+            and all(fila_valida(bloco[f]) for f in ("entao", "senao"))
+        )
+    if bloco.get("tipo") == "repetir":
+        return resto.keys() == {"vezes", "blocos"} and vezes_validas(bloco["vezes"]) and fila_valida(bloco["blocos"])
+    if bloco.get("tipo") == "repetir_ate":
+        return (
+            resto.keys() == {"juncao", "condicoes", "limite", "blocos"}
+            and motivo_da_decisao(bloco, "repetição") is None
+            and limite_valido(bloco["limite"])
+            and fila_valida(bloco["blocos"])
         )
     if bloco.get("tipo") in ACOES:
         return ACOES[bloco["tipo"]][0](resto)
@@ -337,13 +370,13 @@ def arredondar(blocos):
     ]
 
 
-def blocos_de(blocos, tipo):
-    """Os blocos do `tipo` da fila, em qualquer profundidade, na ordem do fluxo."""
+def blocos_de(blocos, *tipos):
+    """Os blocos de um dos `tipos` da fila, em qualquer profundidade, na ordem do fluxo."""
     for bloco in blocos:
-        if bloco["tipo"] == tipo:
+        if bloco["tipo"] in tipos:
             yield bloco
         for fila in FILAS:
-            yield from blocos_de(bloco.get(fila, ()), tipo)
+            yield from blocos_de(bloco.get(fila, ()), *tipos)
 
 
 def gravacoes_de(blocos):
@@ -359,13 +392,13 @@ def com_ponto_de(blocos):
     """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
     for b in blocos_de(blocos, "clique"):
         yield b
-    for d in blocos_de(blocos, "decisao"):
+    for d in blocos_de(blocos, *COM_CONDICOES):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
 def referencias_de(blocos):
     """Os nomes das imagens de referência que as condições da fila usam."""
-    return {c["referencia"] for d in blocos_de(blocos, "decisao") for c in d["condicoes"] if c["tipo"] == "imagem"}
+    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem"}
 
 
 def tem_pontos(blocos):
@@ -393,7 +426,7 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
     return [
         b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
         else b | {"resolucao": resolucao} if b["tipo"] == "clique"
-        else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] == "decisao" else {})
+        else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else {})
         for b in blocos
     ]
 
@@ -758,7 +791,7 @@ class App:
         return self._historico.fotos(id)
 
     def linhas_da_execucao(self, id):
-        """As decisões da execução, na ordem: {tempo, texto, resultado, ramo ("entao" ou "senao")}."""
+        """As linhas da execução, na ordem: {tempo, texto, resultado, ramo} (decisões: ramo "entao" ou "senao"; saídas e limites de laço: resultado e ramo None)."""
         return self._historico.linhas(id)
 
     def foto(self, id, arquivo):
@@ -943,7 +976,7 @@ class App:
                 return
             tipo, nome = self._selecao
             ponto, comeco = None, (0, 0)
-            if tipo == "fluxo" and next(blocos_de(passos, "decisao"), None) is None:  # com decisão, o fluxo sempre começa do começo
+            if tipo == "fluxo" and next(blocos_de(passos, *ESTRUTURAS), None) is None:  # com decisão ou laço, o fluxo sempre começa do começo
                 ponto = self._pontos / f"{nome}.json"
                 achado = self._ler_ponto(ponto, len(passos), repeticao)
                 if achado and continuar is None:
@@ -1344,6 +1377,10 @@ class App:
         para o problema de um bloco e um texto para o que não tem bloco."""
         for i, bloco in enumerate(blocos):
             aqui = [*caminho, i]
+            if isinstance(bloco, dict) and bloco.get("tipo") in ("repetir", "repetir_ate"):
+                if recusa := self._recusar_laco(bloco, aqui):
+                    return recusa
+                continue
             if isinstance(bloco, dict) and bloco.get("tipo") == "decisao":
                 forma = {k for k in bloco if k != "tipo"} == {"juncao", "condicoes", "entao", "senao"} and type(bloco["entao"]) is list and type(bloco["senao"]) is list
                 if not forma:
@@ -1367,6 +1404,25 @@ class App:
             arquivo = self._arquivo(bloco["nome"])
             if not arquivo or not arquivo.is_file():
                 return {"motivo": f"A gravação {bloco['nome']} não existe mais.", "caminho": aqui}
+
+    def _recusar_laco(self, bloco, aqui):
+        """O motivo de recusar o laço (o bloco em `aqui`), ou None; vale também para o que há dentro dele."""
+        ate = bloco["tipo"] == "repetir_ate"
+        campos = {"juncao", "condicoes", "limite", "blocos"} if ate else {"vezes", "blocos"}
+        if {k for k in bloco if k != "tipo"} != campos or type(bloco["blocos"]) is not list:
+            return "Um dos blocos do fluxo não está no formato esperado."
+        if ate:
+            if motivo := motivo_da_decisao(bloco, "repetição"):
+                return {"motivo": motivo, "caminho": aqui}
+            if not limite_valido(bloco["limite"]):
+                return {"motivo": "O limite do \"Repetir até\" vai de 1 a 99999 voltas ou de 1 a 86400 segundos.", "caminho": aqui}
+            if any(not self._referencia(r) for r in referencias_de([bloco])):
+                return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
+        elif not vezes_validas(bloco["vezes"]):
+            return {"motivo": "Repetir vai de 1 a 999 vezes.", "caminho": aqui}
+        if not bloco["blocos"] and not ate:  # o "Repetir até" vazio é o jeito de esperar algo aparecer
+            return {"motivo": "Coloque ao menos um bloco dentro do laço.", "caminho": aqui}
+        return self._recusar_blocos(bloco["blocos"], [*aqui, "blocos"])
 
     def _salvar_fluxo(self, nome, blocos, original, icone, resolucao):
         if not isinstance(nome, str):
@@ -1896,6 +1952,8 @@ class App:
                 return "Não foi possível ler o fluxo."
             if any(item["ciclos"] is None for item in gravacoes_de(fluxo["blocos"])):
                 return 'O fluxo tem uma gravação que roda "até avançar": não dá para agendá-lo.'
+            if any(laco["limite"] is None for laco in blocos_de(fluxo["blocos"], "repetir_ate")):
+                return 'O fluxo tem um "Repetir até" sem limite: dê um limite de voltas ou de tempo a ele para agendá-lo.'
 
     def _guardar(self, novos, manter=False):
         """Grava os agendamentos e passa a usá-los. Com `manter`, passa a usá-los mesmo se a gravação falhar."""
@@ -2287,7 +2345,7 @@ class App:
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
         Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
         inicio = self._dispositivo.agora()
-        ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False)
+        ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False, ate=0)
         primeiro, repeticao_inicial = comeco
         for n in count(repeticao_inicial) if repeticao is None else range(repeticao_inicial, repeticao):
             for i, bloco in enumerate(passos):
@@ -2317,6 +2375,10 @@ class App:
             return True
         if bloco["tipo"] == "decisao":
             return self._decisao(bloco, ex)
+        if bloco["tipo"] == "repetir":
+            return self._repetir(bloco, ex)
+        if bloco["tipo"] == "repetir_ate":
+            return self._repetir_ate(bloco, ex)
         if bloco["tipo"] == "esperar":
             self._dispositivo.esperar(self._dispositivo.agora() + bloco["segundos"], ex.interromper)
             ex.avancou = ex.interromper.is_set()  # o avançar encerra a espera
@@ -2335,12 +2397,70 @@ class App:
             texto = juntar.join(CONDICOES[c["tipo"]][2](c) for c in bloco["condicoes"])
             self._registro.decisao(texto, verdadeiro, ramo)
         ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
-        for filho in bloco[ramo]:
+        return self._fila(bloco[ramo], ex)
+
+    def _fila(self, blocos, ex):
+        """Executa a fila de dentro de um bloco. Devolve True se a execução acabou."""
+        for filho in blocos:
             if ex.avancou:
+                if ex.ate:  # o avançar encerra o "Repetir até" em que está: o resto do corpo não roda
+                    return False
                 self._depois_de_avancar(ex)
             if self._bloco(filho, ex):
                 return True
         return False
+
+    def _repetir(self, bloco, ex):
+        for _ in range(bloco["vezes"]):
+            if self._fila(bloco["blocos"], ex):
+                return True
+            if ex.avancou and ex.ate:
+                break
+        return False
+
+    def _repetir_ate(self, bloco, ex):
+        ex.ate += 1
+        try:
+            fim = self._voltas_do_repetir_ate(bloco, ex)
+        finally:
+            ex.ate -= 1
+        if ex.avancou and ex.ate:  # o avançar valeu só para este; um "Repetir até" de fora segue
+            self._depois_de_avancar(ex)
+        return fim
+
+    def _voltas_do_repetir_ate(self, bloco, ex):
+        """Testa as condições antes de cada volta e sai quando dão verdadeiro. Com o corpo vazio, testa no máximo duas vezes por segundo.
+        O limite atingido para a execução com erro. Devolve True se a execução acabou."""
+        dispositivo, registro, limite = self._dispositivo, self._registro, bloco["limite"] or {}
+        inicio, voltas = dispositivo.agora(), 0
+        texto = f" {bloco['juncao']} ".join(CONDICOES[c["tipo"]][2](c) for c in bloco["condicoes"])
+        while True:
+            if ex.parar.is_set() or ex.limite and dispositivo.agora() >= ex.limite:
+                return True
+            testou = dispositivo.agora()
+            if JUNCOES[bloco["juncao"]](self._avaliar(c) for c in bloco["condicoes"]):
+                registro and registro.laco(f"Repetir até {texto}: saiu depois de {voltas} volta(s)")
+                return False
+            if "voltas" in limite and voltas >= limite["voltas"]:
+                motivo = f"o \"Repetir até {texto}\" chegou ao limite de {limite['voltas']} volta(s) sem as condições darem verdadeiro"
+            elif "segundos" in limite and dispositivo.agora() - inicio >= limite["segundos"]:
+                motivo = f"o \"Repetir até {texto}\" chegou ao limite de {limite['segundos']} segundo(s) sem as condições darem verdadeiro"
+            else:
+                motivo = None
+            if motivo:
+                registro and registro.laco(f"Repetir até: limite atingido, {motivo}")
+                raise LimiteDoLaco(motivo)
+            if bloco["blocos"]:
+                if self._fila(bloco["blocos"], ex):
+                    return True
+            else:
+                dispositivo.esperar(testou + ESPERA_DO_LACO, ex.interromper)
+                ex.avancou = ex.interromper.is_set()
+                ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            voltas += 1
+            if ex.avancou:  # o avançar encerra o "Repetir até" e segue
+                registro and registro.laco(f"Repetir até {texto}: encerrado pelo atalho de avançar depois de {voltas} volta(s)")
+                return ex.parar.is_set()
 
     def _avaliar(self, condicao):
         """O valor da condição agora, já com a negação. Uma condição nova ganha o seu `_condicao_<tipo>` (e entra em CONDICOES)."""

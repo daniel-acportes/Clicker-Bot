@@ -85,7 +85,7 @@
       <input type="number" id="cliques" class="campo" min="1" max="99" step="1" inputmode="numeric">
       <p class="dica">A roda rola onde o cursor estiver.</p>
     </div>
-    <div data-tipo="decisao" hidden>
+    <div data-tipo="decisao repetir_ate" hidden>
       <span class="rotulo-campo">Condições</span>
       <div id="condicoes" class="condicoes"></div>
       <button type="button" id="adicionar-condicao" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar condição</button>
@@ -97,7 +97,22 @@
         <label class="chip"><input type="radio" name="juncao" value="e">E</label>
         <label class="chip"><input type="radio" name="juncao" value="ou">Ou</label>
       </div>
-      <p class="dica">Com “E”, todas precisam ser verdadeiras. Com “Ou”, basta uma. A decisão segue pelo ENTÃO se o teste der verdadeiro e pelo SENÃO se der falso.</p>
+      <p id="dica-juncao" class="dica"></p>
+    </div>
+    <div data-tipo="repetir" hidden>
+      <label class="rotulo-campo" for="vezes">Vezes</label>
+      <input type="number" id="vezes" class="campo" min="1" max="999" step="1" inputmode="numeric">
+      <p class="dica">Os blocos de dentro rodam essa quantidade de vezes, de 1 a 999.</p>
+    </div>
+    <div data-tipo="repetir_ate" hidden>
+      <span class="rotulo-campo">Limite</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="limite" value="nenhum">Sem limite</label>
+        <label class="chip"><input type="radio" name="limite" value="voltas">Por voltas</label>
+        <label class="chip"><input type="radio" name="limite" value="segundos">Por duração</label>
+      </div>
+      <input type="number" id="limite-valor" class="campo" min="1" step="1" inputmode="numeric" hidden>
+      <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
     </div>
     <div data-tipo="print" hidden>
       <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta.</p>
@@ -118,7 +133,7 @@
     <div class="categorias">
       <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" disabled style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" disabled style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
       <hr>
       <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
@@ -129,6 +144,13 @@
         <strong>Decisões</strong>
       </div>
       <div id="lista-decisoes" class="salvas"></div>
+    </div>
+    <div class="lacos" data-de="lacos" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Laços</strong>
+      </div>
+      <div id="lista-lacos" class="salvas"></div>
     </div>
     <div class="acoes" data-de="acoes" hidden>
       <div class="topo-torre">

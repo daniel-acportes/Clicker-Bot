@@ -204,9 +204,9 @@ body[data-painel] #torre { right: 392px; }
 }
 .item-torre:disabled:hover .titulo::after { opacity: 1; }
 #torre.saindo .item-torre { animation: gota-sair .25s var(--ease-in-out) forwards; animation-delay: calc(var(--i) * 25ms); }
-#lista-acoes { flex-direction: column; flex-wrap: nowrap; max-height: none; padding: 4px 0 0; margin: 0; gap: 6px; mask-image: none; }
-#lista-acoes .opcao { width: 100%; flex: none; height: 44px; border-radius: 16px; }
-#torre :is(.gravacoes, .acoes):not([hidden]) { animation: entrar .4s var(--ease-spring); padding: 4px 6px 6px; }
+#lista-acoes, #lista-lacos { flex-direction: column; flex-wrap: nowrap; max-height: none; padding: 4px 0 0; margin: 0; gap: 6px; mask-image: none; }
+#lista-acoes .opcao, #lista-lacos .opcao { width: 100%; flex: none; height: 44px; border-radius: 16px; }
+#torre :is(.gravacoes, .acoes, .lacos):not([hidden]) { animation: entrar .4s var(--ease-spring); padding: 4px 6px 6px; }
 .topo-torre { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 20px; }
 .voltar {
   display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent; color: var(--secondary-color);
@@ -306,3 +306,23 @@ body[data-painel] #torre { right: 392px; }
 .condicao .campo-ciclos { flex-wrap: wrap; }
 .condicao .campo[aria-invalid="true"] { border-color: var(--danger-color); }
 .cor-hex { text-transform: uppercase; }
+
+/* o laço: uma moldura em volta do cartão-resumo (no topo) e dos blocos que ele repete, com a seta de volta na lateral */
+.bloco.laco {
+  --largura-bloco: 330px; --linha: color-mix(in srgb, var(--primary-color) 55%, transparent);
+  width: max-content; display: flex; flex-direction: column; align-items: center; margin: 0 40px; padding: 18px 20px 20px;
+  border-radius: 36px; border: 2px solid var(--linha); background: rgba(var(--ink-rgb), .035);
+}
+.bloco.laco > .cartao { width: var(--largura-bloco); }
+.corpo-laco { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 22px; }
+.corpo-laco[data-selecionado] .corpo-laco[data-selecionado] .rotulo-ramo { background: var(--face-color); color: var(--on-face-color); border-color: transparent; box-shadow: var(--glow-soft); }
+.corpo-laco[data-selecionado] .vazio-ramo { border-color: var(--primary-color); color: var(--secondary-color); background: rgba(var(--ink-rgb), .04); }
+.corpo-laco .rotulo-ramo { margin-bottom: 14px; }
+.corpo-laco > .rotulo-ramo::before { content: ""; position: absolute; bottom: 100%; left: calc(50% - 1px); width: 2px; height: 22px; background: var(--linha); }
+.seta-volta {
+  position: absolute; left: 100%; top: 70px; bottom: 34px; width: 32px; border: 2px solid var(--linha); border-left: 0; border-radius: 0 20px 20px 0;
+  margin-left: 2px; pointer-events: none;
+}
+.seta-volta::before { /* a ponta, no alto, apontando de volta para o cartão */
+  content: ""; position: absolute; left: -2px; top: -8px; border: 7px solid transparent; border-right: 11px solid var(--primary-color); border-left: 0;
+}

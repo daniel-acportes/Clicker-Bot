@@ -78,6 +78,9 @@ EDITOR = {
     "editor-decisao": "Fechamento do dia",
     "editor-decisao-ramo": "Fechamento do dia",
     "editor-apagar-decisao": "Fechamento do dia",
+    "editor-torre-lacos": None,
+    "editor-laco": "Fechamento do dia",
+    "editor-laco-ate": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -107,6 +110,14 @@ COM_DECISAO = lambda pagina: pagina.evaluate(  # noqa: E731
         entao: [g("Relatório", 1, 2), comId({ tipo: "esperar", segundos: 1.5 })], senao: [] }));
       desenhar(); centralizar({ animar: false }); }"""
 )
+COM_LACO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { const g = (nome, velocidade = 1, ciclos = 1) => comId({ tipo: "gravacao", nome, velocidade, ciclos });
+      estado.blocos.splice(1, 0, comId({ tipo: "repetir_ate", juncao: "e", condicoes: [{ tipo: "app", app: "excel.exe", negar: true }], limite: { voltas: 20 },
+        blocos: [g("Relatório", 1, 2), comId({ tipo: "repetir", vezes: 3, blocos: [comId({ tipo: "esperar", segundos: 1.5 })] })] }),
+        comId({ tipo: "repetir", vezes: 5, blocos: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
 RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
 DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
 SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
@@ -121,6 +132,9 @@ EDITOR_TELAS = {
     "editor-decisao": [COM_DECISAO, card("Decisão")],
     "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],
     "editor-apagar-decisao": [COM_DECISAO, menu_do_cartao("Decisão"), ".acao.destrutiva"],
+    "editor-torre-lacos": [MAIS, LACOS_DA_TORRE],
+    "editor-laco": [COM_LACO],
+    "editor-laco-ate": [COM_LACO, card("Repetir até")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],

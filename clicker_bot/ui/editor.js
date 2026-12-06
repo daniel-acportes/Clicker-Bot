@@ -108,6 +108,46 @@ const CONDICOES = {
       semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
     },
   },
+  texto: {
+    descricao: (c) => `texto ${c.negar ? "não " : ""}"${c.texto ?? "?"}" ` + (c.onde === "tela" ? "na tela" : c.x === null ? "(marque a área)" : `na área em ${c.x}, ${c.y}`),
+    titulo: "Texto na tela", icone: "text_fields", nova: () => ({ tipo: "texto", texto: null, onde: "tela", negar: false }),
+    html: () => {
+      const grupo = `onde-${proximaCondicao++}`;
+      return `<label class="rotulo-campo">Texto procurado<input type="text" class="campo texto-procurado" maxlength="200" spellcheck="false" autocomplete="off"></label>
+        <div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="${grupo}" value="tela"><span class="icone" aria-hidden="true">fullscreen</span>Tela inteira</label>
+          <label class="chip"><input type="radio" name="${grupo}" value="area"><span class="icone" aria-hidden="true">crop</span>Área marcada</label>
+        </div>
+        <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+          <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span>Marcar a área</button></div>`;
+    },
+    ligar(div, c, mudou, b) {
+      const procurado = div.querySelector(".texto-procurado");
+      procurado.value = c.texto ?? "";
+      procurado.oninput = () => { c.texto = procurado.value.trim() === "" ? null : procurado.value; mudou(); };
+      for (const r of div.querySelectorAll("[type=radio]")) {
+        r.checked = r.value === c.onde;
+        r.onchange = () => {
+          if (c.onde === r.value) return;
+          c.onde = r.value;
+          if (c.onde === "area") Object.assign(c, { x: null, y: null, largura: null, altura: null });
+          else delete c.x, delete c.y, delete c.largura, delete c.altura;
+          mudou();
+          mostrarDecisao(b);
+        };
+      }
+      div.querySelector(".ponto-da-cor").hidden = c.onde !== "area";
+      div.querySelector(".ponto-cor").textContent = c.x === null || c.x === undefined ? "Nenhuma área marcada" : `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}`;
+      div.querySelector(".marcar-cor").onclick = () => marcarNaTela(false, (marcado) => {
+        const alvo = bloco(b.id);
+        if (!alvo?.condicoes.includes(c)) return;
+        if (!marcado.area) return avisar("Arraste para marcar a área onde ler o texto.", true);
+        [c.x, c.y, c.largura, c.altura] = marcado.area;
+        atualizarCartao(cartaoDe(alvo.id), alvo);
+        if (selecionado === alvo.id) mostrarDecisao(alvo);
+      });
+    },
+  },
 };
 const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : ACOES[b.tipo].titulo);
 
@@ -129,7 +169,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
 });
@@ -437,7 +477,7 @@ $("#adicionar-condicao").onclick = async () => {
   mostrarDecisao(b);
   atualizarCartao(cartaoDe(b.id), b);
 };
-for (const tipo of ["cor", "imagem"]) {
+for (const tipo of ["cor", "imagem", "texto"]) {
   $(`#adicionar-condicao-${tipo}`).onclick = () => {
     const b = bloco(selecionado);
     if (b?.tipo !== "decisao") return;

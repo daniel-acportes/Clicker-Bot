@@ -10,6 +10,7 @@ from threading import Event
 import pytest
 from playwright.sync_api import sync_playwright
 
+from clicker_bot.dispositivo import SemOcr
 from clicker_bot.app import MANTER, App, mudar_item
 
 PAGINA = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
@@ -61,6 +62,8 @@ class DispositivoFalso:
         self.falhar_na_cor = False
         self.recortes = {}  # (x, y, largura, altura) -> bytes do que a tela mostra nessa área; o que não está aqui é b"tela"
         self.falhar_no_recorte = False
+        self.textos = {}  # (x, y, largura, altura), ou None para a tela inteira -> o texto que o OCR lê ali; o que não está aqui é ""
+        self.sem_ocr = False  # o Windows não tem o idioma do OCR
 
     def agora(self):
         return self.relogio
@@ -125,6 +128,11 @@ class DispositivoFalso:
         """A fração dos bytes do arquivo que batem com os da tela de agora (um byte faz as vezes de um pixel)."""
         antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
+
+    def ler_texto(self, area):
+        if self.sem_ocr:
+            raise SemOcr(SemOcr.MOTIVO)
+        return self.textos.get(area and tuple(area), "")
 
     def cor_do_pixel(self, x, y):
         if self.falhar_na_cor:

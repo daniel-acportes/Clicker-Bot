@@ -1,7 +1,11 @@
 """Mouse e teclado reais do Windows. Sem regra de negócio: fora da suíte, conferido à mão."""
 
 import ctypes
+import base64
 import math
+import os
+import subprocess
+import tempfile
 import time
 from contextlib import contextmanager
 from ctypes import wintypes
@@ -42,6 +46,35 @@ RODAS = {0x020A: "dy", 0x020E: "dx"}
 ENVIO_BOTOES = {"left": (0x2, 0x4, 0), "right": (0x8, 0x10, 0), "middle": (0x20, 0x40, 0), "x1": (0x80, 0x100, 1), "x2": (0x80, 0x100, 2)}
 MOVER, RODA, RODA_H, VIRTUAL, ABSOLUTO = 0x1, 0x800, 0x1000, 0x4000, 0x8000
 TECLA_ESTENDIDA, TECLA_SOLTA, TECLA_UNICODE = 0x1, 0x2, 0x4
+
+
+class SemOcr(Exception):
+    """O Windows não tem o idioma do OCR instalado (ADR 0005)."""
+
+    MOTIVO = "O Windows não tem um idioma com reconhecimento de texto (OCR) instalado. Instale o pacote de idioma em Configurações > Hora e idioma."
+
+
+# Lê o texto de um PNG com o OCR do Windows (Windows.Media.Ocr), pelo PowerShell 5.1, que já chega ao WinRT sem pacote novo.
+# Sai com 3 quando não há idioma do OCR.
+OCR_DO_POWERSHELL = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | select -First 1
+function Esperar($op, [Type]$tipo) { $t = $asTask.MakeGenericMethod($tipo).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+[void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+[void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
+$motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if (-not $motor) { exit 3 }
+$f = Esperar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:CLICKER_OCR)) ([Windows.Storage.StorageFile])
+$s = Esperar ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$d = Esperar ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$b = Esperar ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$s.Dispose()
+(Esperar ($motor.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])).Text
+"""
+CREATE_NO_WINDOW = 0x08000000  # o app empacotado não tem console: sem isso, cada leitura piscaria uma janela
 
 
 PROCESSO_LEITURA_LIMITADA = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: basta para o nome, e vale até para processos elevados
@@ -276,6 +309,22 @@ class Dispositivo:
             recorte.Save(str(arquivo), ImageFormat.Png)
         finally:
             recorte.Dispose()
+
+    def ler_texto(self, area):
+        """O texto que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None). Lança SemOcr sem o idioma."""
+        with tempfile.TemporaryDirectory() as pasta:
+            arquivo = Path(pasta) / "ocr.png"
+            self.recortar_tela(arquivo, area) if area else self.guardar_print(arquivo)
+            comando = base64.b64encode(OCR_DO_POWERSHELL.encode("utf-16-le")).decode()
+            lido = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", comando],
+                capture_output=True, stdin=subprocess.DEVNULL, timeout=30, creationflags=CREATE_NO_WINDOW, env=os.environ | {"CLICKER_OCR": str(arquivo)},
+            )  # fmt: skip
+        if lido.returncode == 3:
+            raise SemOcr(SemOcr.MOTIVO)
+        if lido.returncode:
+            raise OSError(f"o OCR do Windows falhou: {lido.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        return lido.stdout.decode("utf-8", "replace")
 
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`

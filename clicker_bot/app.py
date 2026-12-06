@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from urllib.request import urlopen
 
 from clicker_bot import VERSAO, agendamentos, atualizacao, historico
+from clicker_bot.dispositivo import SemOcr
 
 CAMPOS = {
     "movimento": {"x": int, "y": int},
@@ -246,6 +247,21 @@ def imagem_valida(r):
     )
 
 
+def texto_valido(r):
+    """Os campos de uma condição de texto: o texto procurado e onde ler (a tela inteira ou uma área marcada)."""
+    na_area = r.get("onde") == "area"
+    return (
+        r.keys() == {"texto", "onde"} | ({"x", "y", "largura", "altura"} if na_area else set())
+        and r["onde"] in ("tela", "area")
+        and type(r["texto"]) is str and 0 < len(r["texto"].strip()) and len(r["texto"]) <= 200
+        and (not na_area or coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0)
+    )
+
+
+def sem_espacos_extras(texto):
+    return " ".join(texto.split()).casefold()
+
+
 # tipo da condição -> (confere os campos que sobram sem "tipo" e "negar", o que dizer quando está incompleta, como ela se descreve no histórico).
 # Uma condição nova entra aqui e ganha o `_condicao_<tipo>` que a avalia, no App.
 CONDICOES = {
@@ -263,6 +279,11 @@ CONDICOES = {
         imagem_valida,
         "Marque a área da imagem, tire o print de referência e informe a semelhança de 1 a 100%.",
         lambda c: f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}",
+    ),
+    "texto": (
+        texto_valido,
+        "Informe o texto procurado e, se for ler só uma parte da tela, marque a área.",
+        lambda c: f"texto {'não ' if c['negar'] else ''}\"{c['texto']}\" " + ("na tela" if c["onde"] == "tela" else f"na área em {c['x']}, {c['y']}"),
     ),
 }
 JUNCOES = {"e": all, "ou": any}
@@ -330,8 +351,8 @@ def gravacoes_de(blocos):
 
 
 def marcada_na_tela(condicao):
-    """A condição olha um lugar marcado na tela: o ponto da cor ou a área da imagem."""
-    return condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto"
+    """A condição olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
+    return condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] == "texto" and condicao["onde"] == "area"
 
 
 def com_ponto_de(blocos):
@@ -1286,9 +1307,11 @@ class App:
                 condicao = condicao | {"arquivo": str(arquivo)}
             self._editor("esconder")
             try:
-                if condicao["tipo"] in ("cor", "imagem"):  # a janela do editor precisa sumir antes de a tela ser lida
+                if condicao["tipo"] in ("cor", "imagem", "texto"):  # a janela do editor precisa sumir antes de a tela ser lida
                     self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
                 return {"resultado": self._avaliar(condicao)}
+            except SemOcr as erro:
+                return {"motivo": str(erro)}
             except Exception:
                 return {"motivo": "Não foi possível testar a condição."}
             finally:
@@ -2343,6 +2366,14 @@ class App:
             dispositivo.trocar_resolucao(*condicao["resolucao"])
         area = [condicao[k] for k in ("x", "y", "largura", "altura")]
         return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
+
+    def _condicao_texto(self, condicao):
+        """O OCR do Windows lê o texto procurado na tela inteira (ou na área marcada), sem diferenciar maiúsculas nem espaços extras?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        area = [condicao[k] for k in ("x", "y", "largura", "altura")] if condicao["onde"] == "area" else None
+        return sem_espacos_extras(condicao["texto"]) in sem_espacos_extras(dispositivo.ler_texto(area))
 
     def _acao_clique(self, bloco, ex):
         if bloco["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre um bloco e outro, como nas gravações

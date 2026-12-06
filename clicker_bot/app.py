@@ -78,6 +78,7 @@ def ler(arquivo):
     largura, altura = dados["resolucao"]
     valida = (
         type(largura) is type(altura) is int
+        and (dados.get("escala") is None or type(dados["escala"]) is int and dados["escala"] > 0)
         and 0 <= dados["duracao"] < math.inf
         and ajustes_validos(dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"], dados["ajustes"].get("tempo"))
         and all(
@@ -657,7 +658,9 @@ class App:
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
-        args = (passos, repeticao, tempo, self._parar, self._interromper, self._notificar("inicio"), agendado, ponto, comeco)
+        aviso = self._aviso_de_inicio(passos)
+        janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
+        args = (passos, repeticao, tempo, self._parar, self._interromper, janela, agendado, ponto, comeco)
         self._execucao = Thread(target=self._rodar, args=args, daemon=True)
         self._execucao.start()
 
@@ -682,8 +685,8 @@ class App:
                 dados = ler(self._gravacoes / f"{nome}.json")
             except ERROS_DE_LEITURA:
                 return None, None, None, f"Não foi possível ler a {grav}."
-            if dados["resolucao"] != self._dispositivo.resolucao():
-                return None, None, None, "A resolução da tela mudou desde a gravação."
+            if motivo := self._motivo_da_resolucao(dados["resolucao"], "A gravação", "desde a gravação"):
+                return None, None, None, motivo
             ajustes = dados["ajustes"]
             if agendamento:
                 return [(dados, ajustes["velocidade"], repeticoes)], 1, tempo, None
@@ -707,12 +710,37 @@ class App:
                 return None, None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
             except ERROS_DE_LEITURA:
                 return None, None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
-            if dados["resolucao"] != self._dispositivo.resolucao():
-                return None, None, None, f'A resolução da tela mudou desde a gravação "{item["nome"]}" do fluxo.'
+            gravacao = f'A gravação "{item["nome"]}" do fluxo'
+            if motivo := self._motivo_da_resolucao(dados["resolucao"], gravacao, f'desde a gravação "{item["nome"]}" do fluxo'):
+                return None, None, None, motivo
             passos.append((dados, item["velocidade"], item["ciclos"]))
         if agendamento:
             return passos, repeticoes, tempo, None
         return passos, fluxo["repeticao"], fluxo.get("tempo"), None
+
+    def _motivo_da_resolucao(self, resolucao, gravacao, desde):
+        """Por que a gravação feita em `resolucao` não pode rodar, ou None. Outra resolução só roda com um monitor ligado,
+        num modo que ele aceita: a execução troca a resolução do Windows (ADR 0003)."""
+        dispositivo = self._dispositivo
+        if resolucao == dispositivo.resolucao():
+            return None
+        if dispositivo.monitores() != 1:
+            return f"A resolução da tela mudou {desde}. O app só troca a resolução com um monitor ligado."
+        if resolucao not in dispositivo.modos():
+            return f"{gravacao} precisa da tela em {resolucao[0]}×{resolucao[1]}, que este monitor não aceita."
+        return None
+
+    def _aviso_de_inicio(self, passos):
+        """O que avisar ao começar: a resolução para a qual a tela vai mudar e a escala do Windows diferente da gravada."""
+        atual, escala = self._dispositivo.resolucao(), self._dispositivo.escala()
+        trocas = list(dict.fromkeys(f"{d['resolucao'][0]}×{d['resolucao'][1]}" for d, _, _ in passos if d["resolucao"] != atual))
+        gravada = next((d["escala"] for d, _, _ in passos if d.get("escala") not in (None, escala)), None)
+        partes = []
+        if trocas:
+            partes.append(f"A tela vai mudar para {' e '.join(trocas)} durante a execução.")
+        if gravada:
+            partes.append(f"A escala do Windows está em {escala}%, e a gravação foi feita em {gravada}%: os cliques podem errar.")
+        return " ".join(partes)
 
     def ajustes(self):
         """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
@@ -1441,6 +1469,7 @@ class App:
             return
         self._sem_nome = {
             "resolucao": self._dispositivo.resolucao(),
+            "escala": self._dispositivo.escala(),
             "duracao": duracao,
             "ajustes": {"velocidade": 1, "ciclos": None},
             "etapas": etapas,
@@ -1452,6 +1481,7 @@ class App:
         while janela and not janela.done() and not parar.wait(0.01):
             pass
         presas, aviso, registro = {}, {}, self._registro
+        resolucao = self._dispositivo.resolucao()
         resultado, motivo = "terminou", None
         try:
             self._tocar(passos, repeticao, tempo, parar, interromper, presas, ponto, comeco)
@@ -1464,6 +1494,9 @@ class App:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
             resultado, motivo = "erro", str(erro)
         self._soltar(presas)
+        if self._dispositivo.resolucao() != resolucao:  # terminou, parou, deu erro ou o app está fechando
+            with suppress(Exception):
+                self._dispositivo.restaurar_resolucao()
         if registro:
             registro.terminar(resultado, motivo)
         with self._trava:
@@ -1494,6 +1527,9 @@ class App:
                 for _ in count() if ciclos is None else range(ciclos):
                     if limite and self._dispositivo.agora() >= limite:
                         return
+                    if dados["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre uma gravação e outra
+                        self._dispositivo.trocar_resolucao(*dados["resolucao"])
+                        inicio = self._dispositivo.agora()  # a troca demora: o ciclo começa depois dela
                     inicio = self._ciclo(dados, velocidade, inicio, interromper, presas)
                     if not interromper.is_set():
                         continue

@@ -40,6 +40,7 @@ def test_grava_etapas_com_tempo_e_pausas(app, dispositivo, tmp_path):
     assert app.salvar("Café") is None
     assert salva(tmp_path, "Café") == {
         "resolucao": [1920, 1080],
+        "escala": 100,  # v3.1: a gravação guarda a escala do Windows, para avisar se ela mudar
         "duracao": 5.5,
         "ajustes": {"velocidade": 1, "ciclos": None},
         "etapas": [

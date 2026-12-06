@@ -101,6 +101,8 @@ def mostrar(evento, dados):
             na_frente = user32.GetForegroundWindow() == alca()
             user32.ShowWindow(alca(), SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
         bipe(880)
+        if dados:  # a tela vai mudar de resolução ou a escala é outra: a janela já saiu da frente
+            notificar(dados["aviso"])
     elif evento == "notificacao":  # um aviso ou um cancelamento de agendamento: a página só sabe se o usuário clicar
         notificar(dados["texto"], dados if "agendamento" in dados else None)
         return

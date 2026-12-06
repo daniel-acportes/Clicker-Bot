@@ -1,9 +1,11 @@
 /* editor de fluxos (janela própria). Fala com o mesmo App da janela principal; base.js e aparencia.js são os mesmos dela. */
 const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel"), area = $("#area"), mundo = $("#mundo"), marcador = $("#marcador-bloco");
 const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu");
+const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
-const ICONE_DO_BLOCO = { gravacao: "ads_click", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
+const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -13,22 +15,47 @@ const ACOES = {
   rolar: { titulo: "Rolar", oferta: "Rolar", novo: () => ({ tipo: "rolar", direcao: "baixo", cliques: 3 }) },
   print: { titulo: "Print", oferta: "Print guardado", novo: () => ({ tipo: "print" }) },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : ACOES[b.tipo].titulo);
+// As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
+const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
+// As condições, por tipo: como aparecem no cartão e a condição nova (o App recusa a incompleta ao salvar e ao testar).
+const CONDICOES = { app: { descricao: (c) => (c.app ? `${c.app} ${c.negar ? "não " : ""}aberto` : "Escolha o app"), titulo: "App aberto", icone: "apps", nova: () => ({ tipo: "app", app: null, negar: false }) } };
+const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : ACOES[b.tipo].titulo);
 
 let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
+let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
+let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
 let ofertas = []; // { opcao, nome (sem acento) } da torre
 
-const temPontos = () => estado.blocos.some((b) => b.tipo === "clique");
+/** Todos os blocos da fila, em qualquer profundidade, na ordem do fluxo. */
+function* percorrer(lista = estado.blocos) {
+  for (const b of lista) {
+    yield b;
+    for (const f of FILAS) if (b[f]) yield* percorrer(b[f]);
+  }
+}
+const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
+const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique");
 const serializar = () => JSON.stringify({
-  nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(({ id, ...bloco }) => bloco), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
+  nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
 });
 const sujo = () => serializar() !== nenhumaAlteracao;
-const bloco = (id) => estado.blocos.find((b) => b.id === id);
-const comId = (b) => ({ ...b, id: proximoId++ });
+/** O bloco, a fila em que ele está e a posição dele nela, em qualquer profundidade. */
+function achar(id, lista = estado.blocos) {
+  for (const [indice, b] of lista.entries()) {
+    if (b.id === id) return { bloco: b, lista, indice };
+    for (const f of FILAS) {
+      const achado = b[f] && achar(id, b[f]);
+      if (achado) return achado;
+    }
+  }
+}
+const bloco = (id) => achar(id)?.bloco;
+const comId = (b) => ({ ...b, id: proximoId++, ...nasFilas(b, comId) });
 const numero = (n) => String(n).replace(".", ",");
 
 const BOTAO_DO_CLIQUE = { left: "esquerdo", right: "direito", middle: "do meio" };
@@ -40,6 +67,7 @@ const RESUMOS = {
   esperar: ({ segundos }) => `Esperar ${numero(segundos)} s`,
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: () => "Print guardado",
+  decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
 };
 const resumoDe = (b) => RESUMOS[b.tipo](b);
 
@@ -84,29 +112,80 @@ function atualizarCartao(li, b) {
 
 const cartaoDe = (id) => fila.querySelector(`.bloco[data-id="${id}"]`);
 
+function criarSeta() {
+  const seta = document.createElement("li");
+  seta.className = "ligacao";
+  seta.setAttribute("aria-hidden", "true");
+  seta.innerHTML = '<span class="icone">arrow_downward</span>';
+  return seta;
+}
+
+/** Os cartões de uma fila, ligados por setas. `caminho`: onde a fila está na árvore ([] é a principal, [2, "entao"] um ramo). */
+function partesDa(lista, caminho, novos) {
+  const partes = [];
+  lista.forEach((b, i) => {
+    if (i) partes.push(criarSeta());
+    const li = criarCartao(b);
+    if (novos.includes(b.id)) li.classList.add("novo");
+    if (b.tipo === "decisao") {
+      li.classList.add("decisao");
+      li.append(criarRamos(b, [...caminho, i], novos));
+    }
+    partes.push(li);
+  });
+  return partes;
+}
+
+/** Os ramos ENTÃO e SENÃO lado a lado, que se juntam embaixo (as linhas são do CSS). Um ramo vazio mostra a área "solte um bloco aqui". */
+function criarRamos(b, caminho, novos) {
+  const ramos = document.createElement("div");
+  ramos.className = "ramos";
+  for (const [nome, rotulo] of [["entao", "ENTÃO"], ["senao", "SENÃO"]]) {
+    const secao = document.createElement("section");
+    secao.className = "ramo";
+    secao.dataset.id = b.id;
+    secao.dataset.ramo = nome;
+    const botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "rotulo-ramo";
+    botao.textContent = rotulo;
+    botao.setAttribute("aria-label", `Ramo ${rotulo}`);
+    botao.onclick = () => selecionarRamo(b.id, nome);
+    const ol = document.createElement("ol");
+    ol.className = "fila-ramo";
+    ol.dataset.fila = JSON.stringify([...caminho, nome]);
+    ol.setAttribute("aria-label", `Blocos do ramo ${rotulo}`);
+    const partes = partesDa(b[nome], [...caminho, nome], novos);
+    if (!partes.length) {
+      const vazio = document.createElement("li");
+      vazio.className = "vazio-ramo";
+      vazio.textContent = "solte um bloco aqui";
+      vazio.onclick = () => selecionarRamo(b.id, nome);
+      partes.push(vazio);
+    }
+    ol.append(...partes);
+    secao.append(botao, ol);
+    ramos.append(secao);
+  }
+  return ramos;
+}
+
+function marcarRamos() {
+  for (const r of fila.querySelectorAll(".ramo")) r.toggleAttribute("data-selecionado", ramoSelecionado?.id === Number(r.dataset.id) && ramoSelecionado.ramo === r.dataset.ramo);
+}
+
 /** Refaz a fila. Os cartões que já estavam deslizam até o lugar novo (FLIP); `novos` entram com mola. */
 function desenhar(novos = []) {
   const antes = new Map([...fila.querySelectorAll(".bloco")].map((li) => [li.dataset.id, li.getBoundingClientRect()]));
-  const partes = [];
-  estado.blocos.forEach((b, i) => {
-    if (i) {
-      const seta = document.createElement("li");
-      seta.className = "ligacao";
-      seta.setAttribute("aria-hidden", "true");
-      seta.innerHTML = '<span class="icone">arrow_downward</span>';
-      partes.push(seta);
-    }
-    const li = criarCartao(b);
-    if (novos.includes(b.id)) li.classList.add("novo");
-    partes.push(li);
-  });
-  fila.replaceChildren(...partes);
+  fila.replaceChildren(...partesDa(estado.blocos, [], novos));
+  marcarRamos();
   $("#vazio-blocos").hidden = estado.blocos.length > 0;
   for (const li of fila.querySelectorAll(".bloco:not(.novo)")) {
     const velho = antes.get(li.dataset.id);
     if (!velho) continue;
-    const dy = (velho.top - li.getBoundingClientRect().top) / vista.z; // a tela mede em pixels da tela; o translate, nos do quadro
-    if (dy) li.animate({ translate: [`0 ${dy}px`, "0 0"] }, { duration: ms(500), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    const agora = li.getBoundingClientRect();
+    const dx = (velho.left - agora.left) / vista.z, dy = (velho.top - agora.top) / vista.z; // a tela mede em pixels da tela; o translate, nos do quadro
+    if (dx || dy) li.animate({ translate: [`${dx}px ${dy}px`, "0 0"] }, { duration: ms(500), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 }
 
@@ -114,7 +193,9 @@ function desenhar(novos = []) {
 function selecionar(id, { abrirPainel = true } = {}) {
   cancelarEscolhaDeTeclas();
   selecionado = id;
-  for (const b of estado.blocos) {
+  ramoSelecionado = null;
+  marcarRamos();
+  for (const b of percorrer()) {
     const li = cartaoDe(b.id);
     if (li) atualizarCartao(li, b);
     li?.querySelector(".cartao").classList.remove("recusado");
@@ -125,7 +206,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   painel.inert = !aberto;
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = b.tipo === "gravacao" ? "Gravação" : "Ação";
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão" }[b.tipo] ?? "Ação";
   for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = parte.dataset.tipo !== b.tipo;
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;
@@ -140,7 +221,15 @@ function selecionar(id, { abrirPainel = true } = {}) {
   $("#cliques").value = b.cliques ?? "";
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
   mostrarTeclas(b);
+  if (b.tipo === "decisao") mostrarDecisao(b);
   if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
+}
+
+/** Seleciona um ramo de uma decisão: o próximo bloco do "+" entra no fim dele. */
+function selecionarRamo(id, ramo) {
+  selecionar(null);
+  ramoSelecionado = { id, ramo };
+  marcarRamos();
 }
 
 function mostrarVelocidade() {
@@ -195,6 +284,71 @@ for (const campo of [$("#segundos"), $("#cliques")]) campo.onblur = () => { camp
 for (const r of painel.querySelectorAll("[name=direcao]")) r.onchange = () => ajustar({ direcao: r.value });
 for (const r of painel.querySelectorAll("[name=botao]")) r.onchange = () => ajustar({ botao: r.value });
 $("#duplo").onchange = () => ajustar({ duplo: $("#duplo").checked });
+
+/* a decisão: as condições (por ora, só "app aberto"), a junção "e"/"ou" e o "Testar agora" */
+async function lerAbertos() {
+  try { abertos = await api().executaveis_abertos(); } catch { abertos = []; }
+}
+
+function preencherApps(campo, condicao) {
+  const nomes = condicao.app && !abertos.includes(condicao.app) ? [...abertos, condicao.app] : abertos; // o app salvo que não está aberto agora continua escolhido
+  campo.replaceChildren(new Option("Escolha um app", ""), ...nomes.map((n) => new Option(n, n)));
+  campo.value = condicao.app ?? "";
+}
+
+function criarCondicao(b, c, i) {
+  const modelo = CONDICOES[c.tipo];
+  const div = document.createElement("div");
+  div.className = "condicao";
+  div.innerHTML = `<div class="cabeca-condicao"><span class="tipo-condicao"><span class="icone" aria-hidden="true"></span><span class="titulo"></span></span>
+      <button type="button" class="remover-condicao icone" aria-label="Remover condição">close</button></div>
+    <label class="rotulo-campo">App<select class="campo"></select></label>
+    <div class="acoes-condicao"><label class="chip"><input type="checkbox">Negar</label>
+      <button type="button" class="botao testar-condicao"><span class="icone" aria-hidden="true">play_arrow</span>Testar agora</button></div>
+    <output class="resultado-teste" aria-live="polite"></output>`;
+  div.querySelector(".tipo-condicao .icone").textContent = modelo.icone;
+  div.querySelector(".tipo-condicao .titulo").textContent = modelo.titulo;
+  const campo = div.querySelector("select"), negar = div.querySelector("input"), resultado = div.querySelector(".resultado-teste");
+  preencherApps(campo, c);
+  negar.checked = c.negar;
+  const mudou = () => {
+    resultado.textContent = ""; // o resultado de antes era de outra condição
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  campo.onchange = () => { c.app = campo.value || null; mudou(); };
+  negar.onchange = () => { c.negar = negar.checked; mudou(); };
+  div.querySelector(".remover-condicao").onclick = () => {
+    b.condicoes.splice(i, 1);
+    mostrarDecisao(b);
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  div.querySelector(".testar-condicao").onclick = async () => {
+    const teste = await api().testar_condicao({ ...c });
+    if (teste.motivo) return avisar(teste.motivo, true);
+    resultado.textContent = teste.resultado ? "Verdadeiro" : "Falso";
+    resultado.dataset.valor = teste.resultado;
+  };
+  return div;
+}
+
+function mostrarDecisao(b) {
+  for (const r of painel.querySelectorAll("[name=juncao]")) r.checked = r.value === b.juncao;
+  $("#condicoes").replaceChildren(...b.condicoes.map((c, i) => criarCondicao(b, c, i)));
+  lerAbertos().then(() => {
+    if (selecionado !== b.id) return;
+    [...$("#condicoes").children].forEach((div, i) => b.condicoes[i] && preencherApps(div.querySelector("select"), b.condicoes[i]));
+  });
+}
+
+$("#adicionar-condicao").onclick = async () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "decisao") return;
+  await lerAbertos();
+  b.condicoes.push(CONDICOES.app.nova());
+  mostrarDecisao(b);
+  atualizarCartao(cartaoDe(b.id), b);
+};
+for (const r of painel.querySelectorAll("[name=juncao]")) r.onchange = () => ajustar({ juncao: r.value });
 
 /* marcar na tela: o App esconde o editor e abre o print; a página busca o resultado a cada 100 ms, como na escolha de teclas */
 let buscaDaMarcacao = null;
@@ -293,11 +447,22 @@ function centralizar({ animar = true } = {}) {
   aplicarVista(animar);
 }
 
+/** Onde o elemento está em relação à fila principal, em px do quadro (os cartões dos ramos estão dentro de outros elementos posicionados). */
+function naFila(el) {
+  let x = 0, y = 0;
+  for (; el && el !== fila; el = el.offsetParent) {
+    x += el.offsetLeft;
+    y += el.offsetTop;
+  }
+  return [x, y];
+}
+
 /** Leva a vista, se preciso, até o cartão ficar inteiro na área livre. */
 function revelar(li) {
   if (!li) return;
   const margem = 28, largura = larguraLivre(), altura = area.clientHeight;
-  const x0 = (fila.offsetLeft + li.offsetLeft) * vista.z + vista.x, y0 = (fila.offsetTop + li.offsetTop) * vista.z + vista.y;
+  const [lx, ly] = naFila(li);
+  const x0 = lx * vista.z + vista.x, y0 = ly * vista.z + vista.y;
   const x1 = x0 + li.offsetWidth * vista.z, y1 = y0 + li.offsetHeight * vista.z;
   const ajuste = (a, b, tam) => (b - a > tam - 2 * margem ? (tam - (a + b)) / 2 : a < margem ? margem - a : b > tam - margem ? tam - margem - b : 0);
   const dx = ajuste(x0, x1, largura), dy = ajuste(y0, y1, altura);
@@ -326,7 +491,7 @@ area.addEventListener("wheel", (evento) => {
 
 /* arrastar o fundo move a vista */
 area.addEventListener("pointerdown", (evento) => {
-  if (evento.button !== 0 || evento.target.closest(".bloco")) return;
+  if (evento.button !== 0 || evento.target.closest(".cartao, .rotulo-ramo, .vazio-ramo")) return;
   let x = evento.clientX, y = evento.clientY;
   area.classList.add("movendo");
   area.setPointerCapture(evento.pointerId);
@@ -361,7 +526,7 @@ function listaDe(caminho) {
 }
 
 fila.addEventListener("pointerdown", (evento) => {
-  const li = evento.target.closest(".bloco");
+  const li = evento.target.closest(".cartao")?.closest(".bloco"); // pegar pelo ramo ou pelas linhas não arrasta a decisão
   if (evento.button !== 0 || arrasto || !li || evento.target.closest(".mais-bloco")) return;
   arrasto = { li, id: Number(li.dataset.id), x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
   document.addEventListener("pointermove", moverArrasto);
@@ -392,20 +557,23 @@ function atualizarArrasto() {
   if (a.alvo.marca) Object.assign(marcador.style, { left: `${a.alvo.marca.left}px`, width: `${a.alvo.marca.width}px`, top: `${a.alvo.marca.top}px` });
 }
 
-/** A fila mais perto do ponto e o índice onde o cartão entra nela (sem contar o próprio cartão). */
+/** A fila mais perto do ponto (nunca uma de dentro do próprio cartão) e o índice onde o cartão entra nela (sem contar o próprio cartão). */
 function alvoDeSoltura(wx, wy) {
-  const filas = [...document.querySelectorAll("[data-fila]")];
-  const distancia = (f) => (wy < f.offsetTop ? f.offsetTop - wy : wy > f.offsetTop + f.offsetHeight ? wy - f.offsetTop - f.offsetHeight : 0);
-  const el = filas.reduce((a, b) => (distancia(b) < distancia(a) ? b : a));
+  const filas = [...document.querySelectorAll("[data-fila]")].filter((f) => !arrasto.li.contains(f));
+  const distancia = (f) => {
+    const [x, y] = naFila(f);
+    return Math.hypot(Math.max(x - wx, 0, wx - x - f.offsetWidth), Math.max(y - wy, 0, wy - y - f.offsetHeight));
+  };
+  const el = filas.reduce((a, b) => (distancia(b) <= distancia(a) ? b : a)); // num empate vence a de dentro: vem depois no documento
+  const [ex] = naFila(el);
   const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => li !== arrasto.li);
-  const meio = (li) => el.offsetTop + li.offsetTop + li.offsetHeight / 2;
-  const achado = cartoesDaFila.findIndex((li) => wy < meio(li));
+  const topo = (li) => naFila(li)[1], fim = (li) => topo(li) + li.offsetHeight;
+  const achado = cartoesDaFila.findIndex((li) => wy < topo(li) + li.offsetHeight / 2);
   const indice = achado < 0 ? cartoesDaFila.length : achado;
   let marca = null;
   if (cartoesDaFila.length) {
-    const fim = (li) => el.offsetTop + li.offsetTop + li.offsetHeight, topo = (li) => el.offsetTop + li.offsetTop;
     const y = indice === 0 ? topo(cartoesDaFila[0]) - 23 : indice === cartoesDaFila.length ? fim(cartoesDaFila[indice - 1]) + 23 : (fim(cartoesDaFila[indice - 1]) + topo(cartoesDaFila[indice])) / 2;
-    marca = { left: el.offsetLeft - 12, width: el.offsetWidth + 24, top: y - 2 };
+    marca = { left: ex - 12, width: el.offsetWidth + 24, top: y - 2 };
   }
   const caminho = JSON.parse(el.dataset.fila);
   const atual = listaDe(caminho).findIndex((b) => b.id === arrasto.id);
@@ -444,8 +612,9 @@ function soltarArrasto(evento, cancelar = false) {
   for (const f of document.querySelectorAll("[data-fila]")) f.classList.remove("alvo-queda");
   const desfeito = cancelar || evento?.type === "pointercancel";
   if (!desfeito && a.alvo?.mudou) {
-    const origem = estado.blocos.findIndex((b) => b.id === a.id), [movido] = estado.blocos.splice(origem, 1);
-    listaDe(a.alvo.caminho).splice(a.alvo.indice, 0, movido);
+    const destino = listaDe(a.alvo.caminho), { lista, indice } = achar(a.id); // o destino antes de tirar o cartão: o caminho conta posições
+    const [movido] = lista.splice(indice, 1);
+    destino.splice(a.alvo.indice, 0, movido);
     a.li.classList.remove("arrastando");
     desenhar(); // o FLIP parte de onde o cartão foi solto
     return;
@@ -469,30 +638,42 @@ document.addEventListener("keydown", (evento) => {
 }, true);
 
 /* adicionar, duplicar e apagar */
-function adicionar(bloco, { abrirPainel = false } = {}) {
-  const indice = selecionado === null ? estado.blocos.length : estado.blocos.findIndex((b) => b.id === selecionado) + 1;
-  const novo = comId(bloco);
-  estado.blocos.splice(indice, 0, novo);
+function adicionar(modelo, { abrirPainel = false } = {}) {
+  let lista = estado.blocos, indice = lista.length; // sem seleção, no fim do fluxo
+  if (selecionado !== null) {
+    const achado = achar(selecionado);
+    [lista, indice] = [achado.lista, achado.indice + 1]; // abaixo do selecionado, na fila dele
+  } else if (ramoSelecionado) {
+    lista = bloco(ramoSelecionado.id)[ramoSelecionado.ramo];
+    indice = lista.length;
+  }
+  const novo = comId(modelo);
+  lista.splice(indice, 0, novo);
   desenhar([novo.id]);
   selecionar(novo.id, { abrirPainel: abrirPainel || !painel.inert }); // clicar no cartão é que abre o painel; adicionar em sequência não o abre a cada bloco
   revelar(cartaoDe(novo.id));
 }
 
 function duplicar(id) {
-  const indice = estado.blocos.findIndex((b) => b.id === id);
-  const copia = comId({ ...estado.blocos[indice] });
-  estado.blocos.splice(indice + 1, 0, copia);
+  const { bloco: original, lista, indice } = achar(id);
+  const copia = comId(structuredClone(semIds(original))); // cópia funda: as condições e os ramos de uma não são os da outra
+  lista.splice(indice + 1, 0, copia);
   desenhar([copia.id]);
   selecionar(selecionado === null ? null : copia.id, { abrirPainel: !painel.inert });
 }
 
 async function apagar(id) {
+  const original = bloco(id);
+  if (!original) return;
+  if (original.tipo === "decisao" && (original.entao.length || original.senao.length) && await abrir(modalApagarDecisao) !== "ok") return;
   const li = cartaoDe(id);
   if (li) {
     await li.animate({ opacity: [1, 0], transform: ["none", "scale(.9)"] }, { duration: ms(250), easing: "ease-in-out", fill: "forwards" }).finished;
   }
-  estado.blocos = estado.blocos.filter((b) => b.id !== id);
-  if (selecionado === id) selecionar(null);
+  const achado = achar(id);
+  if (!achado) return;
+  achado.lista.splice(achado.indice, 1);
+  if (selecionado !== null && !bloco(selecionado) || ramoSelecionado && !bloco(ramoSelecionado.id)) selecionar(null); // o apagado, ou algo dentro dele, estava selecionado
   desenhar();
 }
 
@@ -567,7 +748,7 @@ $("#abrir-menu").onclick = (evento) => abrirMenu(evento.currentTarget, [
   { icone: "delete_sweep", titulo: "Descartar", acao: descartar, destrutiva: true },
 ]);
 
-/* a torre de blocos: Ações e Gravações estão ativas por enquanto */
+/* a torre de blocos: Decisões, Ações e Gravações estão ativas por enquanto */
 let versaoDaTorre = 0;
 
 function abrirTorre() {
@@ -594,7 +775,7 @@ async function fecharTorre({ foco = false } = {}) {
 
 function mostrarCategorias() {
   torre.querySelector(".categorias").hidden = false;
-  torre.querySelector(".gravacoes").hidden = torre.querySelector(".acoes").hidden = true;
+  for (const lista of torre.querySelectorAll("[data-de]")) lista.hidden = true;
 }
 
 botaoMais.onclick = () => (torre.matches(":popover-open") && !torre.classList.contains("saindo") ? fecharTorre() : abrirTorre());
@@ -608,12 +789,13 @@ torre.querySelector("[data-categoria=gravacoes]").onclick = async () => {
 };
 for (const voltar of torre.querySelectorAll(".voltar")) {
   voltar.onclick = () => {
-    const categoria = voltar.closest(".acoes") ? "acoes" : "gravacoes";
+    const categoria = voltar.closest("[data-de]").dataset.de;
     mostrarCategorias();
     torre.querySelector(`[data-categoria=${categoria}]`).focus();
   };
 }
-$("#lista-acoes").replaceChildren(...Object.entries(ACOES).map(([tipo, { oferta, novo }]) => {
+/** As opções de uma categoria da torre: cada uma adiciona o bloco novo e fecha a torre. */
+const ofertasDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo }]) => {
   const opcao = document.createElement("button");
   opcao.type = "button";
   opcao.className = "opcao";
@@ -626,7 +808,14 @@ $("#lista-acoes").replaceChildren(...Object.entries(ACOES).map(([tipo, { oferta,
     adicionar(novo(), { abrirPainel: tipo !== "print" });
   };
   return opcao;
-}));
+});
+$("#lista-acoes").replaceChildren(...ofertasDe(ACOES));
+$("#lista-decisoes").replaceChildren(...ofertasDe(DECISOES));
+torre.querySelector("[data-categoria=decisoes]").onclick = () => {
+  torre.querySelector(".categorias").hidden = true;
+  torre.querySelector(".decisoes").hidden = false;
+  $("#lista-decisoes .opcao").focus();
+};
 torre.querySelector("[data-categoria=acoes]").onclick = () => {
   torre.querySelector(".categorias").hidden = true;
   torre.querySelector(".acoes").hidden = false;
@@ -665,7 +854,7 @@ async function lerGravacoes() {
   $("#lista-gravacoes").hidden = !gravacoes.length;
   $("#busca-gravacoes").hidden = !gravacoes.length;
   $("#sem-gravacoes").hidden = gravacoes.length > 0;
-  for (const b of estado.blocos) {
+  for (const b of percorrer()) {
     const li = cartaoDe(b.id);
     if (li) atualizarCartao(li, b);
   }
@@ -691,7 +880,9 @@ campoNome.onkeydown = (evento) => { if (evento.key === "Enter") salvar(); };
 
 /* salvar, descartar e fechar */
 function destacar(caminho) {
-  const li = cartaoDe(estado.blocos[caminho[0]]?.id);
+  let b = estado.blocos[caminho[0]]; // [2, "entao", 0]: o bloco 2, o ramo dele e o bloco 0 do ramo
+  for (let i = 1; b && i < caminho.length; i += 2) b = b[caminho[i]]?.[caminho[i + 1]];
+  const li = cartaoDe(b?.id);
   if (!li) return;
   li.querySelector(".cartao").classList.add("recusado");
   revelar(li);
@@ -726,6 +917,10 @@ function descartar() {
   if (!sujo()) return api().fechar_editor();
   return abrir(modalDescartar).then((resposta) => resposta === "ok" && api().fechar_editor());
 }
+modalApagarDecisao.querySelector("form").onsubmit = (evento) => {
+  evento.preventDefault();
+  modalApagarDecisao.close("ok");
+};
 modalDescartar.querySelector("form").onsubmit = (evento) => {
   evento.preventDefault();
   modalDescartar.close("ok");
@@ -752,7 +947,7 @@ addEventListener("keydown", (evento) => {
     if (cancelarEscolhaDeTeclas()) mostrarTeclas(bloco(selecionado));
     else if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
-    else if (selecionado !== null) selecionar(null);
+    else if (selecionado !== null || ramoSelecionado) selecionar(null);
   } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {
     apagar(selecionado);
   }
@@ -760,7 +955,7 @@ addEventListener("keydown", (evento) => {
 document.addEventListener("pointerdown", (evento) => {
   if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
-  if (selecionado !== null && !evento.target.closest(".bloco, #painel, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
+  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));
@@ -777,7 +972,7 @@ async function iniciar() {
   estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null };
   campoNome.value = dados.nome;
   mostrarIcone();
-  await lerGravacoes().catch(() => { existentes = new Set(estado.blocos.map((b) => b.nome)); });
+  await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); });
   desenhar();
   centralizar({ animar: false });
   nenhumaAlteracao = serializar();

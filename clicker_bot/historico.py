@@ -47,6 +47,7 @@ class Registro:
         self._acordar, self._parar = Event(), Event()
         self._arquivos = deque()  # (nome, bytes) das fotos que ainda existem, da mais antiga
         self._n = 0
+        self._linhas = []  # as decisões da execução, gravadas no execucao.json ao terminar
         self._ultima = None  # tempo da última foto tentada
         self._atual = None  # nome da última foto que deu certo: a que recebe os cliques
         self.thread = None
@@ -59,6 +60,12 @@ class Registro:
         if self._fotos:
             self._fila.put((self._tempo(), x, y))
             self._acordar.set()
+
+    def decisao(self, condicoes, resultado, ramo):
+        """Anota uma decisão: só guarda na memória, como `clique`."""
+        nome = "ENTÃO" if ramo == "entao" else "SENÃO"
+        verdade = "verdadeiro" if resultado else "falso"
+        self._linhas.append({"tempo": self._tempo(), "texto": f"Decisão: {condicoes} → {verdade}, seguiu pelo {nome}", "resultado": resultado, "ramo": ramo})
 
     def passo(self):
         """Fotografa se passou 1 s ou se houve clique (e a última foto tem mais de 1/FOTOS_POR_SEGUNDO s), e anota os cliques."""
@@ -121,7 +128,8 @@ class Registro:
                     "duracao": self._tempo(),
                     "resultado": resultado,
                     "motivo": motivo,
-                },
+                }
+                | ({"linhas": self._linhas} if self._linhas else {}),
             )
         self._historico.encerrar(self.id)
 
@@ -262,6 +270,15 @@ class Historico:
                 else:
                     fotos[nome] = {"arquivo": nome, "tempo": dados["tempo"], "area": dados["area"], "cliques": []}
         return sorted((f for f in fotos.values() if (pasta / f["arquivo"]).is_file()), key=lambda f: f["tempo"])
+
+    def linhas(self, id):
+        """As decisões da execução (o que `Registro.decisao` anotou); vazio se não há ou o arquivo está danificado."""
+        pasta = self._de(id)
+        if pasta:
+            with suppress(OSError, ValueError, KeyError, TypeError):
+                linhas = json.loads((pasta / "execucao.json").read_text(encoding="utf-8")).get("linhas", [])
+                return [l for l in linhas if isinstance(l, dict) and isinstance(l.get("texto"), str)]
+        return []
 
     def foto(self, id, arquivo):
         pasta = self._de(id)

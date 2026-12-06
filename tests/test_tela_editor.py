@@ -102,7 +102,7 @@ def test_gravacao_que_nao_existe_mais_aparece_marcada_no_cartao(abrir_editor, cr
 # ---- a torre do "+" ----
 
 
-def test_o_mais_abre_a_torre_com_as_cinco_categorias_e_so_acoes_e_gravacoes_estao_ativas(abrir_editor, criar):
+def test_o_mais_abre_a_torre_com_as_cinco_categorias_e_so_variaveis_e_lacos_faltam(abrir_editor, criar):
     criar("a")
     pagina = pronto(abrir_editor())
     pagina.get_by_role("button", name="Adicionar bloco").click()
@@ -111,9 +111,9 @@ def test_o_mais_abre_a_torre_com_as_cinco_categorias_e_so_acoes_e_gravacoes_esta
     assert [t.strip() for t in torre.get_by_role("menuitem").all_inner_texts()] == [
         "call_split\nDecisões", "data_object\nVariáveis", "repeat\nLaços", "touch_app\nAções", "ads_click\nGravações",
     ]
-    for categoria in ("decisoes", "variaveis", "lacos"):
+    for categoria in ("variaveis", "lacos"):
         expect(torre.locator(f"[data-categoria={categoria}]")).to_be_disabled()
-    for categoria in ("acoes", "gravacoes"):
+    for categoria in ("decisoes", "acoes", "gravacoes"):
         expect(torre.locator(f"[data-categoria={categoria}]")).to_be_enabled()
 
 

@@ -54,6 +54,8 @@ class DispositivoFalso:
         self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
         self.prints = []  # arquivos que `guardar_print` recebeu
         self.imagem = b"png"  # o que `guardar_print` grava: a tela de agora, para marcar
+        self.abertos = []  # nomes dos executáveis com janela aberta agora (minimizada ou não)
+        self.falhar_ao_listar = False
 
     def agora(self):
         return self.relogio
@@ -100,6 +102,11 @@ class DispositivoFalso:
         self.prints.append(arquivo)
         arquivo.write_bytes(self.imagem)
         return [0, 0, *self.tela]
+
+    def executaveis_abertos(self):
+        if self.falhar_ao_listar:
+            raise OSError("o Windows não listou as janelas")
+        return list(self.abertos)
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self.atalhos, self.ao_atalho = atalhos, ao_atalho
@@ -221,11 +228,20 @@ def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador):
     return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos)
 
 
+def todos(blocos):
+    """Os blocos da fila e, dentro deles, os dos ramos e laços."""
+    for bloco in blocos:
+        yield bloco
+        for fila in ("entao", "senao", "blocos") if isinstance(bloco, dict) else ():
+            if isinstance(bloco.get(fila), list):
+                yield from todos(bloco[fila])
+
+
 def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resolucao=None):
     """Salva um fluxo como o editor faria, com `itens` ({"nome", "velocidade", "ciclos"}) viram blocos de gravação. As gravações
     que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados."""
     blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
-    for bloco in blocos if isinstance(blocos, list) else ():
+    for bloco in todos(blocos) if isinstance(blocos, list) else ():
         arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
         if arquivo and not arquivo.exists():
             arquivo.parent.mkdir(exist_ok=True)

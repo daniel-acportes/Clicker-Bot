@@ -85,6 +85,17 @@
       <input type="number" id="cliques" class="campo" min="1" max="99" step="1" inputmode="numeric">
       <p class="dica">A roda rola onde o cursor estiver.</p>
     </div>
+    <div data-tipo="decisao" hidden>
+      <span class="rotulo-campo">Condições</span>
+      <div id="condicoes" class="condicoes"></div>
+      <button type="button" id="adicionar-condicao" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar condição</button>
+      <span class="rotulo-campo">Juntar as condições</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="juncao" value="e">E</label>
+        <label class="chip"><input type="radio" name="juncao" value="ou">Ou</label>
+      </div>
+      <p class="dica">Com “E”, todas precisam ser verdadeiras. Com “Ou”, basta uma. A decisão segue pelo ENTÃO se o teste der verdadeiro e pelo SENÃO se der falso.</p>
+    </div>
     <div data-tipo="print" hidden>
       <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta.</p>
     </div>
@@ -102,21 +113,28 @@
 
   <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
     <div class="categorias">
-      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" disabled style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" disabled style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" disabled style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
       <hr>
       <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
     </div>
-    <div class="acoes" hidden>
+    <div class="decisoes" data-de="decisoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Decisões</strong>
+      </div>
+      <div id="lista-decisoes" class="salvas"></div>
+    </div>
+    <div class="acoes" data-de="acoes" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Ações</strong>
       </div>
       <div id="lista-acoes" class="salvas"></div>
     </div>
-    <div class="gravacoes" hidden>
+    <div class="gravacoes" data-de="gravacoes" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Gravações</strong>
@@ -158,6 +176,21 @@
         <button type="button" class="botao cancelar">Cancelar</button>
         <button type="button" class="botao descartar-alteracoes">Descartar</button>
         <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="apagar-decisao" class="perigo" aria-labelledby="titulo-apagar-decisao">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-apagar-decisao">Apagar a decisão</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Os blocos que estão nos ramos desta decisão também serão apagados.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Apagar</button>
       </footer>
     </form>
   </dialog>

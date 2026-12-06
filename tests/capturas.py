@@ -37,7 +37,7 @@ def segurar(seletor, destino, titulo=False):
 
 
 def card(nome):
-    return lambda pagina: pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}')) .selecionar-bloco").click()
+    return lambda pagina: pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}')) .selecionar-bloco").first.click()
 
 
 def menu_do_cartao(nome):
@@ -74,6 +74,10 @@ EDITOR = {
     "editor-torre-acoes": None,
     "editor-acoes": "Fechamento do dia",
     "editor-clique": "Fechamento do dia",
+    "editor-torre-decisoes": None,
+    "editor-decisao": "Fechamento do dia",
+    "editor-decisao-ramo": "Fechamento do dia",
+    "editor-apagar-decisao": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -97,6 +101,14 @@ COM_CLIQUE = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.blocos.push(comId({ tipo: "clique", botao: "right", duplo: true, x: 640, y: 300 }));
       estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
 )
+COM_DECISAO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { const g = (nome, velocidade = 1, ciclos = 1) => comId({ tipo: "gravacao", nome, velocidade, ciclos });
+      estado.blocos.splice(1, 0, comId({ tipo: "decisao", juncao: "ou", condicoes: [{ tipo: "app", app: "excel.exe", negar: false }, { tipo: "app", app: "outlook.exe", negar: true }],
+        entao: [g("Relatório", 1, 2), comId({ tipo: "esperar", segundos: 1.5 })], senao: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
+DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
 SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
 EDITOR_TELAS = {
     "editor-vazio": [],
@@ -105,6 +117,10 @@ EDITOR_TELAS = {
     "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
     "editor-acoes": [COM_ACOES, card("Teclas")],
     "editor-clique": [COM_CLIQUE, card("Clique")],
+    "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
+    "editor-decisao": [COM_DECISAO, card("Decisão")],
+    "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],
+    "editor-apagar-decisao": [COM_DECISAO, menu_do_cartao("Decisão"), ".acao.destrutiva"],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],
@@ -187,6 +203,7 @@ JANELAS = {
     "renomear-particao": "renomear-particao",
     "excluir": "excluir",
     "icone": "editor-icone",
+    "apagar-decisao": "editor-apagar-decisao",
     "fechar-editor": "editor-fechar",
     "descartar-editor": "editor-descartar",
     "marcar": "marcar",

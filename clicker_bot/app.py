@@ -217,13 +217,63 @@ ACOES = {
 }
 
 
+# tipo da condição -> (confere os campos que sobram sem "tipo" e "negar", o que dizer quando está incompleta, como ela se descreve no histórico).
+# Uma condição nova entra aqui e ganha o `_condicao_<tipo>` que a avalia, no App.
+CONDICOES = {
+    "app": (
+        lambda r: r.keys() == {"app"} and type(r["app"]) is str and 0 < len(r["app"]) <= 260,
+        "Escolha o app da condição.",
+        lambda c: f"{c['app']} {'não ' if c['negar'] else ''}aberto",
+    ),
+}
+JUNCOES = {"e": all, "ou": any}
+
+
+def condicao_valida(condicao):
+    if not isinstance(condicao, dict) or condicao.get("tipo") not in CONDICOES or type(condicao.get("negar")) is not bool:
+        return False
+    return CONDICOES[condicao["tipo"]][0]({k: v for k, v in condicao.items() if k not in ("tipo", "negar")})
+
+
+def motivo_da_condicao(condicao):
+    """Por que a condição não serve, ou None."""
+    if condicao_valida(condicao):
+        return None
+    if isinstance(condicao, dict) and condicao.get("tipo") in CONDICOES and type(condicao.get("negar")) is bool:
+        return CONDICOES[condicao["tipo"]][1]
+    return "A condição não está no formato esperado."
+
+
+def motivo_da_decisao(bloco):
+    """Por que a decisão (só os campos dela, sem os ramos) não serve, ou None."""
+    if bloco.get("juncao") not in JUNCOES or not isinstance(bloco.get("condicoes"), list):
+        return "A decisão não está no formato esperado."
+    if not bloco["condicoes"]:
+        return "Adicione ao menos uma condição à decisão."
+    return next(filter(None, map(motivo_da_condicao, bloco["condicoes"])), None)
+
+
 def bloco_valido(bloco):
     if not isinstance(bloco, dict):
         return False
     resto = {k: v for k, v in bloco.items() if k != "tipo"}
+    if bloco.get("tipo") == "decisao":
+        return (
+            resto.keys() == {"juncao", "condicoes", "entao", "senao"}
+            and motivo_da_decisao(bloco) is None
+            and all(type(bloco[f]) is list and all(bloco_valido(b) for b in bloco[f]) for f in ("entao", "senao"))
+        )
     if bloco.get("tipo") in ACOES:
         return ACOES[bloco["tipo"]][0](resto)
     return bloco.get("tipo") == "gravacao" and item_valido(resto)
+
+
+def arredondar(blocos):
+    """A fila com a velocidade das gravações, em qualquer profundidade, em passos de 0,1."""
+    return [
+        b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b | {f: arredondar(b[f]) for f in FILAS if f in b}
+        for b in blocos
+    ]
 
 
 def blocos_de(blocos, tipo):
@@ -620,6 +670,10 @@ class App:
         """As fotos da execução por tempo: {arquivo, tempo, area, cliques: [[x, y], ...]}."""
         return self._historico.fotos(id)
 
+    def linhas_da_execucao(self, id):
+        """As decisões da execução, na ordem: {tempo, texto, resultado, ramo ("entao" ou "senao")}."""
+        return self._historico.linhas(id)
+
     def foto(self, id, arquivo):
         """A foto como "data:image/jpeg;base64,...", ou None."""
         return self._historico.foto(id, arquivo)
@@ -802,7 +856,7 @@ class App:
                 return
             tipo, nome = self._selecao
             ponto, comeco = None, (0, 0)
-            if tipo == "fluxo":
+            if tipo == "fluxo" and next(blocos_de(passos, "decisao"), None) is None:  # com decisão, o fluxo sempre começa do começo
                 ponto = self._pontos / f"{nome}.json"
                 achado = self._ler_ponto(ponto, len(passos), repeticao)
                 if achado and continuar is None:
@@ -1127,6 +1181,30 @@ class App:
             return {"original": None, "nome": "", "icone": ICONES_PADRAO["fluxo"], "blocos": []}
         return {"original": original, "nome": original, "icone": fluxo["icone"], "blocos": fluxo["blocos"]} | ({"resolucao": fluxo["resolucao"]} if "resolucao" in fluxo else {})
 
+    def executaveis_abertos(self):
+        """Os nomes dos executáveis com janela aberta agora, sem repetir e em ordem alfabética; vazio se o Windows não os lista."""
+        try:
+            nomes = self._dispositivo.executaveis_abertos()
+        except Exception:
+            return []
+        return sorted(set(nomes), key=str.casefold)
+
+    def testar_condicao(self, condicao):
+        """"Testar agora": esconde o editor, avalia a condição (como ela está, com a negação) e o mostra de novo. Devolve {"resultado": bool}
+        ou {"motivo"}, se a condição está incompleta, não dá para testar agora ou a avaliação falhou."""
+        if motivo := motivo_da_condicao(condicao):
+            return {"motivo": motivo}
+        with self._trava:
+            if self._etapas is not None or self._execucao or self._marcando:
+                return {"motivo": "Não dá para testar durante uma gravação, execução ou marcação."}
+            self._editor("esconder")
+            try:
+                return {"resultado": self._avaliar(condicao)}
+            except Exception:
+                return {"motivo": "Não foi possível testar a condição."}
+            finally:
+                self._editor("mostrar")
+
     def fechar_editor(self):
         """Fecha o editor (a página já perguntou o que fazer com as alterações). Vale chamar mais de uma vez."""
         with self._trava:
@@ -1148,6 +1226,33 @@ class App:
             self._notificar("fluxos", None)
         return motivo
 
+    def _recusar_blocos(self, blocos, caminho):
+        """O motivo de recusar a fila `blocos` (que está em `caminho`, como em `salvar_fluxo`), ou None. Devolve {"motivo", "caminho"}
+        para o problema de um bloco e um texto para o que não tem bloco."""
+        for i, bloco in enumerate(blocos):
+            aqui = [*caminho, i]
+            if isinstance(bloco, dict) and bloco.get("tipo") == "decisao":
+                forma = {k for k in bloco if k != "tipo"} == {"juncao", "condicoes", "entao", "senao"} and type(bloco["entao"]) is list and type(bloco["senao"]) is list
+                if not forma:
+                    return "Um dos blocos do fluxo não está no formato esperado."
+                if motivo := motivo_da_decisao(bloco):
+                    return {"motivo": motivo, "caminho": aqui}
+                for ramo in ("entao", "senao"):
+                    if recusa := self._recusar_blocos(bloco[ramo], [*aqui, ramo]):
+                        return recusa
+                continue
+            if isinstance(bloco, dict) and bloco.get("tipo") in ACOES:
+                if not bloco_valido(bloco):
+                    return {"motivo": ACOES[bloco["tipo"]][1], "caminho": aqui}
+                continue
+            if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
+                return "Um dos blocos do fluxo não está no formato esperado."
+            if not bloco_valido(bloco):
+                return {"motivo": f"{bloco['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.", "caminho": aqui}
+            arquivo = self._arquivo(bloco["nome"])
+            if not arquivo or not arquivo.is_file():
+                return {"motivo": f"A gravação {bloco['nome']} não existe mais.", "caminho": aqui}
+
     def _salvar_fluxo(self, nome, blocos, original, icone, resolucao):
         if not isinstance(nome, str):
             return motivo_do_nome("", "o fluxo")
@@ -1158,18 +1263,8 @@ class App:
             return motivo
         if not isinstance(blocos, list) or not blocos:
             return "Adicione ao menos uma gravação ao fluxo."
-        for i, bloco in enumerate(blocos):
-            if isinstance(bloco, dict) and bloco.get("tipo") in ACOES:
-                if not bloco_valido(bloco):
-                    return {"motivo": ACOES[bloco["tipo"]][1], "caminho": [i]}
-                continue
-            if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
-                return "Um dos blocos do fluxo não está no formato esperado."
-            if not bloco_valido(bloco):
-                return {"motivo": f"{bloco['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.", "caminho": [i]}
-            arquivo = self._arquivo(bloco["nome"])
-            if not arquivo or not arquivo.is_file():
-                return {"motivo": f"A gravação {bloco['nome']} não existe mais.", "caminho": [i]}
+        if recusa := self._recusar_blocos(blocos, []):
+            return recusa
         if tem_pontos(blocos):
             if not resolucao_valida(resolucao):
                 return "Marque os pontos de novo: a resolução da tela em que foram marcados se perdeu."
@@ -1184,7 +1279,7 @@ class App:
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
-            blocos = [b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b for b in blocos]
+            blocos = arredondar(blocos)
             dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {})
             destino = self._fluxos / f"{nome}.json"
             if original is None:
@@ -2046,6 +2141,8 @@ class App:
             return self._gravacao(bloco, ex)
         if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
             return True
+        if bloco["tipo"] == "decisao":
+            return self._decisao(bloco, ex)
         if bloco["tipo"] == "esperar":
             self._dispositivo.esperar(self._dispositivo.agora() + bloco["segundos"], ex.interromper)
             ex.avancou = ex.interromper.is_set()  # o avançar encerra a espera
@@ -2054,6 +2151,30 @@ class App:
         ex.interromper.clear()  # um avançar fora de uma espera não faz nada; só depois confere `_parar`: um parar simultâneo acende o evento de novo
         ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
         return ex.parar.is_set()
+
+    def _decisao(self, bloco, ex):
+        """Avalia as condições, anota a decisão no histórico e executa o ramo escolhido. Devolve True se a execução acabou."""
+        verdadeiro = JUNCOES[bloco["juncao"]](self._avaliar(c) for c in bloco["condicoes"])
+        ramo = "entao" if verdadeiro else "senao"
+        if self._registro:
+            juntar = f" {bloco['juncao']} "
+            texto = juntar.join(CONDICOES[c["tipo"]][2](c) for c in bloco["condicoes"])
+            self._registro.decisao(texto, verdadeiro, ramo)
+        ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
+        for filho in bloco[ramo]:
+            if ex.avancou:
+                self._depois_de_avancar(ex)
+            if self._bloco(filho, ex):
+                return True
+        return False
+
+    def _avaliar(self, condicao):
+        """O valor da condição agora, já com a negação. Uma condição nova ganha o seu `_condicao_<tipo>` (e entra em CONDICOES)."""
+        return bool(getattr(self, f"_condicao_{condicao['tipo']}")(condicao)) != condicao["negar"]
+
+    def _condicao_app(self, condicao):
+        """O executável está aberto (com janela, mesmo minimizada), sem diferenciar maiúsculas?"""
+        return condicao["app"].casefold() in {n.casefold() for n in self._dispositivo.executaveis_abertos()}
 
     def _acao_clique(self, bloco, ex):
         if bloco["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre um bloco e outro, como nas gravações

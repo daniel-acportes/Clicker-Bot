@@ -44,6 +44,7 @@ MOVER, RODA, RODA_H, VIRTUAL, ABSOLUTO = 0x1, 0x800, 0x1000, 0x4000, 0x8000
 TECLA_ESTENDIDA, TECLA_SOLTA, TECLA_UNICODE = 0x1, 0x2, 0x4
 
 
+PROCESSO_LEITURA_LIMITADA = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: basta para o nome, e vale até para processos elevados
 SM_CMONITORS, MONITOR_PRINCIPAL = 80, 1
 DM_BITSPERPEL, DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY = 0x40000, 0x80000, 0x100000, 0x400000
 CDS_FULLSCREEN = 0x4  # temporária: não vai para o registro
@@ -261,6 +262,29 @@ class Dispositivo:
             finally:
                 tela.Dispose()
         return [x, y, largura, altura]
+
+    def executaveis_abertos(self):
+        """Os nomes (só o arquivo, como "notepad.exe") dos executáveis que têm janela visível, mesmo minimizada."""
+        nomes, kernel32 = set(), ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def janela(hwnd, _):
+            if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd):  # sem título são janelas de apoio
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                processo = kernel32.OpenProcess(PROCESSO_LEITURA_LIMITADA, False, pid.value)
+                if processo:
+                    caminho, tamanho = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                    if kernel32.QueryFullProcessImageNameW(processo, 0, caminho, ctypes.byref(tamanho)):
+                        nomes.add(Path(caminho.value).name)
+                    kernel32.CloseHandle(processo)
+            return True
+
+        user32.EnumWindows(janela, 0)
+        return sorted(nomes)
 
     def documentos(self):
         """A pasta Documentos do usuário, onde quer que o Windows a tenha posto (OneDrive, outro disco)."""

@@ -83,6 +83,7 @@ EDITOR = {
     "editor-laco-ate": "Fechamento do dia",
     "editor-variaveis": "Fechamento do dia",
     "editor-variavel-nova": "Fechamento do dia",
+    "editor-variavel-array": "Fechamento do dia",
     "editor-variavel-condicao": "Fechamento do dia",
     "editor-variavel-hora": "Fechamento do dia",
     "editor-icone": None,
@@ -128,7 +129,9 @@ COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
         { nome: "limite", tipo: "int", regra: "fixo", valor: 5 },
         { nome: "prazo", tipo: "date", regra: "progressivo", inicial: "hoje", passo: 7, limite: "31/12/26" },
         { nome: "saida", tipo: "time", regra: "regressivo", inicial: "18:00:00", passo: 15, unidade: "minutos", limite: null },
-        { nome: "cliente", tipo: "string", regra: "fixo", valor: "Maria" }];
+        { nome: "cliente", tipo: "string", regra: "fixo", valor: "Maria" },
+        { nome: "turnos", tipo: "int", regra: "lista", itens: [2, 3, 6, 4, 8, 1] },
+        { nome: "roda", tipo: "int", regra: "percorrer", array: "turnos", ordem: "aleatorio" }];
       estado.blocos.splice(1, 0, comId({ tipo: "texto", texto: "Item {contador}" }), comId({ tipo: "proximo", variavel: "contador" }),
         comId({ tipo: "decisao", juncao: "e", condicoes: [{ tipo: "variavel", variavel: "contador", operador: "≥", outra: "limite", negar: false }], entao: [], senao: [] }));
       desenhar(); centralizar({ animar: false }); }"""
@@ -155,6 +158,7 @@ EDITOR_TELAS = {
     "editor-laco-ate": [COM_LACO, card("Repetir até")],
     "editor-variaveis": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS],
     "editor-variavel-nova": [COM_VARIAVEIS, NOVA_VARIAVEL, ("#variavel-nome", "contador"), lambda pagina: pagina.get_by_role("button", name="Salvar variável").click()],
+    "editor-variavel-array": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS, lambda pagina: (pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Lista").check()), ("#variavel-nome", "pares"), ("#v-itens", "2\n4\n6")],
     "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
     "editor-variavel-hora": [COM_VARIAVEIS, NOVA_VARIAVEL, lambda pagina: pagina.get_by_label("Tipo", exact=True).select_option("time"), ("#variavel-nome", "abertura")],
     "editor-icone": ["#trocar-icone"],

@@ -350,6 +350,7 @@ body[data-painel] #torre { right: 392px; }
 #form-variavel label.rotulo-campo { margin-bottom: 0; }
 #form-variavel .campo { margin-top: 6px; }
 #form-variavel select.campo { appearance: auto; }
+#form-variavel textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
 #form-variavel select.campo option { background: var(--option-bg-color); color: var(--text-color); }
 .erro-variavel:empty { display: none; }
 .erro-variavel, .recusa-variavel { display: block; margin: 0 0 12px; }

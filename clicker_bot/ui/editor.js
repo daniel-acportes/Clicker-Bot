@@ -135,7 +135,7 @@ const CONDICOES = {
     ligar(div, c, mudou) {
       const [nome, outra] = [".var-nome", ".var-outra"].map((q) => div.querySelector(q)), operador = div.querySelector(".var-operador"), valor = div.querySelector(".var-valor");
       const escolher = (campo, escolhida) => {
-        campo.replaceChildren(new Option("Escolha a variável", ""), ...estado.variaveis.map((v) => new Option(v.nome, v.nome)));
+        campo.replaceChildren(new Option("Escolha a variável", ""), ...estado.variaveis.filter((v) => !ehArray(v)).map((v) => new Option(v.nome, v.nome))); // o array não entra em condição
         campo.value = escolhida ?? "";
       };
       const mostrar = () => {
@@ -654,7 +654,9 @@ $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrar
 
 /* o painel de variáveis do fluxo: a lista, o formulário (criar e editar), o "Próximo valor", apagar e renomear */
 const formVariavel = $("#form-variavel"), erroVariavel = $("#erro-variavel"), recusaVariavel = $("#recusa-variavel");
-const CAMPOS_DA_REGRA = { fixo: ["valor"], progressivo: ["inicial", "passo", "limite"], regressivo: ["inicial", "passo", "limite"], aleatorio: ["minimo", "maximo"] };
+const CAMPOS_DA_REGRA = { fixo: ["valor"], progressivo: ["inicial", "passo", "limite"], regressivo: ["inicial", "passo", "limite"], aleatorio: ["minimo", "maximo"], lista: [], juncao: [], percorrer: [] };
+const ehArray = (v) => v.regra === "lista" || v.regra === "juncao";
+const SO_NA_STRING = ["fixo", "percorrer", "lista", "juncao"]; // o que a String aceita além de ser array
 const PADRAO_DOS_CAMPOS = {
   numero: { valor: 0, inicial: 1, passo: 1, limite: null, minimo: 1, maximo: 10 },
   string: { valor: "", inicial: "", passo: 1, limite: null, minimo: "", maximo: "" },
@@ -673,6 +675,9 @@ const DICA_DA_REGRA = {
   progressivo: "Cada “Próximo valor” soma o passo. Passou do limite, volta ao valor inicial.",
   regressivo: "Cada “Próximo valor” subtrai o passo. Passou do limite, volta ao valor inicial.",
   aleatorio: "Cada “Próximo valor” sorteia um número entre o mínimo e o máximo, incluídos. Em double, com 2 casas.",
+  lista: "Um item por linha, do tipo escolhido. O array não muda nem tem “Próximo valor”: outra variável do mesmo tipo o percorre.",
+  juncao: "Os nomes dos arrays do mesmo tipo, em ordem, separados por vírgula. Mudar um deles muda a junção.",
+  percorrer: "O primeiro valor é o primeiro item (progressiva), o último (regressiva) ou um sorteado (aleatória). Cada “Próximo valor” avança; no fim, volta ao começo.",
 };
 const limiteDa = (v) => (v.limite === null ? "" : `, até ${mostrarValor(v.limite)}`);
 const passoDe = (v) => `${numero(v.passo)}${v.tipo === "date" ? " dias" : v.tipo === "time" ? ` ${v.unidade}` : ""}`;
@@ -681,6 +686,9 @@ const RESUMO_DA_REGRA = {
   progressivo: (v) => `progressiva de ${mostrarValor(v.inicial)}, +${passoDe(v)}${limiteDa(v)}`,
   regressivo: (v) => `regressiva de ${mostrarValor(v.inicial)}, -${passoDe(v)}${limiteDa(v)}`,
   aleatorio: (v) => `aleatória de ${mostrarValor(v.minimo)} a ${mostrarValor(v.maximo)}`,
+  lista: (v) => v.itens.map(mostrarValor).join(", "),
+  juncao: (v) => `junção de ${v.arrays.join(" + ")}`,
+  percorrer: (v) => `percorre ${v.array}, ${{ progressivo: "progressiva", regressivo: "regressiva", aleatorio: "aleatória" }[v.ordem]}`,
 };
 let emEdicao; // undefined: sem formulário; null: variável nova; número: o índice da que está sendo editada
 
@@ -713,9 +721,9 @@ function mostrarVariaveis() {
       <button type="button" class="acao-variavel editar-variavel icone">edit</button>
       <button type="button" class="acao-variavel apagar-variavel icone">delete</button>`;
     item.querySelector(".titulo-bloco").textContent = v.nome;
-    item.querySelector(".resumo-bloco").textContent = `${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
     const proximo = item.querySelector(".proximo-da-variavel");
-    proximo.hidden = v.regra === "fixo"; // a fixa não muda: não tem "Próximo valor"
+    proximo.hidden = v.regra === "fixo" || ehArray(v); // a fixa e o array não mudam: não têm "Próximo valor"
     proximo.setAttribute("aria-label", `Adicionar Próximo valor de ${v.nome}`);
     proximo.onclick = () => adicionar({ tipo: "proximo", variavel: v.nome });
     item.querySelector(".editar-variavel").setAttribute("aria-label", `Editar ${v.nome}`);
@@ -728,8 +736,11 @@ function mostrarVariaveis() {
 
 function mostrarCamposDaRegra() {
   const tipo = $("#variavel-tipo").value, radios = [...formVariavel.querySelectorAll("[name=regra-variavel]")];
-  for (const r of radios) r.closest("label").hidden = tipo === "string" && r.value !== "fixo"; // a String só tem a regra fixa
-  if (tipo === "string") radios.find((r) => r.value === "fixo").checked = true;
+  for (const r of radios) r.closest("label").hidden = tipo === "string" && !SO_NA_STRING.includes(r.value); // a String não soma nem sorteia
+  if (radios.find((r) => r.checked).closest("label").hidden) radios.find((r) => r.value === "fixo").checked = true;
+  const arrays = estado.variaveis.filter((v, i) => ehArray(v) && v.tipo === tipo && i !== emEdicao), escolhido = $("#v-array").value;
+  $("#v-array").replaceChildren(new Option("Escolha o array", ""), ...arrays.map((v) => new Option(v.nome, v.nome)));
+  $("#v-array").value = escolhido;
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
   for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
   $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
@@ -743,7 +754,12 @@ function abrirFormulario(indice) {
   $("#v-unidade").value = v.unidade ?? "segundos";
   for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.checked = r.value === v.regra;
   preencherCampos(v, PADRAO_DOS_CAMPOS[grupoDe(v.tipo)]);
+  $("#v-itens").value = (v.itens ?? []).map(mostrarValor).join("\n");
+  $("#v-arrays").value = (v.arrays ?? []).join(", ");
+  $("#v-ordem").value = v.ordem ?? "progressivo";
   erroVariavel.textContent = "";
+  $("#v-array").replaceChildren(new Option(v.array ?? "", v.array ?? "")); // a lista de arrays se refaz em mostrarCamposDaRegra
+  $("#v-array").value = v.array ?? "";
   mostrarCamposDaRegra();
   formVariavel.hidden = false;
   $("#nova-variavel").hidden = true;
@@ -770,12 +786,19 @@ const lerCampo = (campo, tipo) => {
   return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
 };
 
+/** Um item por linha (linha em branco não conta); o número que não é número segue como texto, para o app recusar com o motivo. */
+const lerItens = (tipo) => $("#v-itens").value.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+
 formVariavel.onsubmit = async (evento) => {
   evento.preventDefault();
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
-  const v = { nome: $("#variavel-nome").value.trim(), tipo: $("#variavel-tipo").value, regra, ...Object.fromEntries(CAMPOS_DA_REGRA[regra].map((c) => [c, lerCampo(c, $("#variavel-tipo").value)])) };
+  const tipo = $("#variavel-tipo").value;
+  const v = { nome: $("#variavel-nome").value.trim(), tipo, regra, ...Object.fromEntries(CAMPOS_DA_REGRA[regra].map((c) => [c, lerCampo(c, tipo)])) };
+  if (regra === "lista") v.itens = lerItens(tipo);
+  if (regra === "juncao") v.arrays = $("#v-arrays").value.split(",").map((n) => n.trim()).filter(Boolean);
+  if (regra === "percorrer") Object.assign(v, { array: $("#v-array").value, ordem: $("#v-ordem").value });
   if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
-  const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao).map((o) => o.nome));
+  const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao));
   if (motivo) {
     erroVariavel.textContent = motivo;
     return balancar(formVariavel);
@@ -786,6 +809,10 @@ formVariavel.onsubmit = async (evento) => {
     estado.variaveis[emEdicao] = v;
     if (antigo.nome !== v.nome) {
       estado.blocos = await api().renomear_variavel(estado.blocos, antigo.nome, v.nome); // blocos, textos e condições
+      if (ehArray(antigo)) { // e as junções e as variáveis que o usam
+        const troca = (n) => (n.toLowerCase() === antigo.nome.toLowerCase() ? v.nome : n);
+        estado.variaveis = estado.variaveis.map((o) => (o.regra === "juncao" ? { ...o, arrays: o.arrays.map(troca) } : o.regra === "percorrer" ? { ...o, array: troca(o.array) } : o));
+      }
       desenhar();
     }
   }
@@ -807,7 +834,7 @@ painelVariaveis.querySelector(".fechar").onclick = fecharVariaveis;
 /** Apagar pede confirmação; uma variável em uso é recusada, dizendo onde. */
 async function apagarVariavel(indice) {
   const { nome } = estado.variaveis[indice];
-  const usos = await api().usos_da_variavel(estado.blocos, nome);
+  const usos = await api().usos_da_variavel(estado.blocos, nome, estado.variaveis);
   if (usos.length) {
     recusaVariavel.querySelector("p").textContent = `Não dá para apagar “${nome}”: ela é usada em`;
     recusaVariavel.querySelector("ul").replaceChildren(...usos.map((u) => Object.assign(document.createElement("li"), { textContent: u })));

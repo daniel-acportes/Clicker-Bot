@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from itertools import count
 from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
-from random import randint
+from random import randint, randrange
 from secrets import token_hex
 from threading import Event, RLock, Thread
 from types import SimpleNamespace
@@ -256,13 +256,57 @@ REGRAS_DE_VARIAVEL = {
     "progressivo": {"inicial", "passo", "limite"},
     "regressivo": {"inicial", "passo", "limite"},
     "aleatorio": {"minimo", "maximo"},
+    "lista": {"itens"},  # os arrays: `tipo` é o dos itens; a junção guarda os nomes dos arrays que junta
+    "juncao": {"arrays"},
+    "percorrer": {"array", "ordem"},  # a variável comum que percorre um array do mesmo tipo
 }
+ARRAYS = ("lista", "juncao")
+ORDENS = ("progressivo", "regressivo", "aleatorio")
+LIMITE_DE_ITENS = 1000
 OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "contém": contains}
 OPERADORES_DA_STRING = ("=", "≠", "contém")
 
 
+def motivo_do_array(v, outras):
+    """Por que o array `v` (lista ou junção) ou a variável que percorre um array não serve, olhando as `outras` variáveis (dicts) do fluxo, ou None."""
+    nome, tipo, regra = v["nome"], v["tipo"], v["regra"]
+    por_nome = {o["nome"].casefold(): o for o in outras if isinstance(o, dict) and type(o.get("nome")) is str}
+    if regra == "lista":
+        itens = v["itens"]
+        if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
+            return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
+        if not all(TIPOS_DE_VARIAVEL[tipo][0](x) for x in itens):
+            return f"{nome}: use {TIPOS_DE_VARIAVEL[tipo][2]}."
+        return
+    nomes = v["arrays"] if regra == "juncao" else [v["array"]]
+    if regra == "juncao" and (type(nomes) is not list or len(nomes) < 2):
+        return f"{nome}: junte dois ou mais arrays."
+    if regra == "percorrer" and v["ordem"] not in ORDENS:
+        return "A variável não está no formato esperado."
+    pilha, vistos = [x for x in nomes if type(x) is str] if regra == "juncao" else [], set()
+    while pilha:  # juntar um array a si mesmo, direta ou indiretamente
+        a = pilha.pop().casefold()
+        if a == nome.casefold():
+            return f"{nome}: não dá para juntar um array a si mesmo, nem por outro array."
+        if a not in vistos:
+            vistos.add(a)
+            filhos = por_nome.get(a, {}).get("arrays")
+            pilha += [x for x in filhos if type(x) is str] if type(filhos) is list else []
+    for a in nomes:
+        o = por_nome.get(a.casefold()) if type(a) is str else None
+        if o is None or o.get("regra") not in ARRAYS:
+            return f"{nome}: {a} não é um array do fluxo."
+        if o.get("tipo") != tipo:
+            return f"{nome}: o array {a} é {o.get('tipo')}, e {nome} é {tipo}."
+
+
+def itens_do_array(v, por_nome):
+    """Os itens do array `v` em ordem, com as junções abertas (as validadas não têm ciclo)."""
+    return v["itens"] if v["regra"] == "lista" else [i for a in v["arrays"] for i in itens_do_array(por_nome[a.casefold()], por_nome)]
+
+
 def motivo_da_variavel(v, outras=()):
-    """Por que a variável não serve (`outras`: os nomes das outras do fluxo), ou None."""
+    """Por que a variável não serve (`outras`: as outras do fluxo, só os nomes ou os dicts inteiros; arrays e quem os percorre precisam dos dicts), ou None."""
     if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
         return "A variável não está no formato esperado."
     unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
@@ -271,9 +315,11 @@ def motivo_da_variavel(v, outras=()):
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
         return "O nome da variável começa com uma letra e só tem letras, números e _, até 40 caracteres."
-    if nome.casefold() in {str(o).casefold() for o in outras}:
+    if nome.casefold() in {str(o["nome"] if isinstance(o, dict) and "nome" in o else o).casefold() for o in outras}:
         return f"Já existe uma variável chamada {nome}."
     tipo = v["tipo"]
+    if v["regra"] in ARRAYS + ("percorrer",):
+        return motivo_do_array(v, outras)
     valido, _, dizer, ler = TIPOS_DE_VARIAVEL[tipo]
     if tipo == "string" and v["regra"] != "fixo":
         return f"{nome}: a variável String só tem a regra fixa."
@@ -299,7 +345,7 @@ def motivo_das_variaveis(variaveis):
     if type(variaveis) is not list:
         return "As variáveis do fluxo não estão no formato esperado."
     for i, v in enumerate(variaveis):
-        if motivo := motivo_da_variavel(v, [o["nome"] for o in variaveis[:i]]):
+        if motivo := motivo_da_variavel(v, variaveis[:i] + variaveis[i + 1 :]):
             return motivo
 
 
@@ -324,11 +370,18 @@ def com_valores_de_trabalho(v, agora):
 
 
 def valor_inicial(v):
+    if v["regra"] == "percorrer":  # `indice`: a posição no array, guardada na cópia de trabalho da execução
+        v["indice"] = {"progressivo": 0, "regressivo": len(v["itens"]) - 1, "aleatorio": randrange(len(v["itens"]))}[v["ordem"]]
+        return v["itens"][v["indice"]]
     return sortear(v) if v["regra"] == "aleatorio" else v["valor"] if v["regra"] == "fixo" else v["inicial"]
 
 
 def proximo_valor(v, atual):
     """O valor que o "Próximo valor" dá à variável `v` que vale `atual`: passou do limite, volta ao inicial."""
+    if v["regra"] == "percorrer":
+        n = len(v["itens"])
+        v["indice"] = randrange(n) if v["ordem"] == "aleatorio" else (v["indice"] + (1 if v["ordem"] == "progressivo" else -1)) % n
+        return v["itens"][v["indice"]]
     if v["regra"] == "fixo":
         return atual
     if v["regra"] == "aleatorio":
@@ -379,6 +432,8 @@ def recusa_dos_usos(blocos, variaveis):
     for caminho, b, nome, _ in usos_de_variaveis(blocos):
         if nome.casefold() not in por_nome:
             return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.", "caminho": caminho}
+        if por_nome[nome.casefold()]["regra"] in ARRAYS:
+            return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}
         if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
             return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
         for c in b.get("condicoes", ()):
@@ -1549,12 +1604,18 @@ class App:
                 return None
 
     def motivo_da_variavel(self, variavel, outras):
-        """Por que a variável do painel não serve (`outras`: os nomes das outras variáveis do fluxo), ou None."""
+        """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""
         return motivo_da_variavel(variavel, outras if isinstance(outras, list) else [])
 
-    def usos_da_variavel(self, blocos, nome):
-        """Onde a variável `nome` é usada nos `blocos` do editor: um texto por uso, como "Digitar texto (bloco 2 › ENTÃO › 1)"."""
-        return [f"{rotulo} (bloco {onde_na_fila(caminho)})" for caminho, _, usada, rotulo in usos_de_variaveis(blocos) if usada.casefold() == str(nome).casefold()]
+    def usos_da_variavel(self, blocos, nome, variaveis=()):
+        """Onde a variável `nome` é usada nos `blocos` do editor: um texto por uso, como "Digitar texto (bloco 2 › ENTÃO › 1)".
+        Com as `variaveis` do fluxo, também as junções e as variáveis que percorrem o array `nome`."""
+        mesmo = lambda outro: str(outro).casefold() == str(nome).casefold()  # noqa: E731
+        usos = [f"{rotulo} (bloco {onde_na_fila(caminho)})" for caminho, _, usada, rotulo in usos_de_variaveis(blocos) if mesmo(usada)]
+        for v in variaveis if isinstance(variaveis, list) else []:
+            if isinstance(v, dict) and (v.get("regra") == "juncao" and any(map(mesmo, v.get("arrays", ()))) or v.get("regra") == "percorrer" and mesmo(v.get("array"))):
+                usos.append(f"Junção do array {v['nome']}" if v["regra"] == "juncao" else f"Variável {v['nome']}, que percorre o array")
+        return usos
 
     def renomear_variavel(self, blocos, nome, novo):
         """Os `blocos` do editor com a variável `nome` trocada por `novo`, nos blocos, nos textos e nas condições."""
@@ -2584,7 +2645,11 @@ class App:
         """`passos`: a fila de blocos de `com_dados`. Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
         Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
-        prontas = [com_valores_de_trabalho(v, self._dispositivo.hora()) for v in variaveis]  # "hoje" e "agora": o relógio de agora, lido uma vez
+        por_nome = {v["nome"].casefold(): v for v in variaveis}
+        prontas = [  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
+            com_valores_de_trabalho(v, self._dispositivo.hora()) | ({"itens": [TIPOS_DE_VARIAVEL[v["tipo"]][3](i) for i in itens_do_array(por_nome[v["array"].casefold()], por_nome)]} if v["regra"] == "percorrer" else {})
+            for v in variaveis if v["regra"] not in ARRAYS
+        ]
         self._variaveis = {v["nome"].casefold(): [v, valor_inicial(v)] for v in prontas}  # cada execução começa do valor inicial; o valor segue entre as repetições
         inicio = self._dispositivo.agora()
         ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False, ate=0)

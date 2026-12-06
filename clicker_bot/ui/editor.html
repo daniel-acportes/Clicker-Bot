@@ -147,6 +147,9 @@
         <label class="chip"><input type="radio" name="regra-variavel" value="progressivo">Progressiva</label>
         <label class="chip"><input type="radio" name="regra-variavel" value="regressivo">Regressiva</label>
         <label class="chip"><input type="radio" name="regra-variavel" value="aleatorio">Aleatória</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="lista">Lista</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="juncao">Junção</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="percorrer">Percorrer array</label>
       </div>
       <label class="rotulo-campo" data-regras="fixo">Valor<input type="text" id="v-valor" class="campo" autocomplete="off"></label>
       <label class="rotulo-campo" data-regras="progressivo regressivo">Valor inicial<input type="text" id="v-inicial" class="campo" autocomplete="off"></label>
@@ -155,6 +158,10 @@
       <label class="rotulo-campo" data-regras="progressivo regressivo">Limite (opcional)<input type="text" id="v-limite" class="campo" autocomplete="off"></label>
       <label class="rotulo-campo" data-regras="aleatorio">Mínimo<input type="text" id="v-minimo" class="campo" autocomplete="off"></label>
       <label class="rotulo-campo" data-regras="aleatorio">Máximo<input type="text" id="v-maximo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="lista">Itens<textarea id="v-itens" class="campo" rows="5" spellcheck="false"></textarea></label>
+      <label class="rotulo-campo" data-regras="juncao">Arrays a juntar<input type="text" id="v-arrays" class="campo" autocomplete="off" spellcheck="false"></label>
+      <label class="rotulo-campo" data-regras="percorrer">Array<select id="v-array" class="campo" aria-label="Array"></select></label>
+      <label class="rotulo-campo" data-regras="percorrer">Ordem<select id="v-ordem" class="campo" aria-label="Ordem"><option value="progressivo">Progressiva (do primeiro ao último)</option><option value="regressivo">Regressiva (do último ao primeiro)</option><option value="aleatorio">Aleatória (pode repetir)</option></select></label>
       <p id="dica-regra" class="dica"></p>
       <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
       <div class="acoes-condicao">

@@ -68,6 +68,7 @@
   </dialog>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
     <button type="button" id="abrir-atualizacao" class="redondo icone" aria-label="Atualizar o app" aria-haspopup="dialog" hidden>system_update_alt</button>
+    <button type="button" id="abrir-importar" class="redondo icone" aria-label="Importar">file_open</button>
     <button type="button" id="abrir-exportar" class="redondo icone" aria-label="Exportar" aria-haspopup="dialog">ios_share</button>
     <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
@@ -213,6 +214,23 @@
       <p>A gravação <strong class="alvo"></strong> será substituída pela que você acabou de fazer e não poderá ser recuperada.</p>
       <p class="dica">O nome, a velocidade e os ciclos continuam os mesmos.</p>
       <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Cancelar</button>
+        <button class="botao principal">Substituir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="substituir-importacao" class="perigo" aria-labelledby="titulo-substituir-importacao">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">file_open</span>
+        <h2 id="titulo-substituir-importacao">Substituir ao importar</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Estes itens já existem e serão substituídos pelos do arquivo. Os antigos não poderão ser recuperados.</p>
+      <ul class="conflitos"></ul>
+      <p class="dica">Fluxos e agendamentos que usavam esses nomes passam a usar os importados. O histórico fica.</p>
       <footer>
         <button type="button" class="botao cancelar" autofocus>Cancelar</button>
         <button class="botao principal">Substituir</button>
@@ -732,6 +750,7 @@
   <script src="gravacoes.js"></script>
   <script src="fluxos.js"></script>
   <script src="exportar.js"></script>
+  <script src="importar.js"></script>
   <script src="agendamentos.js"></script>
   <script src="historico.js"></script>
   <script src="temas.js"></script>

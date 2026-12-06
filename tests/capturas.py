@@ -89,6 +89,7 @@ TELAS = {
     "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
     "exportar": ["#abrir-exportar", "#exportar .opcao", "#exportar .opcao >> nth=4", ("#exportar input[name=nome]", "Rotinas da loja")],
     "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
+    "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
 # Cada janela (<dialog>) do index.html e a tela acima que a mostra.
@@ -111,6 +112,7 @@ JANELAS = {
     "atalhos": "atalhos",
     "temas": "temas",
     "exportar": "exportar",
+    "substituir-importacao": "importar-aviso",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

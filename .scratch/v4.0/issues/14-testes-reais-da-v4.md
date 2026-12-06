@@ -17,3 +17,4 @@
 - [ ] `v2.py` e `segundo_plano.py` passam.
 - [ ] A suíte inteira passa e as capturas foram geradas no escuro e no claro.
 - [ ] A revisão da branch (`code-review` medium) foi feita e os achados reais, corrigidos.
+- [ ] Conferir: a tela do histórico mostra as linhas das decisões e dos laços (o ticket 06 grava essas linhas em `execucao.json`, lidas por `App.linhas_da_execucao`, mas a tela do histórico ainda não as mostra).

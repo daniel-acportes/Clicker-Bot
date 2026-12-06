@@ -4,6 +4,7 @@ import time
 
 import pytest
 from playwright.sync_api import expect
+from conftest import fila_de_gravacoes
 
 
 def aba(pagina, nome):
@@ -53,7 +54,7 @@ def abrir_edicao(pagina, nome):
 
 
 def salvo(tmp_path, nome):
-    return json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8"))
+    return fila_de_gravacoes(json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8")))
 
 
 def arquivos(tmp_path):
@@ -596,8 +597,7 @@ def test_item_tirado_nao_e_salvo_mesmo_durante_a_animacao_de_saida(abrir, criar,
         "() => { document.querySelectorAll('.item-fluxo .tirar')[1].click(); document.querySelector('#fluxo form').requestSubmit(); }"
     )
     expect(pagina.locator("#fluxo")).to_be_hidden()
-    salvo = json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))
-    assert [g["nome"] for g in salvo["gravacoes"]] == ["a"]
+    assert [g["nome"] for g in salvo(tmp_path, "f")["gravacoes"]] == ["a"]
 
 
 # ---- selecionar e executar ----

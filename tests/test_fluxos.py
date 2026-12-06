@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from clicker_bot.app import ERROS_DE_LEITURA, App, ler_fluxo
+from conftest import fila_de_gravacoes
 
 
 
@@ -17,7 +18,7 @@ def arquivos(tmp_path):
 
 
 def conteudo(tmp_path, nome):
-    return json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8"))
+    return fila_de_gravacoes(json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8")))
 
 
 def nomes(app):
@@ -29,7 +30,8 @@ def test_salvar_cria_o_arquivo_com_repeticao_1_e_aparece_na_lista(app, tmp_path)
     assert arquivos(tmp_path) == ["Abrir tudo.json"]
     esperado = {"repeticao": 1, "gravacoes": [item("a", 2.5, 3), item("b", 1, None)]}
     assert conteudo(tmp_path, "Abrir tudo") == esperado
-    assert app.listar_fluxos() == {"fluxos": [{"nome": "Abrir tudo", "icone": "account_tree", "particao": None} | esperado], "danificados": [], "selecionado": None, "particoes": []}
+    [lido] = app.listar_fluxos()["fluxos"]
+    assert {k: lido[k] for k in ("nome", "icone", "particao", "repeticao", "gravacoes")} == {"nome": "Abrir tudo", "icone": "account_tree", "particao": None} | esperado
 
 
 def test_a_mesma_gravacao_pode_entrar_mais_de_uma_vez(app, tmp_path):
@@ -191,7 +193,7 @@ def test_falha_ao_editar_no_mesmo_nome_mantem_o_fluxo_antigo(app, criar_fluxo, t
 def test_fluxos_continuam_la_ao_reabrir_o_app(app, dispositivo, tmp_path):
     app.salvar_fluxo("f", [item("a", 2, None)])
     outro = App(dispositivo, tmp_path, lambda *_: None)
-    assert outro.listar_fluxos()["fluxos"] == [{"nome": "f", "icone": "account_tree", "particao": None, "repeticao": 1, "gravacoes": [item("a", 2, None)]}]
+    assert [{k: f[k] for k in ("nome", "icone", "particao", "repeticao", "gravacoes")} for f in outro.listar_fluxos()["fluxos"]] == [{"nome": "f", "icone": "account_tree", "particao": None, "repeticao": 1, "gravacoes": [item("a", 2, None)]}]
 
 
 def test_lista_ordenada_sem_diferenciar_maiusculas(app, criar_fluxo):
@@ -225,9 +227,9 @@ def test_arquivo_danificado_vira_aviso_e_nao_impede_os_outros(app, criar_fluxo, 
 def test_fluxo_sem_gravacoes_e_repeticao_ate_parar_sao_validos_na_leitura(app, criar_fluxo, tmp_path):
     criar_fluxo("vazio", gravacoes=(), repeticao=None)
     assert app.listar_fluxos() == {
-        "fluxos": [{"nome": "vazio", "icone": "account_tree", "particao": None, "repeticao": None, "gravacoes": []}], "danificados": [], "selecionado": None, "particoes": []
+        "fluxos": [{"nome": "vazio", "icone": "account_tree", "particao": None, "versao": 2, "repeticao": None, "blocos": [], "gravacoes": []}], "danificados": [], "selecionado": None, "particoes": []
     }
-    assert ler_fluxo(tmp_path / "fluxos" / "vazio.json")["gravacoes"] == []
+    assert ler_fluxo(tmp_path / "fluxos" / "vazio.json")["blocos"] == []
 
 
 def test_ler_fluxo_lanca_um_dos_erros_de_leitura(tmp_path):

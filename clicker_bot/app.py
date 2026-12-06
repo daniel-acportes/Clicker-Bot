@@ -12,6 +12,7 @@ from itertools import count
 from pathlib import Path
 from secrets import token_hex
 from threading import Event, RLock, Thread
+from types import SimpleNamespace
 from urllib.request import urlopen
 
 from clicker_bot import VERSAO, agendamentos, atualizacao, historico
@@ -45,6 +46,8 @@ AVISO_FINAL = timedelta(seconds=30)  # o segundo aviso, e quanto um atrasado esp
 TOLERANCIA = timedelta(seconds=5)  # atraso do próprio relógio de 1 s: não é atraso
 MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
+VERSAO_DO_FLUXO = 2  # o `versao` do arquivo do fluxo; sem ele, é o formato antigo (uma lista de gravações)
+FILAS = ("entao", "senao", "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e o corpo do laço
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
 FILTRO = "Exportação do Clicker Bot (*.clicker)"  # sem hífen: o pywebview só aceita letras e espaços aqui
@@ -159,16 +162,54 @@ def ler_fluxo(arquivo):
 
 
 def conferir_fluxo(dados, nome):
-    """O fluxo de `dados` como `ler_fluxo` o devolve, ou um dos ERROS_DE_LEITURA."""
-    repeticao, gravacoes, tempo = dados["repeticao"], dados["gravacoes"], dados.get("tempo")
+    """O fluxo de `dados` no formato novo (é assim que ele é gravado), ou um dos ERROS_DE_LEITURA. O formato antigo, sem
+    `versao`, é uma lista de gravações e vira uma fila de blocos de gravação (ADR 0004)."""
+    if "versao" in dados:
+        if not (type(dados["versao"]) is int and dados["versao"] == VERSAO_DO_FLUXO):
+            raise ValueError(f"versão de fluxo desconhecida: {nome}")
+        blocos = dados["blocos"]
+    else:
+        gravacoes = dados["gravacoes"]
+        blocos = [{"tipo": "gravacao"} | g for g in gravacoes] if type(gravacoes) is list and all(item_valido(g) for g in gravacoes) else None
+    repeticao, tempo = dados["repeticao"], dados.get("tempo")
     if not (
         (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99)
         and not motivo_do_tempo(tempo, repeticao)
-        and type(gravacoes) is list
-        and all(item_valido(g) for g in gravacoes)
+        and type(blocos) is list
+        and all(bloco_valido(b) for b in blocos)
     ):
         raise ValueError(f"fluxo inválido: {nome}")
-    return {"repeticao": repeticao, "gravacoes": gravacoes} | com_tempo(tempo)
+    return {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo)
+
+
+def bloco_valido(bloco):
+    return isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_valido({k: v for k, v in bloco.items() if k != "tipo"})
+
+
+def gravacoes_de(blocos):
+    """Os blocos de gravação da fila, em qualquer profundidade, na ordem do fluxo."""
+    for bloco in blocos:
+        if bloco["tipo"] == "gravacao":
+            yield bloco
+        for fila in FILAS:
+            yield from gravacoes_de(bloco.get(fila, ()))
+
+
+def trocar_gravacao(blocos, nome, novo):
+    """A fila com os blocos da gravação `nome` passados a `novo` (None: tirados), em qualquer profundidade."""
+    return [
+        b | {"nome": novo} if b["tipo"] == "gravacao" and b["nome"] == nome else b | {f: trocar_gravacao(b[f], nome, novo) for f in FILAS if f in b}
+        for b in blocos
+        if novo or b["tipo"] != "gravacao" or b["nome"] != nome
+    ]
+
+
+def com_dados(blocos, lidas):
+    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida."""
+    return [
+        b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao" else b | {f: com_dados(b[f], lidas) for f in FILAS if f in b}
+        for b in blocos
+    ]
 
 
 def item_com_nome(item):
@@ -491,7 +532,8 @@ class App:
                 fluxos.append(
                     {"nome": arquivo.stem}
                     | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["fluxo"])
-                    | ler_fluxo(arquivo)
+                    | (fluxo := ler_fluxo(arquivo))
+                    | {"gravacoes": [{k: g[k] for k in ("nome", "velocidade", "ciclos")} for g in gravacoes_de(fluxo["blocos"])]}
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
@@ -699,10 +741,11 @@ class App:
 
     @staticmethod
     def _ler_ponto(arquivo, gravacoes, repeticao):
-        """(gravação, repetição) de 0 do ponto de parada, ou None se não há, está danificado ou não cabe mais no fluxo."""
+        """(bloco, repetição) de 0 do ponto de parada, ou None se não há, está danificado ou não cabe mais no fluxo.
+        O ponto da v3.1 guardava a gravação em "gravacao": naquela fila, é o mesmo número."""
         try:
             dados = json.loads(arquivo.read_text(encoding="utf-8"))
-            i, n = dados["gravacao"], dados["repeticao"]
+            i, n = dados["bloco"] if "bloco" in dados else dados["gravacao"], dados["repeticao"]
         except ERROS_DE_LEITURA:
             return None
         if type(i) is type(n) is int and 0 <= i < gravacoes and 0 <= n and (repeticao is None or n < repeticao):
@@ -735,7 +778,7 @@ class App:
                 self._interromper.set()
 
     def _preparar(self, tipo, nome, agendamento=None):
-        """Lê a gravação ou o fluxo. Devolve (passos, repetição, tempo, aviso); passo = (gravação, velocidade, ciclos).
+        """Lê a gravação ou o fluxo. Devolve (passos, repetição, tempo, aviso); passos: a fila de blocos de `com_dados`.
         Com um `agendamento`, as repetições ou o tempo dele valem no lugar dos ciclos da gravação e da repetição do fluxo."""
         selecionada = agendamento is None  # o agendamento diz qual é no próprio aviso
         repeticoes, tempo = (agendamento["repeticoes"], agendamento.get("tempo")) if agendamento else (None, None)
@@ -748,21 +791,24 @@ class App:
             if motivo := self._motivo_da_resolucao(dados["resolucao"], "A gravação", "desde a gravação"):
                 return None, None, None, motivo
             ajustes = dados["ajustes"]
+            bloco = {"tipo": "gravacao", "dados": dados, "velocidade": ajustes["velocidade"]}
             if agendamento:
-                return [(dados, ajustes["velocidade"], repeticoes)], 1, tempo, None
-            return [(dados, ajustes["velocidade"], ajustes["ciclos"])], 1, ajustes.get("tempo"), None
+                return [bloco | {"ciclos": repeticoes}], 1, tempo, None
+            return [bloco | {"ciclos": ajustes["ciclos"]}], 1, ajustes.get("tempo"), None
         if tipo != "fluxo" or not nome:
             return None, None, None, "Selecione uma gravação ou um fluxo para executar."
         try:
             fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
         except ERROS_DE_LEITURA:
             return None, None, None, f"Não foi possível ler o {flux}."
-        if not fluxo["gravacoes"]:
+        if not fluxo["blocos"]:
             return None, None, None, f"O {flux} não tem gravações."
-        if agendamento and any(item["ciclos"] is None for item in fluxo["gravacoes"]):
+        if agendamento and any(item["ciclos"] is None for item in gravacoes_de(fluxo["blocos"])):
             return None, None, None, 'O fluxo tem uma gravação que roda "até avançar".'
-        passos = []
-        for item in fluxo["gravacoes"]:  # tudo é conferido antes de enviar qualquer coisa
+        lidas = {}
+        for item in gravacoes_de(fluxo["blocos"]):  # tudo é conferido antes de enviar qualquer coisa
+            if item["nome"] in lidas:
+                continue
             arquivo = self._gravacoes / f"{item['nome']}.json"
             try:
                 dados = ler(arquivo)
@@ -773,7 +819,8 @@ class App:
             gravacao = f'A gravação "{item["nome"]}" do fluxo'
             if motivo := self._motivo_da_resolucao(dados["resolucao"], gravacao, f'desde a gravação "{item["nome"]}" do fluxo'):
                 return None, None, None, motivo
-            passos.append((dados, item["velocidade"], item["ciclos"]))
+            lidas[item["nome"]] = dados
+        passos = com_dados(fluxo["blocos"], lidas)
         if agendamento:
             return passos, repeticoes, tempo, None
         return passos, fluxo["repeticao"], fluxo.get("tempo"), None
@@ -793,8 +840,9 @@ class App:
     def _aviso_de_inicio(self, passos):
         """O que avisar ao começar: a resolução para a qual a tela vai mudar e a escala do Windows diferente da gravada."""
         atual, escala = self._dispositivo.resolucao(), self._dispositivo.escala()
-        trocas = list(dict.fromkeys(f"{d['resolucao'][0]}×{d['resolucao'][1]}" for d, _, _ in passos if d["resolucao"] != atual))
-        gravada = next((d["escala"] for d, _, _ in passos if d.get("escala") not in (None, escala)), None)
+        lidas = [b["dados"] for b in gravacoes_de(passos)]
+        trocas = list(dict.fromkeys(f"{d['resolucao'][0]}×{d['resolucao'][1]}" for d in lidas if d["resolucao"] != atual))
+        gravada = next((d["escala"] for d in lidas if d.get("escala") not in (None, escala)), None)
         partes = []
         if trocas:
             partes.append(f"A tela vai mudar para {' e '.join(trocas)} durante a execução.")
@@ -812,7 +860,7 @@ class App:
             try:
                 if tipo == "fluxo":
                     fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
-                    return {"nome": nome, "repeticao": fluxo["repeticao"]} | com_tempo(fluxo.get("tempo")) if fluxo["gravacoes"] else None
+                    return {"nome": nome, "repeticao": fluxo["repeticao"]} | com_tempo(fluxo.get("tempo")) if fluxo["blocos"] else None
                 return {"nome": nome} | ler(self._gravacoes / f"{nome}.json")["ajustes"]
             except ERROS_DE_LEITURA:
                 return None
@@ -852,7 +900,7 @@ class App:
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo selecionado."
             try:
-                escrever_json(arquivo, {"repeticao": repeticao, "gravacoes": dados["gravacoes"]} | com_tempo(tempo))
+                escrever_json(arquivo, {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": dados["blocos"]} | com_tempo(tempo))
             except OSError:
                 return "Não foi possível salvar a repetição."
 
@@ -927,11 +975,9 @@ class App:
                 continue
             except ERROS_DE_LEITURA:  # o danificado já é avisado em listar_fluxos
                 continue
-            if not any(g["nome"] == nome for g in fluxo["gravacoes"]):
+            if not any(g["nome"] == nome for g in gravacoes_de(fluxo["blocos"])):
                 continue
-            fluxo["gravacoes"] = [
-                g | {"nome": novo} if g["nome"] == nome else g for g in fluxo["gravacoes"] if novo or g["nome"] != nome
-            ]
+            fluxo["blocos"] = trocar_gravacao(fluxo["blocos"], nome, novo)
             try:
                 escrever_json(arquivo, fluxo)
             except OSError:
@@ -990,7 +1036,8 @@ class App:
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
-            dados = {"repeticao": repeticao, "gravacoes": [i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]} | com_tempo(tempo)
+            blocos = [{"tipo": "gravacao"} | i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]
+            dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
                 try:
@@ -1079,8 +1126,9 @@ class App:
             for n in fluxos:
                 lendo = n
                 arquivo = self._arquivo(n, self._fluxos)
-                dados_dos_fluxos[n] = arquivo.read_bytes()
-                for item in ler_fluxo(arquivo)["gravacoes"]:
+                fluxo = ler_fluxo(arquivo)
+                dados_dos_fluxos[n] = json.dumps(fluxo, indent=1)
+                for item in gravacoes_de(fluxo["blocos"]):
                     escolhidas.setdefault(item["nome"].casefold(), item["nome"])
             for n in gravacoes:
                 escolhidas.setdefault(n.casefold(), n)
@@ -1136,7 +1184,7 @@ class App:
                 pacote[pasta][nome] = conferir_gravacao(dados, entrada) if pasta == "gravacoes" else conferir_fluxo(dados, entrada)
         existentes = {a.stem for a in self._gravacoes.glob("*.json")}
         for nome, dados in pacote["fluxos"].items():
-            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in dados["gravacoes"]):
+            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in gravacoes_de(dados["blocos"])):
                 raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
         return pacote
 
@@ -1172,7 +1220,7 @@ class App:
             if not pacote:
                 return {"erro": "Não há importação para confirmar."}
             existentes = {a.stem for a in self._gravacoes.glob("*.json")} | set(pacote["gravacoes"])
-            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in f["gravacoes"]):
+            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in gravacoes_de(f["blocos"])):
                 return {"erro": "Uma gravação usada pelos fluxos do arquivo não existe mais."}
             return self._aplicar(pacote)
 
@@ -1346,7 +1394,7 @@ class App:
                 fluxo = ler_fluxo(arquivo)
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo."
-            if any(item["ciclos"] is None for item in fluxo["gravacoes"]):
+            if any(item["ciclos"] is None for item in gravacoes_de(fluxo["blocos"])):
                 return 'O fluxo tem uma gravação que roda "até avançar": não dá para agendá-lo.'
 
     def _guardar(self, novos, manter=False):
@@ -1733,36 +1781,53 @@ class App:
         presas.clear()
 
     def _tocar(self, passos, repeticao, tempo, parar, interromper, presas, ponto=None, comeco=(0, 0)):
-        """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
+        """`passos`: a fila de blocos de `com_dados`. Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
-        Com `ponto` (arquivo), ao começar cada gravação guarda onde está; `comeco`: (gravação, repetição) por onde começar."""
+        Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
         inicio = self._dispositivo.agora()
-        limite = tempo and inicio + tempo
-        primeira, repeticao_inicial = comeco
+        ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False)
+        primeiro, repeticao_inicial = comeco
         for n in count(repeticao_inicial) if repeticao is None else range(repeticao_inicial, repeticao):
-            for i, (dados, velocidade, ciclos) in enumerate(passos):
-                if n == repeticao_inicial and i < primeira:
+            for i, bloco in enumerate(passos):
+                if n == repeticao_inicial and i < primeiro:
                     continue
+                if ex.avancou:
+                    self._depois_de_avancar(ex)
                 if ponto:
                     with suppress(OSError):  # sem o ponto a execução segue; só não dá para continuar depois
                         self._pontos.mkdir(exist_ok=True)
-                        escrever_json(ponto, {"gravacao": i, "repeticao": n})
-                for _ in count() if ciclos is None else range(ciclos):
-                    if limite and self._dispositivo.agora() >= limite:
-                        return
-                    if dados["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre uma gravação e outra
-                        self._dispositivo.trocar_resolucao(*dados["resolucao"])
-                        inicio = self._dispositivo.agora()  # a troca demora: o ciclo começa depois dela
-                    inicio = self._ciclo(dados, velocidade, inicio, interromper, presas)
-                    if not interromper.is_set():
-                        continue
-                    interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
-                    if parar.is_set() or (n + 1 == repeticao and i + 1 == len(passos)):
-                        return
-                    self._soltar(presas)
-                    self._dispositivo.esperar_soltar(interromper)
-                    inicio = self._dispositivo.agora()
-                    break
+                        escrever_json(ponto, {"bloco": i, "repeticao": n})
+                if self._bloco(bloco, ex):
+                    return
+
+    def _depois_de_avancar(self, ex):
+        """O bloco seguinte a um avançar só começa quando o usuário solta o atalho; se não há seguinte, não espera."""
+        ex.avancou = False
+        self._soltar(ex.presas)
+        self._dispositivo.esperar_soltar(ex.interromper)
+        ex.inicio = self._dispositivo.agora()
+
+    def _bloco(self, bloco, ex):
+        """Executa um bloco. Devolve True se a execução acabou (parada ou tempo de execução esgotado)."""
+        return self._gravacao(bloco, ex)  # por enquanto, todo bloco é uma gravação
+
+    def _gravacao(self, bloco, ex):
+        dados, velocidade, ciclos = bloco["dados"], bloco["velocidade"], bloco["ciclos"]
+        for _ in count() if ciclos is None else range(ciclos):
+            if ex.limite and self._dispositivo.agora() >= ex.limite:
+                return True
+            if dados["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre uma gravação e outra
+                self._dispositivo.trocar_resolucao(*dados["resolucao"])
+                ex.inicio = self._dispositivo.agora()  # a troca demora: o ciclo começa depois dela
+            ex.inicio = self._ciclo(dados, velocidade, ex.inicio, ex.interromper, ex.presas)
+            if not ex.interromper.is_set():
+                continue
+            ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            if ex.parar.is_set():
+                return True
+            ex.avancou = True  # o avançar encerra esta gravação
+            return False
+        return False
 
     def _ciclo(self, dados, velocidade, inicio, interromper, presas):
         """Uma passada pela gravação a partir de `inicio`. Devolve onde o próximo ciclo começa."""

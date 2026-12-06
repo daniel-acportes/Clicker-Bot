@@ -6,6 +6,7 @@ import pytest
 
 import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
+from conftest import fila_de_gravacoes
 
 PADRAO_GRAVACAO, PADRAO_FLUXO = "ads_click", "account_tree"
 
@@ -223,7 +224,7 @@ def test_se_o_icone_nao_puder_ser_salvo_a_edicao_do_fluxo_tambem_nao_vale(app, c
     criar_fluxo("f", gravacoes=("a",))
     (tmp_path / "organizacao.json").mkdir()
     assert isinstance(app.salvar_fluxo("novo", [item("b")], "f", "mail"), str)
-    antigo = json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))
+    antigo = fila_de_gravacoes(json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8")))
     assert antigo["gravacoes"] == [item("a")] and not (tmp_path / "fluxos" / "novo.json").exists()
 
 

@@ -220,14 +220,22 @@ def criar(tmp_path):
     return criar
 
 
+def fila_de_gravacoes(dados):
+    """Um fluxo salvo no formato novo, só com blocos de gravação, visto como a fila de gravações de antes dos blocos."""
+    blocos = dados.pop("blocos")
+    assert dados.pop("versao") == 2 and all(b.pop("tipo") == "gravacao" for b in blocos)
+    return dados | {"gravacoes": blocos}
+
+
 @pytest.fixture
 def criar_fluxo(tmp_path):
     """Grava um arquivo de fluxo válido, com os campos trocados por quem chama."""
 
     def criar_fluxo(nome, gravacoes=("g",), **campos):
         dados = {
+            "versao": 2,
             "repeticao": 1,
-            "gravacoes": [{"nome": g, "velocidade": 1, "ciclos": 1} for g in gravacoes],
+            "blocos": [{"tipo": "gravacao", "nome": g, "velocidade": 1, "ciclos": 1} for g in gravacoes],
         } | campos
         pasta = tmp_path / "fluxos"
         pasta.mkdir(exist_ok=True)

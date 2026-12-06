@@ -4,6 +4,7 @@ import zipfile
 from playwright.sync_api import expect
 
 from conftest import ETAPAS
+from conftest import fila_de_gravacoes
 
 
 def pacote_em(tmp_path, escolha, gravacoes=("Da mãe",), fluxos=None, nome="Pacote da mãe", bom=True):
@@ -42,7 +43,7 @@ def test_conflito_pergunta_uma_vez_listando_tudo_e_cancelar_nao_importa(abrir_pa
     aviso.get_by_role("button", name="Cancelar").click()
     expect(aviso).not_to_be_visible()
     expect(pagina.locator("#lista .gravacao")).to_have_count(1)
-    assert json.loads((tmp_path / "fluxos" / "Rotina.json").read_text())["gravacoes"][0]["nome"] == "Da mãe"
+    assert fila_de_gravacoes(json.loads((tmp_path / "fluxos" / "Rotina.json").read_text()))["gravacoes"][0]["nome"] == "Da mãe"
 
 
 def test_substituir_importa_e_mostra(abrir_parado, criar, tmp_path, escolha):

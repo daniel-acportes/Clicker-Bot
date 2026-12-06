@@ -8,6 +8,7 @@ import pytest
 from conftest import ETAPAS
 from test_agendamentos import SEXTA, em
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
+from conftest import fila_de_gravacoes
 
 DADOS = {"hora": "08:00", "dias": [4], "data": None, "tipo": "gravacao", "nome": "g", "repeticoes": None, "antecedencia": 0}
 
@@ -17,7 +18,8 @@ def item(nome, ciclos=1):
 
 
 def lido(tmp_path, pasta, nome):
-    return json.loads((tmp_path / pasta / f"{nome}.json").read_text(encoding="utf-8"))
+    dados = json.loads((tmp_path / pasta / f"{nome}.json").read_text(encoding="utf-8"))
+    return fila_de_gravacoes(dados) if pasta == "fluxos" else dados
 
 
 def resultados(app):

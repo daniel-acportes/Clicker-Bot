@@ -2,6 +2,7 @@ import json
 import zipfile
 
 import pytest
+from conftest import fila_de_gravacoes
 
 
 @pytest.fixture
@@ -28,7 +29,7 @@ def test_exporta_as_gravacoes_e_os_fluxos_marcados_com_um_manifesto(app, criar, 
     assert set(dados) == {"exportacao.json", "gravacoes/A.json", "gravacoes/B.json", "fluxos/F.json"}
     assert json.loads(dados["exportacao.json"]) == {"versao": 1, "nome": "Pacote"}
     assert json.loads(dados["gravacoes/A.json"])["resolucao"] == [1920, 1080]
-    assert json.loads(dados["fluxos/F.json"])["gravacoes"][0]["nome"] == "B"
+    assert fila_de_gravacoes(json.loads(dados["fluxos/F.json"]))["gravacoes"][0]["nome"] == "B"
 
 
 def test_o_arquivo_nao_leva_icone_particao_nem_historico(app, criar, destino):

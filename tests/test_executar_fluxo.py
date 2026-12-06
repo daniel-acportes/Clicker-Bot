@@ -4,6 +4,7 @@ import pytest
 
 from conftest import ETAPAS
 from test_executar import A, BAIXO, INICIO, TECLA_A, ate, esperar_fim, teclas_e_botoes  # noqa: F401 (fixture)
+from conftest import fila_de_gravacoes
 
 
 def item(nome, velocidade=1, ciclos=1):
@@ -22,7 +23,7 @@ def rodar(app, tmp_path, dispositivo):
     def rodar(itens, **campos):
         pasta = tmp_path / "fluxos"
         pasta.mkdir(exist_ok=True)
-        (pasta / "f.json").write_text(json.dumps({"repeticao": 1, "gravacoes": itens} | campos), encoding="utf-8")
+        (pasta / "f.json").write_text(json.dumps({"versao": 2, "repeticao": 1, "blocos": [{"tipo": "gravacao"} | i for i in itens]} | campos), encoding="utf-8")
         app.selecionar_fluxo("f")
         dispositivo.ao_atalho("executar")
 
@@ -110,7 +111,7 @@ def test_salvar_repeticao_grava_no_fluxo_selecionado_sem_mexer_no_resto(app, cri
     criar_fluxo("f", gravacoes=("a", "b"))
     app.selecionar_fluxo("f")
     assert app.salvar_repeticao(repeticao) is None
-    salvo = json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))
+    salvo = fila_de_gravacoes(json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8")))
     assert salvo == {"repeticao": repeticao, "gravacoes": [item("a"), item("b")]}
     assert app.ajustes()["repeticao"] == repeticao
 

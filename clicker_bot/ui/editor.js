@@ -1,5 +1,5 @@
 /* editor de fluxos (janela própria). Fala com o mesmo App da janela principal; base.js e aparencia.js são os mesmos dela. */
-const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel");
+const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel"), area = $("#area"), mundo = $("#mundo"), marcador = $("#marcador-bloco");
 const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
@@ -85,7 +85,7 @@ function desenhar(novos = []) {
   for (const li of fila.querySelectorAll(".bloco:not(.novo)")) {
     const velho = antes.get(li.dataset.id);
     if (!velho) continue;
-    const dy = velho.top - li.getBoundingClientRect().top;
+    const dy = (velho.top - li.getBoundingClientRect().top) / vista.z; // a tela mede em pixels da tela; o translate, nos do quadro
     if (dy) li.animate({ translate: [`0 ${dy}px`, "0 0"] }, { duration: ms(500), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 }
@@ -107,6 +107,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   $("#velocidade").value = b.velocidade;
   mostrarVelocidade();
   mostrarCiclos(b);
+  if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
 }
 
 function mostrarVelocidade() {
@@ -147,6 +148,214 @@ $("#ate-avancar").onchange = () => {
 };
 painel.querySelector(".fechar").onclick = () => selecionar(null);
 
+/* o quadro infinito: a vista é um deslocamento (x, y, em px da tela) e uma escala (z) aplicados ao #mundo */
+const ZOOM_MIN = .25, ZOOM_MAX = 2;
+const vista = { x: 0, y: 0, z: 1 };
+const entre = (v, a, b) => Math.min(b, Math.max(a, v));
+
+function aplicarVista(animar = false) {
+  if (animar && !semMovimento.matches) {
+    mundo.classList.add("deslizando");
+    mundo.addEventListener("transitionend", () => mundo.classList.remove("deslizando"), { once: true });
+  } else mundo.classList.remove("deslizando");
+  mundo.style.transform = `translate(${vista.x}px, ${vista.y}px) scale(${vista.z})`;
+  $("#zoom-valor").textContent = `${Math.round(vista.z * 100)}%`;
+}
+
+/** Onde um ponto da tela cai no quadro (em px do quadro). */
+function paraOMundo(cx, cy) {
+  const r = area.getBoundingClientRect();
+  return [(cx - r.left - vista.x) / vista.z, (cy - r.top - vista.y) / vista.z];
+}
+
+/** A faixa da tela que o painel lateral não cobre. */
+const larguraLivre = () => area.clientWidth - (document.body.hasAttribute("data-painel") ? 392 : 0);
+
+/** Enquadra o fluxo inteiro (sem ampliar além de 100%) na área livre. */
+function centralizar({ animar = true } = {}) {
+  const margem = 56, largura = larguraLivre(), altura = area.clientHeight;
+  const w = fila.offsetWidth, h = Math.max(fila.offsetHeight, 1);
+  vista.z = entre(Math.min(1, (largura - 2 * margem) / w, (altura - 2 * margem) / h), ZOOM_MIN, ZOOM_MAX);
+  vista.x = (largura - w * vista.z) / 2;
+  vista.y = fila.offsetHeight ? Math.max(margem, (altura - h * vista.z) / 2) : margem;
+  aplicarVista(animar);
+}
+
+/** Leva a vista, se preciso, até o cartão ficar inteiro na área livre. */
+function revelar(li) {
+  if (!li) return;
+  const margem = 28, largura = larguraLivre(), altura = area.clientHeight;
+  const x0 = (fila.offsetLeft + li.offsetLeft) * vista.z + vista.x, y0 = (fila.offsetTop + li.offsetTop) * vista.z + vista.y;
+  const x1 = x0 + li.offsetWidth * vista.z, y1 = y0 + li.offsetHeight * vista.z;
+  const ajuste = (a, b, tam) => (b - a > tam - 2 * margem ? (tam - (a + b)) / 2 : a < margem ? margem - a : b > tam - margem ? tam - margem - b : 0);
+  const dx = ajuste(x0, x1, largura), dy = ajuste(y0, y1, altura);
+  if (!dx && !dy) return;
+  vista.x += dx;
+  vista.y += dy;
+  aplicarVista(true);
+}
+
+$("#centralizar").onclick = () => centralizar();
+
+area.addEventListener("wheel", (evento) => {
+  evento.preventDefault();
+  if (evento.ctrlKey) { // Ctrl+roda (e o beliscar do touchpad): zoom em torno do cursor
+    const r = area.getBoundingClientRect(), cx = evento.clientX - r.left, cy = evento.clientY - r.top;
+    const z = entre(vista.z * Math.exp(-evento.deltaY * .002), ZOOM_MIN, ZOOM_MAX);
+    vista.x = cx - (cx - vista.x) * z / vista.z;
+    vista.y = cy - (cy - vista.y) * z / vista.z;
+    vista.z = z;
+  } else {
+    vista.x -= evento.shiftKey && !evento.deltaX ? evento.deltaY : evento.deltaX;
+    vista.y -= evento.shiftKey && !evento.deltaX ? 0 : evento.deltaY;
+  }
+  aplicarVista();
+}, { passive: false });
+
+/* arrastar o fundo move a vista */
+area.addEventListener("pointerdown", (evento) => {
+  if (evento.button !== 0 || evento.target.closest(".bloco")) return;
+  let x = evento.clientX, y = evento.clientY;
+  area.classList.add("movendo");
+  area.setPointerCapture(evento.pointerId);
+  const mover = (e) => {
+    vista.x += e.clientX - x;
+    vista.y += e.clientY - y;
+    x = e.clientX;
+    y = e.clientY;
+    aplicarVista();
+  };
+  const largar = () => {
+    area.classList.remove("movendo");
+    area.removeEventListener("pointermove", mover);
+    area.removeEventListener("pointerup", largar);
+    area.removeEventListener("pointercancel", largar);
+  };
+  area.addEventListener("pointermove", mover);
+  area.addEventListener("pointerup", largar);
+  area.addEventListener("pointercancel", largar);
+});
+
+/* arrastar um cartão (§2.14): começa ao mover mais de 10px, Esc cancela, as bordas rolam a vista, o alvo ganha contorno tracejado.
+   O alvo é "uma posição numa fila"; cada fila é um [data-fila] com o caminho dela na árvore: [] é a principal, [2, "entao"] um ramo. */
+let arrasto = null; // { li, id, x0, y0, x, y, mundo0, ativo, quadro, alvo }
+let acabouDeArrastar = false; // o clique que sobra do soltar não seleciona
+
+/** A lista de blocos de uma fila, a partir do caminho: pares (posição do bloco, nome do ramo). */
+function listaDe(caminho) {
+  let lista = estado.blocos;
+  for (let i = 0; i < caminho.length; i += 2) lista = lista[caminho[i]][caminho[i + 1]];
+  return lista;
+}
+
+fila.addEventListener("pointerdown", (evento) => {
+  const li = evento.target.closest(".bloco");
+  if (evento.button !== 0 || arrasto || !li || evento.target.closest(".mais-bloco")) return;
+  arrasto = { li, id: Number(li.dataset.id), x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
+  document.addEventListener("pointermove", moverArrasto);
+  document.addEventListener("pointerup", soltarArrasto);
+  document.addEventListener("pointercancel", soltarArrasto);
+});
+
+function moverArrasto(evento) {
+  arrasto.x = evento.clientX;
+  arrasto.y = evento.clientY;
+  if (!arrasto.ativo) {
+    if (Math.hypot(arrasto.x - arrasto.x0, arrasto.y - arrasto.y0) <= 10) return;
+    arrasto.ativo = true;
+    fecharMenu();
+    arrasto.li.classList.add("arrastando");
+    document.body.classList.add("arrastando-bloco");
+    arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+  }
+  atualizarArrasto();
+}
+
+function atualizarArrasto() {
+  const a = arrasto, [wx, wy] = paraOMundo(a.x, a.y);
+  a.li.style.translate = `${wx - a.mundo0[0]}px ${wy - a.mundo0[1]}px`;
+  a.alvo = alvoDeSoltura(wx, wy);
+  for (const f of document.querySelectorAll("[data-fila]")) f.classList.toggle("alvo-queda", f === a.alvo.fila);
+  marcador.classList.toggle("visivel", Boolean(a.alvo.marca));
+  if (a.alvo.marca) Object.assign(marcador.style, { left: `${a.alvo.marca.left}px`, width: `${a.alvo.marca.width}px`, top: `${a.alvo.marca.top}px` });
+}
+
+/** A fila mais perto do ponto e o índice onde o cartão entra nela (sem contar o próprio cartão). */
+function alvoDeSoltura(wx, wy) {
+  const filas = [...document.querySelectorAll("[data-fila]")];
+  const distancia = (f) => (wy < f.offsetTop ? f.offsetTop - wy : wy > f.offsetTop + f.offsetHeight ? wy - f.offsetTop - f.offsetHeight : 0);
+  const el = filas.reduce((a, b) => (distancia(b) < distancia(a) ? b : a));
+  const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => li !== arrasto.li);
+  const meio = (li) => el.offsetTop + li.offsetTop + li.offsetHeight / 2;
+  const achado = cartoesDaFila.findIndex((li) => wy < meio(li));
+  const indice = achado < 0 ? cartoesDaFila.length : achado;
+  let marca = null;
+  if (cartoesDaFila.length) {
+    const fim = (li) => el.offsetTop + li.offsetTop + li.offsetHeight, topo = (li) => el.offsetTop + li.offsetTop;
+    const y = indice === 0 ? topo(cartoesDaFila[0]) - 23 : indice === cartoesDaFila.length ? fim(cartoesDaFila[indice - 1]) + 23 : (fim(cartoesDaFila[indice - 1]) + topo(cartoesDaFila[indice])) / 2;
+    marca = { left: el.offsetLeft - 12, width: el.offsetWidth + 24, top: y - 2 };
+  }
+  const caminho = JSON.parse(el.dataset.fila);
+  const atual = listaDe(caminho).findIndex((b) => b.id === arrasto.id);
+  return { fila: el, caminho, indice, marca, mudou: atual !== indice };
+}
+
+/** Perto da borda da área a vista anda sozinha (§2.14). */
+function rolarNasBordas() {
+  const r = area.getBoundingClientRect(), zona = 70;
+  const empurrao = (v, a, b) => (v < a + zona ? (a + zona - v) : v > b - zona ? -(v - b + zona) : 0);
+  const dx = empurrao(arrasto.x, r.left, r.right), dy = empurrao(arrasto.y, r.top, r.bottom);
+  if (dx || dy) {
+    const passo = (d) => Math.sign(d) * Math.min(18, 3 + Math.abs(d) / 3);
+    vista.x += passo(dx);
+    vista.y += passo(dy);
+    aplicarVista();
+    atualizarArrasto();
+  }
+  arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+}
+
+function soltarArrasto(evento, cancelar = false) {
+  const a = arrasto;
+  arrasto = null;
+  document.removeEventListener("pointermove", moverArrasto);
+  document.removeEventListener("pointerup", soltarArrasto);
+  document.removeEventListener("pointercancel", soltarArrasto);
+  if (!a.ativo) return;
+  cancelAnimationFrame(a.quadro);
+  acabouDeArrastar = true;
+  const liberar = () => setTimeout(() => (acabouDeArrastar = false)); // depois do clique que vem do soltar
+  if (cancelar) addEventListener("pointerup", liberar, { once: true, capture: true }); // Esc: o mouse ainda está apertado
+  else liberar();
+  document.body.classList.remove("arrastando-bloco");
+  marcador.classList.remove("visivel");
+  for (const f of document.querySelectorAll("[data-fila]")) f.classList.remove("alvo-queda");
+  const desfeito = cancelar || evento?.type === "pointercancel";
+  if (!desfeito && a.alvo?.mudou) {
+    const origem = estado.blocos.findIndex((b) => b.id === a.id), [movido] = estado.blocos.splice(origem, 1);
+    listaDe(a.alvo.caminho).splice(a.alvo.indice, 0, movido);
+    a.li.classList.remove("arrastando");
+    desenhar(); // o FLIP parte de onde o cartão foi solto
+    return;
+  }
+  const de = a.li.style.translate;
+  a.li.classList.remove("arrastando");
+  a.li.style.translate = "";
+  a.li.animate({ translate: [de, "0 0"] }, { duration: ms(400), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+}
+
+fila.addEventListener("click", (evento) => {
+  if (!acabouDeArrastar) return;
+  evento.stopPropagation();
+  evento.preventDefault();
+}, true);
+document.addEventListener("keydown", (evento) => {
+  if (evento.key !== "Escape" || !arrasto?.ativo) return;
+  evento.preventDefault();
+  evento.stopPropagation();
+  soltarArrasto(null, true);
+}, true);
+
 /* adicionar, duplicar e apagar */
 function adicionar(nome) {
   const indice = selecionado === null ? estado.blocos.length : estado.blocos.findIndex((b) => b.id === selecionado) + 1;
@@ -154,7 +363,7 @@ function adicionar(nome) {
   estado.blocos.splice(indice, 0, novo);
   desenhar([novo.id]);
   selecionar(novo.id, { abrirPainel: !painel.inert }); // clicar no cartão é que abre o painel; adicionar em sequência não o abre a cada bloco
-  cartaoDe(novo.id).scrollIntoView({ block: "center", behavior: semMovimento.matches ? "auto" : "smooth" });
+  revelar(cartaoDe(novo.id));
 }
 
 function duplicar(id) {
@@ -351,7 +560,7 @@ function destacar(caminho) {
   const li = cartaoDe(estado.blocos[caminho[0]]?.id);
   if (!li) return;
   li.querySelector(".cartao").classList.add("recusado");
-  li.scrollIntoView({ block: "center", behavior: semMovimento.matches ? "auto" : "smooth" });
+  revelar(li);
   li.animate({ translate: ["0", "-9px", "8px", "-5px", "3px", "0"] }, { duration: ms(400) });
 }
 
@@ -399,16 +608,17 @@ async function pedirFechar() {
 modalFechar.querySelector(".descartar-alteracoes").onclick = () => modalFechar.close("descartar");
 modalFechar.querySelector(".principal").value = "salvar";
 
-/* teclado e foco */
+/* teclado e foco: Delete e Esc deixam em paz quem está digitando */
+const CAMPO_DE_TEXTO = 'input:not([type=range], [type=checkbox]), textarea, select, [contenteditable]';
 addEventListener("keydown", (evento) => {
   if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
     evento.preventDefault();
     salvar();
-  } else if (evento.key === "Escape" && !document.querySelector("dialog[open]")) {
+  } else if (evento.key === "Escape" && !document.querySelector("dialog[open]") && !evento.target.closest(CAMPO_DE_TEXTO)) {
     if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
     else if (selecionado !== null) selecionar(null);
-  } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input")) {
+  } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {
     apagar(selecionado);
   }
 });
@@ -419,18 +629,6 @@ document.addEventListener("pointerdown", (evento) => {
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));
-
-let fimDaRolagem;
-addEventListener("scroll", () => {
-  const barra = $("#rolagem");
-  const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
-  if (scrollHeight <= clientHeight) return;
-  barra.style.height = `${clientHeight ** 2 / scrollHeight}px`;
-  barra.style.transform = `translateY(${scrollTop * clientHeight / scrollHeight}px)`;
-  barra.classList.add("visivel");
-  clearTimeout(fimDaRolagem);
-  fimDaRolagem = setTimeout(() => barra.classList.remove("visivel"), 900);
-});
 
 /** Chamada pelo Python. */
 function aoNotificar(evento, dados) {
@@ -446,6 +644,7 @@ async function iniciar() {
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set(estado.blocos.map((b) => b.nome)); });
   desenhar();
+  centralizar({ animar: false });
   nenhumaAlteracao = serializar();
   if (!dados.original) campoNome.focus();
 }

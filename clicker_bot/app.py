@@ -621,7 +621,15 @@ class App:
             self._trocou_ao_gravar = True
         etapas = self._etapas = []
         self._inicio = self._dispositivo.agora()
-        self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
+        try:
+            self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
+        except Exception:
+            self._etapas = None
+            if self._trocou_ao_gravar:
+                self._trocou_ao_gravar = False
+                with suppress(Exception):
+                    self._dispositivo.restaurar_resolucao()
+            raise
         self._notificar("inicio")
 
     def regravar(self, nome):
@@ -1024,7 +1032,8 @@ class App:
                         destino.rename(antigo)
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
-            self._apagar_ponto(original)
+            if original:
+                self._apagar_ponto(original)
             self._apagar_ponto(nome)
             if trocou:
                 self._renomear_agendamentos("fluxo", original, nome)

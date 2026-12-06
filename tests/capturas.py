@@ -71,6 +71,8 @@ EDITOR = {
     "editor-vazio": None,
     "editor-torre": None,
     "editor-torre-gravacoes": None,
+    "editor-torre-acoes": None,
+    "editor-acoes": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -83,11 +85,20 @@ EDITOR = {
     "editor-descartar": "Fechamento do dia",
 }
 MAIS, GRAVACOES_DA_TORRE = lambda pagina: pagina.get_by_role("button", name="Adicionar bloco").click(), lambda pagina: pagina.get_by_role("menuitem", name="Gravações").click()  # noqa: E731
+ACOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Ações", exact=True).click()  # noqa: E731
+COM_ACOES = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(
+      comId({ tipo: "teclas", atalho: { nome: "Ctrl+C", vk: 0x43, modificadores: ["ctrl"] } }), comId({ tipo: "texto", texto: "Olá, ação" }),
+      comId({ tipo: "esperar", segundos: 2.5 }), comId({ tipo: "rolar", direcao: "baixo", cliques: 3 }), comId({ tipo: "print" }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
 SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
 EDITOR_TELAS = {
     "editor-vazio": [],
     "editor-torre": [MAIS],
     "editor-torre-gravacoes": [MAIS, GRAVACOES_DA_TORRE],
+    "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
+    "editor-acoes": [COM_ACOES, card("Teclas")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],

@@ -51,6 +51,7 @@ class DispositivoFalso:
         self.fotos = []  # arquivos que `fotografar` recebeu
         self.falhar_na_foto = False
         self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
+        self.prints = []  # arquivos que `guardar_print` recebeu
 
     def agora(self):
         return self.relogio
@@ -92,6 +93,10 @@ class DispositivoFalso:
             raise OSError("falha na foto")
         arquivo.write_bytes(b"jpeg")
         return [0, 0, 1920, 1080]
+
+    def guardar_print(self, arquivo):
+        self.prints.append(arquivo)
+        arquivo.write_bytes(b"png")
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self.atalhos, self.ao_atalho = atalhos, ao_atalho
@@ -200,7 +205,8 @@ def editor():
 
 @pytest.fixture
 def app(dispositivo, tmp_path, notificacoes, escolha, editor):
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor)
+    documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, documentos=documentos)
 
 
 def salvar(app, nome, itens, original=None, icone=None, particao=MANTER):

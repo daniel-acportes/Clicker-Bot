@@ -34,17 +34,47 @@
       <h2><span class="tipo">Gravação</span><span class="alvo-titulo"></span></h2>
       <button type="button" class="fechar icone" aria-label="Fechar o painel">close</button>
     </header>
-    <div class="linha">
-      <label for="velocidade">Velocidade</label>
-      <output id="velocidade-valor" for="velocidade">1×</output>
+    <div data-tipo="gravacao">
+      <div class="linha">
+        <label for="velocidade">Velocidade</label>
+        <output id="velocidade-valor" for="velocidade">1×</output>
+      </div>
+      <input type="range" id="velocidade" min="0.2" max="4" step="0.1" value="1" aria-label="Velocidade">
+      <label class="rotulo-campo" for="ciclos">Ciclos</label>
+      <div class="campo-ciclos">
+        <input type="number" id="ciclos" min="1" max="99" step="1" inputmode="numeric" value="1">
+        <label class="chip"><input type="checkbox" id="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
+      </div>
+      <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
     </div>
-    <input type="range" id="velocidade" min="0.2" max="4" step="0.1" value="1" aria-label="Velocidade">
-    <label class="rotulo-campo" for="ciclos">Ciclos</label>
-    <div class="campo-ciclos">
-      <input type="number" id="ciclos" min="1" max="99" step="1" inputmode="numeric" value="1">
-      <label class="chip"><input type="checkbox" id="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
+    <div data-tipo="teclas" hidden>
+      <span class="rotulo-campo">Combinação</span>
+      <button type="button" id="escolher-teclas" class="botao escolher-teclas"><span class="icone" aria-hidden="true">keyboard</span><span class="teclas-atuais"></span></button>
+      <p class="dica">Aperte as teclas, de uma vez, como num atalho. Esc cancela.</p>
     </div>
-    <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
+    <div data-tipo="texto" hidden>
+      <label class="rotulo-campo" for="texto">Texto</label>
+      <input type="text" id="texto" class="campo" maxlength="1000" autocomplete="off" spellcheck="false">
+      <p class="dica">Qualquer caractere, com acentos, independente do teclado.</p>
+    </div>
+    <div data-tipo="esperar" hidden>
+      <label class="rotulo-campo" for="segundos">Segundos</label>
+      <input type="number" id="segundos" class="campo" min="0.1" max="3600" step="0.1" inputmode="decimal">
+      <p class="dica">O atalho de avançar encerra a espera antes.</p>
+    </div>
+    <div data-tipo="rolar" hidden>
+      <span class="rotulo-campo">Direção</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="direcao" value="cima"><span class="icone" aria-hidden="true">arrow_upward</span>Para cima</label>
+        <label class="chip"><input type="radio" name="direcao" value="baixo"><span class="icone" aria-hidden="true">arrow_downward</span>Para baixo</label>
+      </div>
+      <label class="rotulo-campo" for="cliques">Cliques da roda</label>
+      <input type="number" id="cliques" class="campo" min="1" max="99" step="1" inputmode="numeric">
+      <p class="dica">A roda rola onde o cursor estiver.</p>
+    </div>
+    <div data-tipo="print" hidden>
+      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta.</p>
+    </div>
   </aside>
 
   <div id="flutuantes">
@@ -62,9 +92,16 @@
       <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" disabled style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" disabled style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" disabled style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" disabled style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
       <hr>
       <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
+    </div>
+    <div class="acoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Ações</strong>
+      </div>
+      <div id="lista-acoes" class="salvas"></div>
     </div>
     <div class="gravacoes" hidden>
       <div class="topo-torre">

@@ -135,11 +135,12 @@ async function executar() {
 }
 
 /** O fluxo parou no meio da última vez: Esc, × e clique fora fecham sem executar. */
-async function perguntarPonto({ nome, gravacao, total }) {
+async function perguntarPonto({ nome, gravacao, total, blocos }) {
   const modal = $("#parada");
   if (modal.open) return;
-  modal.querySelector(".pergunta").textContent = `O fluxo "${nome}" parou na gravação ${gravacao} de ${total}.`;
-  modal.querySelector(".continuar").textContent = `Continuar da gravação ${gravacao} de ${total}`;
+  const onde = `${blocos ? "no bloco" : "na gravação"} ${gravacao} de ${total}`; // `blocos`: o fluxo tem ações, não só gravações
+  modal.querySelector(".pergunta").textContent = `O fluxo "${nome}" parou ${onde}.`;
+  modal.querySelector(".continuar").textContent = `Continuar ${blocos ? "do bloco" : "da gravação"} ${gravacao} de ${total}`;
   const escolha = await abrir(modal);
   if (escolha) api().executar(escolha === "continuar");
 }

@@ -48,6 +48,10 @@ MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
 VERSAO_DO_FLUXO = 2  # o `versao` do arquivo do fluxo; sem ele, é o formato antigo (uma lista de gravações)
 FILAS = ("entao", "senao", "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e o corpo do laço
+PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
+TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
+VK_PACKET = 0xE7  # o `vk` de uma etapa que o dispositivo digita como Unicode, com o caractere em `scan`
+MODIFICADOR_DA_TECLA = {"ctrl": 0xA2, "alt": 0xA4, "shift": 0xA0}
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
 FILTRO = "Exportação do Clicker Bot (*.clicker)"  # sem hífen: o pywebview só aceita letras e espaços aqui
@@ -125,7 +129,8 @@ def digita(atalho):
     return atalho["vk"] in TECLAS_QUE_DIGITAM and not {"ctrl", "alt"} & set(atalho["modificadores"])
 
 
-def atalho_valido(atalho):
+def teclas_validas(atalho):
+    """A forma de um atalho, que digite ou não: a combinação de uma ação aceita qualquer tecla."""
     return (
         isinstance(atalho, dict)
         and atalho.keys() == {"nome", "vk", "modificadores"}
@@ -133,8 +138,11 @@ def atalho_valido(atalho):
         and type(atalho["vk"]) is int and 0 < atalho["vk"] < 0xFF
         and type(atalho["modificadores"]) is list
         and all(m in ("ctrl", "alt", "shift") for m in atalho["modificadores"])
-        and not digita(atalho)
     )
+
+
+def atalho_valido(atalho):
+    return teclas_validas(atalho) and not digita(atalho)
 
 
 def mesmo_atalho(a, b):
@@ -182,8 +190,27 @@ def conferir_fluxo(dados, nome):
     return {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo)
 
 
+def numero_entre(n, minimo, maximo):
+    return type(n) in (int, float) and minimo <= n <= maximo
+
+
+# tipo da ação -> (confere os campos que sobram sem o "tipo", o que dizer quando está incompleta)
+ACOES = {
+    "teclas": (lambda r: r.keys() == {"atalho"} and teclas_validas(r["atalho"]), "Escolha as teclas da combinação."),
+    "texto": (lambda r: r.keys() == {"texto"} and type(r["texto"]) is str and 0 < len(r["texto"]) <= 1000, "Escreva o texto a digitar, de até 1000 caracteres."),
+    "esperar": (lambda r: r.keys() == {"segundos"} and numero_entre(r["segundos"], 0.1, 3600), "A espera vai de 0,1 a 3600 segundos."),
+    "rolar": (lambda r: r.keys() == {"direcao", "cliques"} and r["direcao"] in ("cima", "baixo") and type(r["cliques"]) is int and 1 <= r["cliques"] <= 99, "A roda rola de 1 a 99 cliques, para cima ou para baixo."),
+    "print": (lambda r: not r, "O print guardado não tem ajustes."),
+}
+
+
 def bloco_valido(bloco):
-    return isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_valido({k: v for k, v in bloco.items() if k != "tipo"})
+    if not isinstance(bloco, dict):
+        return False
+    resto = {k: v for k, v in bloco.items() if k != "tipo"}
+    if bloco.get("tipo") in ACOES:
+        return ACOES[bloco["tipo"]][0](resto)
+    return bloco.get("tipo") == "gravacao" and item_valido(resto)
 
 
 def gravacoes_de(blocos):
@@ -377,12 +404,14 @@ def sem_ultimo_gesto(etapas):
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}, mais "blocos": True se algum bloco não é uma gravação: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
     {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer") ou fecha ("fechar") a janela do editor de fluxos. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, documentos=None):
+        self._documentos = documentos  # None: a pasta Documentos do usuário, pedida ao dispositivo na hora de guardar um print
+        self._escolhidas = None  # a combinação que o usuário apertou no editor e a página ainda não buscou
         self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
         self._editor = editor or (lambda acao: None)
         self._editando = None  # {"original": nome do fluxo ou None} enquanto o editor está aberto
@@ -617,7 +646,22 @@ class App:
                 return "Não dá para trocar um atalho durante uma gravação ou execução."
             self._dispositivo.escolher_atalho(lambda atalho: self._escolhido(qual, atalho))
 
+    def escolher_teclas(self):
+        """Espera o usuário apertar a combinação de uma ação do editor (qualquer tecla, nada é gravado no config); a página a
+        busca com `teclas_escolhidas`. Devolve o motivo, se não dá para escolher agora."""
+        with self._trava:
+            if self._etapas is not None or self._execucao:
+                return "Não dá para escolher teclas durante uma gravação ou execução."
+            self._escolhidas = None
+            self._dispositivo.escolher_atalho(lambda atalho: setattr(self, "_escolhidas", atalho))
+
+    def teclas_escolhidas(self):
+        """A combinação apertada desde `escolher_teclas` ou None, se ainda não veio; só entrega uma vez."""
+        escolhidas, self._escolhidas = self._escolhidas, None
+        return escolhidas
+
     def cancelar_escolha(self):
+        self._escolhidas = None
         self._dispositivo.cancelar_escolha()
 
     def gravar(self):
@@ -735,7 +779,7 @@ class App:
                 ponto = self._pontos / f"{nome}.json"
                 achado = self._ler_ponto(ponto, len(passos), repeticao)
                 if achado and continuar is None:
-                    self._notificar("ponto", {"nome": nome, "gravacao": achado[0] + 1, "total": len(passos)})
+                    self._notificar("ponto", {"nome": nome, "gravacao": achado[0] + 1, "total": len(passos)} | ({"blocos": True} if any(b["tipo"] != "gravacao" for b in passos) else {}))
                     return
                 if continuar and achado:
                     comeco = achado
@@ -764,7 +808,7 @@ class App:
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um.
         `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa."""
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
-        self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
+        self._parar, self._interromper, self._em_fluxo, self._nome_em_execucao = Event(), Event(), em_fluxo, nome
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
@@ -1085,6 +1129,10 @@ class App:
         if not isinstance(blocos, list) or not blocos:
             return "Adicione ao menos uma gravação ao fluxo."
         for i, bloco in enumerate(blocos):
+            if isinstance(bloco, dict) and bloco.get("tipo") in ACOES:
+                if not bloco_valido(bloco):
+                    return {"motivo": ACOES[bloco["tipo"]][1], "caminho": [i]}
+                continue
             if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
                 return "Um dos blocos do fluxo não está no formato esperado."
             if not bloco_valido(bloco):
@@ -1101,7 +1149,7 @@ class App:
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
-            blocos = [b | {"velocidade": round(b["velocidade"], 1)} for b in blocos]
+            blocos = [b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b for b in blocos]
             dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
@@ -1876,7 +1924,51 @@ class App:
 
     def _bloco(self, bloco, ex):
         """Executa um bloco. Devolve True se a execução acabou (parada ou tempo de execução esgotado)."""
-        return self._gravacao(bloco, ex)  # por enquanto, todo bloco é uma gravação
+        if bloco["tipo"] == "gravacao":
+            return self._gravacao(bloco, ex)
+        if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
+            return True
+        if bloco["tipo"] == "esperar":
+            self._dispositivo.esperar(self._dispositivo.agora() + bloco["segundos"], ex.interromper)
+            ex.avancou = ex.interromper.is_set()  # o avançar encerra a espera
+        else:
+            getattr(self, f"_acao_{bloco['tipo']}")(bloco, ex)
+        ex.interromper.clear()  # um avançar fora de uma espera não faz nada; só depois confere `_parar`: um parar simultâneo acende o evento de novo
+        ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
+        return ex.parar.is_set()
+
+    def _acao_teclas(self, bloco, ex):
+        atalho = bloco["atalho"]
+        todas = [*(vk for m, vk in MODIFICADOR_DA_TECLA.items() if m in atalho["modificadores"]), atalho["vk"]]
+        for pressionar, vks in ((True, todas), (False, todas[::-1])):  # modificadores primeiro; a soltura, na ordem inversa
+            for vk in vks:
+                etapa = {"tipo": "tecla", "vk": vk, "scan": 0, "estendida": vk == atalho["vk"] and vk in TECLAS_ESTENDIDAS, "pressionar": pressionar}
+                self._dispositivo.enviar(etapa)
+                # o que ficar apertado por um erro no meio é solto no fim da execução, como numa gravação
+                if pressionar:
+                    ex.presas[identidade(etapa)] = etapa
+                else:
+                    ex.presas.pop(identidade(etapa), None)
+
+    def _acao_texto(self, bloco, ex):
+        unidades = bloco["texto"].encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
+        for i in range(0, len(unidades), 2):
+            for pressionar in (True, False):
+                self._dispositivo.enviar({"tipo": "tecla", "vk": VK_PACKET, "scan": int.from_bytes(unidades[i : i + 2], "little"), "estendida": False, "pressionar": pressionar})
+
+    def _acao_rolar(self, bloco, ex):
+        for _ in range(bloco["cliques"]):
+            self._dispositivo.enviar({"tipo": "roda", "dy": 120 if bloco["direcao"] == "cima" else -120})
+
+    def _acao_print(self, bloco, ex):
+        pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, self._nome_em_execucao)
+        pasta.mkdir(parents=True, exist_ok=True)
+        nome = self._dispositivo.hora().strftime("%Y-%m-%d %H-%M-%S")
+        arquivo, n = pasta / f"{nome}.png", 1
+        while arquivo.exists():  # dois prints no mesmo segundo
+            n += 1
+            arquivo = pasta / f"{nome} ({n}).png"
+        self._dispositivo.guardar_print(arquivo)
 
     def _gravacao(self, bloco, ex):
         dados, velocidade, ciclos = bloco["dados"], bloco["velocidade"], bloco["ciclos"]

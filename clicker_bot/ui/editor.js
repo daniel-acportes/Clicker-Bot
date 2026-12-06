@@ -3,7 +3,16 @@ const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel"), ar
 const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
-const ICONE_DO_BLOCO = { gravacao: "ads_click" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
+// As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
+const ACOES = {
+  teclas: { titulo: "Teclas", oferta: "Combinação de teclas", novo: () => ({ tipo: "teclas", atalho: null }) },
+  texto: { titulo: "Digitar", oferta: "Digitar texto", novo: () => ({ tipo: "texto", texto: "" }) },
+  esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
+  rolar: { titulo: "Rolar", oferta: "Rolar", novo: () => ({ tipo: "rolar", direcao: "baixo", cliques: 3 }) },
+  print: { titulo: "Print", oferta: "Print guardado", novo: () => ({ tipo: "print" }) },
+};
+const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : ACOES[b.tipo].titulo);
 
 let estado = { original: null, icone: "account_tree", blocos: [] }; // os blocos levam um `id` só da tela
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
@@ -20,8 +29,15 @@ const bloco = (id) => estado.blocos.find((b) => b.id === id);
 const comId = (b) => ({ ...b, id: proximoId++ });
 const numero = (n) => String(n).replace(".", ",");
 
-const resumoDe = ({ velocidade, ciclos }) =>
-  `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`;
+const RESUMOS = {
+  gravacao: ({ velocidade, ciclos }) => `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`,
+  teclas: ({ atalho }) => atalho?.nome ?? "Escolha as teclas",
+  texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
+  esperar: ({ segundos }) => `Esperar ${numero(segundos)} s`,
+  rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
+  print: () => "Print guardado",
+};
+const resumoDe = (b) => RESUMOS[b.tipo](b);
 
 /* a fila de cartões ligados por setas */
 function criarCartao(b) {
@@ -38,11 +54,11 @@ function criarCartao(b) {
   </div>`;
   const cartao = li.querySelector(".cartao");
   li.querySelector(".tipo-bloco .icone").textContent = ICONE_DO_BLOCO[b.tipo];
-  li.querySelector(".titulo-bloco").textContent = b.nome;
-  li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${b.nome}. ${resumoDe(b)}`);
+  li.querySelector(".titulo-bloco").textContent = tituloDe(b);
+  li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
   li.querySelector(".selecionar-bloco").onclick = () => selecionar(b.id);
   const mais = li.querySelector(".mais-bloco");
-  mais.setAttribute("aria-label", `Ações de ${b.nome}`);
+  mais.setAttribute("aria-label", `Ações de ${tituloDe(b)}`);
   mais.onclick = () => abrirMenu(mais, [
     { icone: "content_copy", titulo: "Duplicar", acao: () => duplicar(b.id) },
     { icone: "delete", titulo: "Apagar", acao: () => apagar(b.id), destrutiva: true },
@@ -54,10 +70,10 @@ function criarCartao(b) {
 function atualizarCartao(li, b) {
   const cartao = li.querySelector(".cartao");
   li.querySelector(".resumo-bloco").textContent = resumoDe(b);
-  li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${b.nome}. ${resumoDe(b)}`);
+  li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
   cartao.toggleAttribute("data-selecionado", b.id === selecionado);
   li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", b.id === selecionado);
-  const ausente = !existentes.has(b.nome);
+  const ausente = b.tipo === "gravacao" && !existentes.has(b.nome);
   cartao.classList.toggle("ausente", ausente);
   li.querySelector(".nota-ausente").hidden = !ausente;
 }
@@ -92,6 +108,7 @@ function desenhar(novos = []) {
 
 /* selecionar e o painel lateral */
 function selecionar(id, { abrirPainel = true } = {}) {
+  cancelarEscolhaDeTeclas();
   selecionado = id;
   for (const b of estado.blocos) {
     const li = cartaoDe(b.id);
@@ -103,10 +120,19 @@ function selecionar(id, { abrirPainel = true } = {}) {
   document.body.toggleAttribute("data-painel", aberto);
   painel.inert = !aberto;
   if (!b) return;
-  painel.querySelector(".alvo-titulo").textContent = b.nome;
-  $("#velocidade").value = b.velocidade;
-  mostrarVelocidade();
-  mostrarCiclos(b);
+  painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
+  painel.querySelector(".tipo").textContent = b.tipo === "gravacao" ? "Gravação" : "Ação";
+  for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = parte.dataset.tipo !== b.tipo;
+  if (b.tipo === "gravacao") {
+    $("#velocidade").value = b.velocidade;
+    mostrarVelocidade();
+    mostrarCiclos(b);
+  }
+  $("#texto").value = b.texto ?? "";
+  $("#segundos").value = b.segundos ?? "";
+  $("#cliques").value = b.cliques ?? "";
+  for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
+  mostrarTeclas(b);
   if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
 }
 
@@ -147,6 +173,55 @@ $("#ate-avancar").onchange = () => {
   if (!ate) $("#ciclos").focus();
 };
 painel.querySelector(".fechar").onclick = () => selecionar(null);
+
+/* os campos das ações: o que não é um valor aceito não vale, e fica o último bom */
+$("#texto").oninput = () => ajustar({ texto: $("#texto").value });
+$("#segundos").oninput = () => {
+  const n = Math.round(Number($("#segundos").value) * 10) / 10;
+  if ($("#segundos").value !== "" && n >= 0.1 && n <= 3600) ajustar({ segundos: n });
+};
+$("#cliques").oninput = () => {
+  const n = $("#cliques").value === "" ? NaN : Number($("#cliques").value);
+  if (Number.isInteger(n) && n >= 1 && n <= 99) ajustar({ cliques: n });
+};
+for (const campo of [$("#segundos"), $("#cliques")]) campo.onblur = () => { campo.value = bloco(selecionado)?.[campo.id === "cliques" ? "cliques" : "segundos"] ?? ""; };
+for (const r of painel.querySelectorAll("[name=direcao]")) r.onchange = () => ajustar({ direcao: r.value });
+
+/* a combinação de teclas: o App espera o aperto e a página o busca a cada 100 ms; Esc cancela */
+let buscaDeTeclas = null;
+const botaoTeclas = $("#escolher-teclas");
+
+function mostrarTeclas(b) {
+  botaoTeclas.toggleAttribute("data-escolhendo", buscaDeTeclas !== null);
+  botaoTeclas.querySelector(".teclas-atuais").textContent = buscaDeTeclas !== null ? "Aperte as teclas…" : b.atalho?.nome ?? "Escolher teclas";
+}
+
+function cancelarEscolhaDeTeclas() {
+  if (buscaDeTeclas === null) return false;
+  clearInterval(buscaDeTeclas);
+  buscaDeTeclas = null;
+  api().cancelar_escolha();
+  return true;
+}
+
+botaoTeclas.onclick = async () => {
+  const b = bloco(selecionado);
+  if (!b || cancelarEscolhaDeTeclas()) return b && mostrarTeclas(b);
+  const motivo = await api().escolher_teclas();
+  if (motivo) return avisar(motivo, true);
+  const alvo = b.id;
+  buscaDeTeclas = setInterval(async () => {
+    const atalho = await api().teclas_escolhidas();
+    if (!atalho || buscaDeTeclas === null) return;
+    clearInterval(buscaDeTeclas);
+    buscaDeTeclas = null;
+    const escolhido = bloco(alvo);
+    if (escolhido) Object.assign(escolhido, { atalho });
+    if (escolhido) atualizarCartao(cartaoDe(alvo), escolhido);
+    if (selecionado === alvo) mostrarTeclas(escolhido);
+  }, 100);
+  mostrarTeclas(b);
+};
 
 /* o quadro infinito: a vista é um deslocamento (x, y, em px da tela) e uma escala (z) aplicados ao #mundo */
 const ZOOM_MIN = .25, ZOOM_MAX = 2;
@@ -357,12 +432,12 @@ document.addEventListener("keydown", (evento) => {
 }, true);
 
 /* adicionar, duplicar e apagar */
-function adicionar(nome) {
+function adicionar(bloco, { abrirPainel = false } = {}) {
   const indice = selecionado === null ? estado.blocos.length : estado.blocos.findIndex((b) => b.id === selecionado) + 1;
-  const novo = comId({ tipo: "gravacao", nome, velocidade: 1, ciclos: 1 });
+  const novo = comId(bloco);
   estado.blocos.splice(indice, 0, novo);
   desenhar([novo.id]);
-  selecionar(novo.id, { abrirPainel: !painel.inert }); // clicar no cartão é que abre o painel; adicionar em sequência não o abre a cada bloco
+  selecionar(novo.id, { abrirPainel: abrirPainel || !painel.inert }); // clicar no cartão é que abre o painel; adicionar em sequência não o abre a cada bloco
   revelar(cartaoDe(novo.id));
 }
 
@@ -455,7 +530,7 @@ $("#abrir-menu").onclick = (evento) => abrirMenu(evento.currentTarget, [
   { icone: "delete_sweep", titulo: "Descartar", acao: descartar, destrutiva: true },
 ]);
 
-/* a torre de blocos: só "Gravações" está ativa por enquanto */
+/* a torre de blocos: Ações e Gravações estão ativas por enquanto */
 let versaoDaTorre = 0;
 
 function abrirTorre() {
@@ -482,7 +557,7 @@ async function fecharTorre({ foco = false } = {}) {
 
 function mostrarCategorias() {
   torre.querySelector(".categorias").hidden = false;
-  torre.querySelector(".gravacoes").hidden = true;
+  torre.querySelector(".gravacoes").hidden = torre.querySelector(".acoes").hidden = true;
 }
 
 botaoMais.onclick = () => (torre.matches(":popover-open") && !torre.classList.contains("saindo") ? fecharTorre() : abrirTorre());
@@ -494,9 +569,31 @@ torre.querySelector("[data-categoria=gravacoes]").onclick = async () => {
   filtrarGravacoes();
   $("#busca-gravacoes").focus();
 };
-torre.querySelector(".voltar").onclick = () => {
-  mostrarCategorias();
-  torre.querySelector("[data-categoria=gravacoes]").focus();
+for (const voltar of torre.querySelectorAll(".voltar")) {
+  voltar.onclick = () => {
+    const categoria = voltar.closest(".acoes") ? "acoes" : "gravacoes";
+    mostrarCategorias();
+    torre.querySelector(`[data-categoria=${categoria}]`).focus();
+  };
+}
+$("#lista-acoes").replaceChildren(...Object.entries(ACOES).map(([tipo, { oferta, novo }]) => {
+  const opcao = document.createElement("button");
+  opcao.type = "button";
+  opcao.className = "opcao";
+  opcao.setAttribute("aria-label", `Adicionar ${oferta}`);
+  opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
+  opcao.querySelector(".icone").textContent = ICONE_DO_BLOCO[tipo];
+  opcao.querySelector(".texto").textContent = oferta;
+  opcao.onclick = () => {
+    fecharTorre({ foco: true });
+    adicionar(novo(), { abrirPainel: tipo !== "print" });
+  };
+  return opcao;
+}));
+torre.querySelector("[data-categoria=acoes]").onclick = () => {
+  torre.querySelector(".categorias").hidden = true;
+  torre.querySelector(".acoes").hidden = false;
+  $("#lista-acoes .opcao").focus();
 };
 
 function filtrarGravacoes() {
@@ -523,7 +620,7 @@ async function lerGravacoes() {
     opcao.querySelector(".texto").textContent = nome;
     opcao.onclick = () => {
       fecharTorre({ foco: true });
-      adicionar(nome);
+      adicionar({ tipo: "gravacao", nome, velocidade: 1, ciclos: 1 });
     };
     return { opcao, nome: semAcento(nome) };
   });
@@ -615,7 +712,8 @@ addEventListener("keydown", (evento) => {
     evento.preventDefault();
     salvar();
   } else if (evento.key === "Escape" && !document.querySelector("dialog[open]") && !evento.target.closest(CAMPO_DE_TEXTO)) {
-    if (ancoraDoMenu) fecharMenu({ foco: true });
+    if (cancelarEscolhaDeTeclas()) mostrarTeclas(bloco(selecionado));
+    else if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
     else if (selecionado !== null) selecionar(null);
   } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {

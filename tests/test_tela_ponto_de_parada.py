@@ -81,3 +81,11 @@ def test_fluxo_sem_ponto_nao_mostra_o_popup(abrir_parado, criar, criar_fluxo, di
     popup(pagina).get_by_role("button", name="Começar").click()
     esperar_envios(pagina, dispositivo, N)
     expect(pagina.get_by_role("dialog", name="Fluxo interrompido")).to_have_count(0)
+
+
+def test_fluxo_com_acoes_diz_bloco_em_vez_de_gravacao(abrir_parado):
+    pagina = abrir_parado()
+    pagina.evaluate("aoNotificar('ponto', { nome: 'F', gravacao: 2, total: 3, blocos: true })")
+    modal = pagina.get_by_role("dialog", name="Fluxo interrompido")
+    expect(modal.get_by_role("button", name="Continuar do bloco 2 de 3")).to_be_visible()
+    expect(modal).to_contain_text('parou no bloco 2 de 3')

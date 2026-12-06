@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 from ctypes import wintypes
 from datetime import datetime
+from pathlib import Path
 from threading import Thread
 
 from pynput import keyboard, mouse
@@ -152,6 +153,8 @@ class Dispositivo:
             if vk == VK_PACKET:
                 vk, flags = 0, flags | TECLA_UNICODE
             itens = [INPUT(type=1, value=INPUT_union(ki=KEYBDINPUT(vk, scan, flags, 0, MARCA)))]
+        elif etapa["tipo"] == "roda":  # um clique da roda onde o cursor estiver: sem MOVER
+            itens = [INPUT(type=0, value=INPUT_union(mi=MOUSEINPUT(0, 0, etapa["dy"] & 0xFFFFFFFF, RODA, 0, MARCA)))]
         else:
             with pixels_fisicos():
                 x0, y0, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
@@ -238,6 +241,37 @@ class Dispositivo:
                 tela.Dispose()
                 foto.Dispose()
         return [x, y, largura, altura]
+
+    def guardar_print(self, arquivo):
+        """Salva a tela inteira em PNG, no tamanho real."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Bitmap, Graphics
+        from System.Drawing.Imaging import ImageFormat
+
+        with pixels_fisicos():
+            x, y, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+            tela = Bitmap(largura, altura)
+            try:
+                da_tela = Graphics.FromImage(tela)
+                da_tela.CopyFromScreen(x, y, 0, 0, tela.Size)
+                da_tela.Dispose()
+                tela.Save(str(arquivo), ImageFormat.Png)
+            finally:
+                tela.Dispose()
+
+    def documentos(self):
+        """A pasta Documentos do usuário, onde quer que o Windows a tenha posto (OneDrive, outro disco)."""
+        pasta = ctypes.c_wchar_p()
+        # FOLDERID_DOCUMENTS
+        guid = (ctypes.c_ubyte * 16).from_buffer_copy(bytes.fromhex("D0 9A D3 FD 8F 23 AF 46 AD B4 6C 85 48 03 69 C7".replace(" ", "")))
+        if ctypes.windll.shell32.SHGetKnownFolderPath(guid, 0, None, ctypes.byref(pasta)):
+            raise OSError("o Windows não disse onde ficam os Documentos")
+        try:
+            return Path(pasta.value)
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(pasta)
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self._atalhos, self._ao_atalho = atalhos, ao_atalho

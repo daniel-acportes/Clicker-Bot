@@ -47,14 +47,29 @@ ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
 
-def ajustes_validos(velocidade, ciclos):
-    """Velocidade de 0,2 a 4 em passos de 0,1; ciclos nulo (até parar) ou inteiro de 1 a 99."""
+def ajustes_validos(velocidade, ciclos, tempo=None):
+    """Velocidade de 0,2 a 4 em passos de 0,1; ciclos nulo (até parar) ou inteiro de 1 a 99; tempo só no lugar dos ciclos."""
     return (
         type(velocidade) in (int, float)
         and 0.2 <= velocidade <= 4
         and math.isclose(velocidade * 10, round(velocidade * 10), abs_tol=1e-9)
         and (ciclos is None or type(ciclos) is int and 1 <= ciclos <= 99)
+        and agendamentos.tempo_valido(tempo)
+        and (tempo is None or ciclos is None)
     )
+
+
+def motivo_do_tempo(tempo, quantidade):
+    """Por que o tempo (com a quantidade de ciclos ou repetições escolhida junto) não serve, ou None."""
+    if not agendamentos.tempo_valido(tempo):
+        return agendamentos.MOTIVO_DO_TEMPO
+    if tempo is not None and quantidade is not None:
+        return "Escolha a quantidade ou o tempo, nunca os dois."
+
+
+def com_tempo(tempo):
+    """O campo `tempo` como vai nos arquivos: só existe quando há tempo."""
+    return {} if tempo is None else {"tempo": tempo}
 
 
 def ler(arquivo):
@@ -64,7 +79,7 @@ def ler(arquivo):
     valida = (
         type(largura) is type(altura) is int
         and 0 <= dados["duracao"] < math.inf
-        and ajustes_validos(dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"])
+        and ajustes_validos(dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"], dados["ajustes"].get("tempo"))
         and all(
             0 <= etapa["tempo"] <= dados["duracao"]
             and all(type(etapa[campo]) is tipo for campo, tipo in CAMPOS[etapa["tipo"]].items())
@@ -130,14 +145,15 @@ def tema_salvo(salvo):
 def ler_fluxo(arquivo):
     """Devolve o conteúdo do fluxo ou lança um dos ERROS_DE_LEITURA. Um fluxo sem gravações é válido."""
     dados = json.loads(arquivo.read_text(encoding="utf-8"))
-    repeticao, gravacoes = dados["repeticao"], dados["gravacoes"]
+    repeticao, gravacoes, tempo = dados["repeticao"], dados["gravacoes"], dados.get("tempo")
     if not (
         (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99)
+        and not motivo_do_tempo(tempo, repeticao)
         and type(gravacoes) is list
         and all(item_valido(g) for g in gravacoes)
     ):
         raise ValueError(f"fluxo inválido: {arquivo.name}")
-    return {"repeticao": repeticao, "gravacoes": gravacoes}
+    return {"repeticao": repeticao, "gravacoes": gravacoes} | com_tempo(tempo)
 
 
 def item_com_nome(item):
@@ -584,20 +600,20 @@ class App:
             if self._etapas is not None:
                 return
             aviso = f"{self._pendencia()} antes de executar." if self._sem_nome else None
-            passos = repeticao = None
+            passos = repeticao = tempo = None
             if not aviso:
-                passos, repeticao, aviso = self._preparar(*self._selecao or (None, None))
+                passos, repeticao, tempo, aviso = self._preparar(*self._selecao or (None, None))
             if aviso:
                 self._notificar("aviso", aviso)
                 return
-            self._iniciar(passos, repeticao, self._selecao[0] == "fluxo", self._selecao[1])
+            self._iniciar(passos, repeticao, tempo, self._selecao[0] == "fluxo", self._selecao[1])
 
-    def _iniciar(self, passos, repeticao, em_fluxo, nome, agendado=None):
+    def _iniciar(self, passos, repeticao, tempo, em_fluxo, nome, agendado=None):
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um."""
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
-        args = (passos, repeticao, self._parar, self._interromper, self._notificar("inicio"), agendado)
+        args = (passos, repeticao, tempo, self._parar, self._interromper, self._notificar("inicio"), agendado)
         self._execucao = Thread(target=self._rodar, args=args, daemon=True)
         self._execucao.start()
 
@@ -611,48 +627,52 @@ class App:
             if self._execucao and self._em_fluxo:
                 self._interromper.set()
 
-    def _preparar(self, tipo, nome, repeticoes=None):
-        """Lê a gravação ou o fluxo. Devolve (passos, repetição, aviso); passo = (gravação, velocidade, ciclos).
-        Com `repeticoes` (um agendamento), elas valem no lugar dos ciclos da gravação e da repetição do fluxo."""
-        selecionada = repeticoes is None  # o agendamento diz qual é no próprio aviso
+    def _preparar(self, tipo, nome, agendamento=None):
+        """Lê a gravação ou o fluxo. Devolve (passos, repetição, tempo, aviso); passo = (gravação, velocidade, ciclos).
+        Com um `agendamento`, as repetições ou o tempo dele valem no lugar dos ciclos da gravação e da repetição do fluxo."""
+        selecionada = agendamento is None  # o agendamento diz qual é no próprio aviso
+        repeticoes, tempo = (agendamento["repeticoes"], agendamento.get("tempo")) if agendamento else (None, None)
         grav, flux = ("gravação selecionada", "fluxo selecionado") if selecionada else ("gravação", "fluxo")
         if tipo == "gravacao" and nome:
             try:
                 dados = ler(self._gravacoes / f"{nome}.json")
             except ERROS_DE_LEITURA:
-                return None, None, f"Não foi possível ler a {grav}."
+                return None, None, None, f"Não foi possível ler a {grav}."
             if dados["resolucao"] != self._dispositivo.resolucao():
-                return None, None, "A resolução da tela mudou desde a gravação."
-            if repeticoes:
-                return [(dados, dados["ajustes"]["velocidade"], repeticoes)], 1, None
-            return [(dados, dados["ajustes"]["velocidade"], dados["ajustes"]["ciclos"])], 1, None
+                return None, None, None, "A resolução da tela mudou desde a gravação."
+            ajustes = dados["ajustes"]
+            if agendamento:
+                return [(dados, ajustes["velocidade"], repeticoes)], 1, tempo, None
+            return [(dados, ajustes["velocidade"], ajustes["ciclos"])], 1, ajustes.get("tempo"), None
         if tipo != "fluxo" or not nome:
-            return None, None, "Selecione uma gravação ou um fluxo para executar."
+            return None, None, None, "Selecione uma gravação ou um fluxo para executar."
         try:
             fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
         except ERROS_DE_LEITURA:
-            return None, None, f"Não foi possível ler o {flux}."
+            return None, None, None, f"Não foi possível ler o {flux}."
         if not fluxo["gravacoes"]:
-            return None, None, f"O {flux} não tem gravações."
-        if repeticoes and any(item["ciclos"] is None for item in fluxo["gravacoes"]):
-            return None, None, 'O fluxo tem uma gravação que roda "até avançar".'
+            return None, None, None, f"O {flux} não tem gravações."
+        if agendamento and any(item["ciclos"] is None for item in fluxo["gravacoes"]):
+            return None, None, None, 'O fluxo tem uma gravação que roda "até avançar".'
         passos = []
         for item in fluxo["gravacoes"]:  # tudo é conferido antes de enviar qualquer coisa
             arquivo = self._gravacoes / f"{item['nome']}.json"
             try:
                 dados = ler(arquivo)
             except FileNotFoundError:
-                return None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
+                return None, None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
             except ERROS_DE_LEITURA:
-                return None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
+                return None, None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
             if dados["resolucao"] != self._dispositivo.resolucao():
-                return None, None, f'A resolução da tela mudou desde a gravação "{item["nome"]}" do fluxo.'
+                return None, None, None, f'A resolução da tela mudou desde a gravação "{item["nome"]}" do fluxo.'
             passos.append((dados, item["velocidade"], item["ciclos"]))
-        return passos, repeticoes or fluxo["repeticao"], None
+        if agendamento:
+            return passos, repeticoes, tempo, None
+        return passos, fluxo["repeticao"], fluxo.get("tempo"), None
 
     def ajustes(self):
         """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
-        Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}."""
+        Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}. Com tempo de execução, ele vem em "tempo"."""
         with self._trava:
             if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao:
                 return None
@@ -660,13 +680,15 @@ class App:
             try:
                 if tipo == "fluxo":
                     fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
-                    return {"nome": nome, "repeticao": fluxo["repeticao"]} if fluxo["gravacoes"] else None
+                    return {"nome": nome, "repeticao": fluxo["repeticao"]} | com_tempo(fluxo.get("tempo")) if fluxo["gravacoes"] else None
                 return {"nome": nome} | ler(self._gravacoes / f"{nome}.json")["ajustes"]
             except ERROS_DE_LEITURA:
                 return None
 
-    def salvar_ajustes(self, velocidade, ciclos):
-        """Salva os ajustes na gravação selecionada. Devolve o motivo, se forem recusados."""
+    def salvar_ajustes(self, velocidade, ciclos, tempo=None):
+        """Salva os ajustes na gravação selecionada; `tempo` (segundos) vale no lugar dos ciclos. Devolve o motivo, se forem recusados."""
+        if motivo := motivo_do_tempo(tempo, ciclos):
+            return motivo
         if not ajustes_validos(velocidade, ciclos):
             return "A velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
         with self._trava:
@@ -677,14 +699,16 @@ class App:
                 dados = ler(arquivo)
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler a gravação selecionada."
-            dados["ajustes"] = {"velocidade": round(velocidade, 1), "ciclos": ciclos}
+            dados["ajustes"] = {"velocidade": round(velocidade, 1), "ciclos": ciclos} | com_tempo(tempo)
             try:
                 escrever_json(arquivo, dados)
             except OSError:
                 return "Não foi possível salvar os ajustes."
 
-    def salvar_repeticao(self, repeticao):
-        """Salva a repetição (1 a 99, ou None para até parar) no fluxo selecionado. Devolve o motivo, se for recusada."""
+    def salvar_repeticao(self, repeticao, tempo=None):
+        """Salva a repetição (1 a 99, ou None para até parar) ou o tempo (segundos) no fluxo selecionado. Devolve o motivo, se for recusada."""
+        if motivo := motivo_do_tempo(tempo, repeticao):
+            return motivo
         if not (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99):
             return "A repetição vai de 1 a 99 vezes."
         with self._trava:
@@ -696,7 +720,7 @@ class App:
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo selecionado."
             try:
-                escrever_json(arquivo, dados | {"repeticao": repeticao})
+                escrever_json(arquivo, {"repeticao": repeticao, "gravacoes": dados["gravacoes"]} | com_tempo(tempo))
             except OSError:
                 return "Não foi possível salvar a repetição."
 
@@ -823,14 +847,15 @@ class App:
             if not item_valido(item):
                 return f"{item['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
         with self._trava:
-            repeticao = 1
+            repeticao, tempo = 1, None
             if original is not None:
                 antigo = self._arquivo(original, self._fluxos)
                 if not antigo or not antigo.is_file():
                     return "Esse fluxo não existe mais."
                 with suppress(*ERROS_DE_LEITURA):
-                    repeticao = ler_fluxo(antigo)["repeticao"]
-            dados = {"repeticao": repeticao, "gravacoes": [i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]}
+                    antigo_lido = ler_fluxo(antigo)
+                    repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
+            dados = {"repeticao": repeticao, "gravacoes": [i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]} | com_tempo(tempo)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
                 try:
@@ -1125,14 +1150,14 @@ class App:
                     self._avisar(a, quando, AVISO_FINAL, maiusculas=True)
                     continue
                 if not motivo:
-                    passos, repeticao, aviso = self._preparar(a["tipo"], a["nome"], a["repeticoes"])
+                    passos, repeticao, tempo, aviso = self._preparar(a["tipo"], a["nome"], a)
                     motivo = aviso and aviso[0].lower() + aviso[1:].rstrip(".")
                 if not self._tratar(a["id"], quando) and not motivo:  # gravar antes de rodar: é o que impede rodar em dobro
                     motivo = "não foi possível gravar os agendamentos"
                 if motivo:
                     self._notificar("notificacao", {"texto": f"{self._rotulo(a)} não rodou: {motivo}."})
                 else:
-                    self._iniciar(passos, repeticao, a["tipo"] == "fluxo", a["nome"], self._rotulo(a))
+                    self._iniciar(passos, repeticao, tempo, a["tipo"] == "fluxo", a["nome"], self._rotulo(a))
 
     @staticmethod
     def _rotulo(a):
@@ -1307,14 +1332,14 @@ class App:
         }
         self._notificar("fim", {"substituir": self._destino} if self._destino else {"nomear": True})
 
-    def _rodar(self, passos, repeticao, parar, interromper, janela, agendado=None):
+    def _rodar(self, passos, repeticao, tempo, parar, interromper, janela, agendado=None):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
         presas, aviso, registro = {}, {}, self._registro
         resultado, motivo = "terminou", None
         try:
-            self._tocar(passos, repeticao, parar, interromper, presas)
+            self._tocar(passos, repeticao, tempo, parar, interromper, presas)
             if parar.is_set():
                 resultado = "interrompida"
         except Exception as erro:
@@ -1333,12 +1358,16 @@ class App:
                 self._dispositivo.enviar(etapa | {"pressionar": False})
         presas.clear()
 
-    def _tocar(self, passos, repeticao, parar, interromper, presas):
-        """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso."""
+    def _tocar(self, passos, repeticao, tempo, parar, interromper, presas):
+        """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
+        Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo."""
         inicio = self._dispositivo.agora()
+        limite = tempo and inicio + tempo
         for n in count() if repeticao is None else range(repeticao):
             for i, (dados, velocidade, ciclos) in enumerate(passos):
                 for _ in count() if ciclos is None else range(ciclos):
+                    if limite and self._dispositivo.agora() >= limite:
+                        return
                     inicio = self._ciclo(dados, velocidade, inicio, interromper, presas)
                     if not interromper.is_set():
                         continue

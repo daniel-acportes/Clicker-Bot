@@ -287,6 +287,17 @@ document.addEventListener("pointerdown", (evento) => {
 }, true);
 addEventListener("resize", () => fecharMenu());
 
+/** Tempo de execução: os campos horas, minutos e segundos de `form` em segundos. Vazio, quebrado ou fora do limite vira 0, que o App recusa. */
+function tempoDe({ horas, minutos, segundos }) {
+  const [h, m, s] = [horas, minutos, segundos].map((campo) => (campo.value === "" ? NaN : Number(campo.value)));
+  const dentro = (n, maximo) => Number.isInteger(n) && n >= 0 && n <= maximo;
+  return dentro(h, 23) && dentro(m, 59) && dentro(s, 59) ? h * 3600 + m * 60 + s : 0;
+}
+
+function mostrarTempo({ horas, minutos, segundos }, total) {
+  [horas.value, minutos.value, segundos.value] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+}
+
 function formatarDuracao(segundos) {
   const total = Math.round(segundos);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;

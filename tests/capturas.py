@@ -27,6 +27,7 @@ TELAS = {
     "editar-fluxo": [FLUXOS, "#lista-fluxos .selecionar", "#lista-fluxos .engrenagem", "[data-acao=editar]"],
     "excluir": [GRAVACAO, "#lista .engrenagem", "[data-acao=excluir]"],
     "executar": [GRAVACAO, "#executar"],
+    "executar-tempo": [GRAVACAO, "#executar", "#ajustes label:has-text('Tempo')"],
     "nomear": [lambda pagina: pagina.evaluate("() => { nomear(); }")],
     "descartar": [lambda pagina: pagina.evaluate("() => { nomear(); }"), lambda pagina: pagina.keyboard.press("Escape")],
     "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
@@ -50,6 +51,7 @@ TELAS = {
     # com agendamentos (ver `agendar`): um ligado, um de data, um pausado só desta vez e um desligado
     "agendamentos": [AGENDA],
     "agendamento-novo": [AGENDA, NOVO, "#agendamento .dias-semana label:has-text('Seg')", "#agendamento .alvos .opcao"],
+    "agendamento-tempo": [AGENDA, NOVO, "#agendamento label:has-text('Tempo')", "#agendamento .alvos .opcao"],
     "agendamento-data": [AGENDA, NOVO, "#agendamento label:has-text('Data única')", "#agendamento .dia[data-data='2026-12-12']"],
     "agendamento-desligar": [AGENDA, ".agendamento:has(.hora:text('07:30')) .chave"],
     "agendamento-aviso": [AVISO],
@@ -110,7 +112,7 @@ def agendar(app):
         {"hora": "07:30", "dias": [0, 1, 2, 3, 4], "tipo": "gravacao", "nome": "Abrir planilha"},
         {"hora": "09:00", "dias": None, "data": "2026-12-11", "tipo": "gravacao", "nome": "Relatório", "repeticoes": 3},
         {"hora": "18:30", "dias": [0, 2, 4], "tipo": "fluxo", "nome": "Fechamento do dia"},
-        {"hora": "22:00", "dias": [5, 6], "tipo": "gravacao", "nome": "Baixar notas"},
+        {"hora": "22:00", "dias": [5, 6], "tipo": "gravacao", "nome": "Baixar notas", "repeticoes": None, "tempo": 5400},
     ):
         assert app.salvar_agendamento(base | dados) is None
     ids = [a["id"] for a in app.agendamentos()]

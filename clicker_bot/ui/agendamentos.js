@@ -1,6 +1,7 @@
 /* agendamentos */
 const NOMES_DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]; // 0 = segunda, como no App
 const dois = (n) => String(n).padStart(2, "0");
+const horaMinutoSegundo = (t) => [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map(dois).join(":");
 const inicioDoDia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const diaIso = (d) => `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
 const dataDe = (iso) => { const [a, m, d] = iso.split("-").map(Number); return new Date(a, m - 1, d); };
@@ -73,7 +74,7 @@ function criarCartao(a, i) {
   cartao.querySelector(".falta").hidden = !(a.ligado && a.proxima && !pausado);
   cartao.querySelector(".mais").textContent = [
     a.tipo === "fluxo" ? "Fluxo" : "Gravação",
-    `${a.repeticoes} ${a.repeticoes === 1 ? "repetição" : "repetições"}`,
+    a.tempo ? `${horaMinutoSegundo(a.tempo)} de execução` : `${a.repeticoes} ${a.repeticoes === 1 ? "repetição" : "repetições"}`,
     a.antecedencia ? `aviso ${a.antecedencia} min antes` : "sem aviso",
   ].join(" · ");
   const pausa = cartao.querySelector(".pausa");
@@ -360,6 +361,13 @@ function mostrarAlvos() {
 }
 
 for (const radio of formAgenda.modo) radio.onchange = mostrarModo;
+
+function mostrarMedida() {
+  const tempo = formAgenda.medida.value === "tempo";
+  modalAgenda.querySelector(".tempo-agenda").hidden = !tempo;
+  modalAgenda.querySelector(".quantidade").hidden = tempo;
+}
+for (const radio of formAgenda.medida) radio.onchange = mostrarMedida;
 for (const radio of formAgenda.tipo) radio.onchange = mostrarAlvos;
 
 async function abrirAgendamento(a = null) {
@@ -380,6 +388,9 @@ async function abrirAgendamento(a = null) {
   alvoDaAgenda = a?.nome ?? null;
   mostrarAlvos();
   formAgenda.repeticoes.value = a?.repeticoes ?? 1;
+  formAgenda.medida.value = a?.tempo ? "tempo" : "quantidade";
+  mostrarTempo(formAgenda, a?.tempo ?? 60);
+  mostrarMedida();
   formAgenda.antecedencia.value = a?.antecedencia ?? 5;
   modalAgenda.querySelector(".excluir-agendamento").hidden = !a;
   modalAgenda.querySelector(".corpo").scrollTop = 0;
@@ -397,13 +408,15 @@ formAgenda.onsubmit = async (evento) => {
   const data = formAgenda.modo.value === "data";
   if (data && !calendario.valor) return recusar(modalAgenda, "Escolha a data no calendário.");
   const numero = (campo) => (campo.value === "" ? null : Number(campo.value)); // vazio: o App diz o limite
+  const tempo = formAgenda.medida.value === "tempo";
   const motivo = await api().salvar_agendamento({
     hora: `${dois(rodas.hora.valor)}:${dois(rodas.minuto.valor)}`,
     dias: data ? null : [...formAgenda.dia].filter((dia) => dia.checked).map((dia) => Number(dia.value)),
     data: data ? calendario.valor : null,
     tipo: formAgenda.tipo.value,
     nome: alvoDaAgenda ?? "",
-    repeticoes: numero(formAgenda.repeticoes),
+    repeticoes: tempo ? null : numero(formAgenda.repeticoes),
+    tempo: tempo ? tempoDe(formAgenda) : null,
     antecedencia: numero(formAgenda.antecedencia),
     ligado: true, // como no despertador do celular: salvar liga
   }, modalAgenda.dataset.id || null);

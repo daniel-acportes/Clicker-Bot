@@ -87,7 +87,7 @@
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
       <span class="rotulo" id="sobre-executar">
         <strong>Executar <span class="tecla"></span></strong>
-        Escolha a velocidade e os ciclos da gravação selecionada, ou a repetição do fluxo, antes de começar.
+        Escolha a velocidade e os ciclos ou o tempo da gravação selecionada, ou a repetição ou o tempo do fluxo, antes de começar.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">play_arrow</span></span>
     </button>
@@ -158,8 +158,19 @@
             <span class="icone" aria-hidden="true">all_inclusive</span>Até parar</label>
           <label><input type="radio" name="modo" value="numero">
             <span class="icone" aria-hidden="true">tag</span>Quantidade</label>
+          <label><input type="radio" name="modo" value="tempo">
+            <span class="icone" aria-hidden="true">timer</span>Tempo</label>
         </div>
       </fieldset>
+      <div class="limite" inert>
+        <div>
+          <div class="hms">
+            <label>Horas<input type="number" name="horas" min="0" max="23" step="1" inputmode="numeric"></label>
+            <label>Minutos<input type="number" name="minutos" min="0" max="59" step="1" inputmode="numeric"></label>
+            <label>Segundos<input type="number" name="segundos" min="0" max="59" step="1" inputmode="numeric"></label>
+          </div>
+        </div>
+      </div>
       <div class="ciclos" inert>
         <div>
           <label><span class="rotulo-ciclos">Quantidade de ciclos</span><input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
@@ -352,11 +363,25 @@
           <div class="salvas rolavel alvos" role="group" aria-label="O que executar"></div>
           <p class="dica sem-alvos" hidden></p>
         </fieldset>
+        <fieldset>
+          <legend>Repetição</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="medida" value="quantidade" checked>
+              <span class="icone" aria-hidden="true">tag</span>Quantidade</label>
+            <label><input type="radio" name="medida" value="tempo">
+              <span class="icone" aria-hidden="true">timer</span>Tempo</label>
+          </div>
+        </fieldset>
+        <div class="hms tempo-agenda" hidden>
+          <label>Horas<input type="number" name="horas" min="0" max="23" step="1" inputmode="numeric"></label>
+          <label>Minutos<input type="number" name="minutos" min="0" max="59" step="1" inputmode="numeric"></label>
+          <label>Segundos<input type="number" name="segundos" min="0" max="59" step="1" inputmode="numeric"></label>
+        </div>
         <div class="duas">
-          <label>Repetições<input type="number" name="repeticoes" min="1" max="99" step="1" inputmode="numeric"></label>
+          <label class="quantidade">Repetições<input type="number" name="repeticoes" min="1" max="99" step="1" inputmode="numeric"></label>
           <label>Aviso (min antes)<input type="number" name="antecedencia" min="0" max="60" step="1" inputmode="numeric"></label>
         </div>
-        <p class="dica">As repetições valem no lugar dos ciclos da gravação ou da repetição do fluxo. Com aviso 0, nada é avisado antes.</p>
+        <p class="dica">As repetições ou o tempo valem no lugar dos ciclos da gravação ou da repetição do fluxo. Com aviso 0, nada é avisado antes.</p>
       </div>
       <p class="erro" role="alert" hidden></p>
       <footer>

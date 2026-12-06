@@ -377,15 +377,18 @@ dialog .segmentado input { position: absolute; inset: 0; width: 100%; height: 10
 .segmentado label:hover { color: var(--text-color); transform: translateY(-1px); }
 .segmentado label:has(:checked) { background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-soft); }
 .segmentado label:has(:focus-visible) { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
-.ciclos {
+.ciclos, .limite {
   display: grid; grid-template-rows: 1fr; opacity: 1;
   transition: grid-template-rows .5s var(--ease-spring), opacity .4s var(--ease-out);
 }
-.ciclos[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
-.ciclos > div { min-height: 0; overflow: hidden; padding: 4px 4px 0; margin: -4px -4px 0; }
-.ciclos label { margin-bottom: 0; }
-.ciclos input { -moz-appearance: textfield; appearance: textfield; }
-.ciclos input::-webkit-inner-spin-button { opacity: .7; }
+.ciclos[inert], .limite[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
+.ciclos > div, .limite > div { min-height: 0; overflow: hidden; padding: 4px 4px 0; margin: -4px -4px 0; }
+:is(.ciclos, .limite) label { margin-bottom: 0; }
+:is(.ciclos, .limite) input { -moz-appearance: textfield; appearance: textfield; }
+:is(.ciclos, .limite) input::-webkit-inner-spin-button { opacity: .7; }
+.hms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.hms label { margin: 0; }
+#agendamento .hms { margin-top: 14px; }
 dialog .erro { margin-top: 16px; }
 dialog footer :is(.restaurar, .regravar) { margin-right: auto; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; color: var(--secondary-color); }
 :is(.restaurar, .regravar) .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
@@ -977,3 +980,4 @@ dialog footer .excluir-agendamento {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+@media (max-width: 420px) { #ajustes .segmentado { grid-auto-columns: minmax(0, 1fr); } #ajustes .segmentado label { gap: 4px; font-size: 16px; } #ajustes .segmentado .icone { display: none; } }

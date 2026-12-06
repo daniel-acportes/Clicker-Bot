@@ -231,3 +231,10 @@ def test_avancar_encerra_so_o_repetir_ate_de_dentro_e_o_de_fora_segue(rodar, dis
     dispositivo.ao_atalho("avancar")
     assert "limite de 1 volta" in esperar_fim()[-1][1]["aviso"]  # o de fora segue: roda o corpo uma vez e, sem a condição, chega ao limite
     assert digitado(dispositivo) == "x"
+
+
+def test_o_historico_guarda_so_as_ultimas_linhas_de_uma_execucao_longa(rodar, app, esperar_fim):
+    rodar(repetir(repetir(decisao([], [], [aberto("a.exe")]), vezes=999), vezes=3))  # 2997 decisões
+    esperar_fim()
+    guardadas = linhas(app)
+    assert len(guardadas) == 1000 and guardadas[-1]["tempo"] >= guardadas[0]["tempo"]

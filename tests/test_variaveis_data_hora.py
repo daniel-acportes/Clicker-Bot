@@ -231,3 +231,22 @@ def test_int_e_double_continuam_se_comparando(app):
 
 def test_a_condicao_de_data_fica_valida_quando_a_variavel_tem_valor_hoje(app):
     assert salvar(app, "f", [decisao([], [], [compara("d", ">", "01/01/26")])], variaveis=[data(valor="hoje")]) is None
+
+
+def test_data_hora_e_texto_no_nome_do_print_viram_um_nome_de_arquivo_valido(app, dispositivo, esperar_fim, rodar):
+    variaveis = [data(valor="05/03/26"), hora(valor="12:30:00"), {"nome": "s", "tipo": "string", "regra": "fixo", "valor": 'a<b>"c"|d?*' + "x" * 300}]
+    rodar(variaveis, {"tipo": "print", "nome": "dia {d} às {h}"}, {"tipo": "print", "nome": "{s}"})
+    esperar_fim()
+    primeiro, segundo = (a.name for a in dispositivo.prints)
+    assert primeiro == "dia 05-03-26 às 12-30-00.png"
+    assert not set('<>:"/\|?*') & set(segundo) and len(segundo) <= 104 and segundo.startswith("a-b--c--d--x")
+
+
+@pytest.mark.parametrize("regra, inicial, passo, esperado", [
+    ("progressivo", "30/12/99", 1, "30/12/99 31/12/99 30/12/99 "),  # depois de 2099 o dd/mm/aa não diria o ano: volta ao inicial
+    ("regressivo", "02/01/00", 1, "02/01/00 01/01/00 02/01/00 "),
+    ("progressivo", "01/01/26", 1_000_000_000, "01/01/26 01/01/26 01/01/26 "),
+])
+def test_data_que_sairia_de_2000_a_2099_volta_ao_inicial(app, dispositivo, esperar_fim, rodar, regra, inicial, passo, esperado):
+    v = data(regra=regra, inicial=inicial, passo=passo, limite=None)
+    assert saida([v], app, dispositivo, esperar_fim, rodar, repetir(texto("{d} "), proximo("d"), vezes=3)) == esperado

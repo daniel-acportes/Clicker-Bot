@@ -258,10 +258,13 @@ def ao_fechado_editor():
 def sair():
     global saindo, instalador
     app.cancelar_marcacao()  # o print em tela cheia não pode ficar na frente de quem quer sair
-    if app.editor_aberto() and editor:  # alterações não salvas: o editor pergunta antes
-        gerir_editor("trazer")
-        editor.run_js("pedirFechar()")
-        return False
+    if app.editor_aberto() and editor:
+        if editor.evaluate_js("sujo()"):  # alterações não salvas: o editor pergunta antes, e quem quer sair pede de novo
+            gerir_editor("trazer")
+            editor.run_js("pedirFechar()")
+            instalador = None  # senão o próximo Sair instalaria sem ninguém pedir
+            return False
+        app.fechar_editor()
     if app.fechar():
         saindo = True
         icone.Dispose()  # sem isto o ícone fica lá até o mouse passar por cima

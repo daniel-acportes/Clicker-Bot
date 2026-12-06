@@ -390,11 +390,13 @@ class Dispositivo:
 
     def cor_do_pixel(self, x, y):
         """A cor (r, g, b) do pixel da tela em (x, y)."""
-        gdi32, contexto = ctypes.windll.gdi32, user32.GetDC(None)
-        try:
-            cor = gdi32.GetPixel(contexto, x, y)
-        finally:
-            user32.ReleaseDC(None, contexto)
+        gdi32 = ctypes.windll.gdi32
+        with pixels_fisicos():  # o ponto foi marcado em pixels físicos: com escala acima de 100%, outro contexto lê outro pixel
+            contexto = user32.GetDC(None)
+            try:
+                cor = gdi32.GetPixel(contexto, x, y)
+            finally:
+                user32.ReleaseDC(None, contexto)
         if cor == 0xFFFFFFFF:  # CLR_INVALID: fora da tela
             raise OSError(f"o Windows não leu o pixel {x}, {y}")
         return cor & 0xFF, cor >> 8 & 0xFF, cor >> 16 & 0xFF

@@ -13,6 +13,7 @@ from threading import Event, RLock, Thread
 
 LIMITE_DE_BYTES = 1 << 30  # soma das fotos
 MAX_EXECUCOES = 200
+LINHAS_GUARDADAS = 1000  # decisões e laços por execução
 FOTOS_POR_SEGUNDO = 5  # no máximo, contando as dos cliques
 SEGUNDOS_ENTRE_FOTOS = 1
 ESPERA_DA_THREAD = 0.05  # o clique a acorda antes
@@ -47,7 +48,7 @@ class Registro:
         self._acordar, self._parar = Event(), Event()
         self._arquivos = deque()  # (nome, bytes) das fotos que ainda existem, da mais antiga
         self._n = 0
-        self._linhas = []  # as decisões da execução, gravadas no execucao.json ao terminar
+        self._linhas = deque(maxlen=LINHAS_GUARDADAS)  # as decisões da execução, gravadas no execucao.json ao terminar; num laço longo, só as últimas
         self._ultima = None  # tempo da última foto tentada
         self._atual = None  # nome da última foto que deu certo: a que recebe os cliques
         self.thread = None
@@ -133,7 +134,7 @@ class Registro:
                     "resultado": resultado,
                     "motivo": motivo,
                 }
-                | ({"linhas": self._linhas} if self._linhas else {}),
+                | ({"linhas": list(self._linhas)} if self._linhas else {}),
             )
         self._historico.encerrar(self.id)
 

@@ -109,6 +109,7 @@ def teste():
         app.selecionar_fluxo('outra-resolucao'); app.executar()
         confere('trocou a tela para a resolução do fluxo',esperar(lambda:disp.resolucao()==outra,10),disp.resolucao(),outra)
         confere('terminou e restaurou a resolução',esperar(lambda:not app._execucao,20) and esperar(lambda:disp.resolucao()==tela,8),disp.resolucao())
+        abrir_editor(app,'editor-real')  # sem alterações: o Sair do fim fecha o editor e o app de uma vez (senão o teste não termina)
     except BaseException: traceback.print_exc(); confere('sem erro',False)
     finally:
         mouse(4)

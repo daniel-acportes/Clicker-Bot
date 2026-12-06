@@ -214,6 +214,7 @@ LIMITE_DE_VARIAVEL = 1_000_000_000
 NOME_DE_VARIAVEL = re.compile(r"[^\W\d_]\w*")
 USO_DE_VARIAVEL = re.compile(r"\{([^\W\d_]\w*)\}")  # `{nome}` num texto
 NOME_DE_PRINT = re.compile(r'[^<>:"/\\|?*\x00-\x1f]{0,99}[^<>:"/\\|?*\x00-\x1f. ]')  # sem o que o Windows não aceita num arquivo, nem ponto ou espaço no fim
+PROIBIDO_EM_ARQUIVO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 DATA = re.compile(r"(\d\d)/(\d\d)/(\d\d)")
 HORA = re.compile(r"(\d\d):(\d\d):(\d\d)")
 
@@ -225,6 +226,9 @@ def ler_data(texto):
             return date(2000 + int(m[3]), int(m[2]), int(m[1])).toordinal()
         except ValueError:
             pass
+
+
+PRIMEIRO_DIA, ULTIMO_DIA = date(2000, 1, 1).toordinal(), date(2099, 12, 31).toordinal()
 
 
 def ler_hora(texto):
@@ -389,6 +393,7 @@ def proximo_valor(v, atual):
     sobe = v["regra"] == "progressivo"
     novo = round(atual + v["passo"] if sobe else atual - v["passo"], 2)  # doubles têm 2 casas: arredondar tira o erro do ponto flutuante
     passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
+    passou = passou or v["tipo"] == "date" and not PRIMEIRO_DIA <= novo <= ULTIMO_DIA  # o dd/mm/aa só diz o ano de 2000 a 2099
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
 
 
@@ -2400,7 +2405,7 @@ class App:
                 esperando = self._esperas.get(a["id"], (None, None))
                 motivo = None
                 if esperando[0] == quando:  # já avisou: o limite de 10 minutos valeu para quando ficou livre
-                    if impedimento := self._impedimento():
+                    if impedimento := self._impedimento(a):
                         self._esquecer(a["id"], impedimento)
                         continue
                     if agora - esperando[1] < AVISO_FINAL:
@@ -2410,7 +2415,7 @@ class App:
                         continue
                 elif agora - quando > agendamentos.JANELA:
                     motivo = self._motivos.get(a["id"], "o PC ou o app estava desligado")
-                elif impedimento := self._impedimento():
+                elif impedimento := self._impedimento(a):
                     self._motivos[a["id"]] = impedimento
                     continue
                 elif a["antecedencia"] and (a["id"] in self._motivos or agora - quando > TOLERANCIA):
@@ -2453,8 +2458,12 @@ class App:
                 self._avisados.add((a["id"], quando, qual))
                 self._avisar(a, quando, falta, maiusculas=qual == "final")
 
-    def _impedimento(self):
+    def _impedimento(self, agendamento):
         """O que impede de executar agora, ou None."""
+        if self._marcando:
+            return "estava marcando na tela"
+        if self._em_edicao(agendamento["tipo"], agendamento["nome"]):
+            return "o fluxo estava aberto no editor"
         if self._dispositivo.tela_bloqueada():
             return "a tela estava bloqueada"
         if self._etapas is not None:
@@ -2862,7 +2871,8 @@ class App:
     def _acao_print(self, bloco, ex):
         pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, self._nome_em_execucao)
         pasta.mkdir(parents=True, exist_ok=True)
-        nome = self._com_valores(bloco["nome"]) if "nome" in bloco else self._dispositivo.hora().strftime("%Y-%m-%d %H-%M-%S")
+        # o valor de uma variável pode trazer / e : (data, hora) ou qualquer coisa (String): o nome preenchido é que vira arquivo
+        nome = (PROIBIDO_EM_ARQUIVO.sub("-", self._com_valores(bloco["nome"]))[:100].rstrip(". ") or "print") if "nome" in bloco else self._dispositivo.hora().strftime("%Y-%m-%d %H-%M-%S")
         arquivo, n = pasta / f"{nome}.png", 1
         while arquivo.exists():  # dois prints no mesmo segundo
             n += 1

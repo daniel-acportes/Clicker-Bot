@@ -243,7 +243,7 @@ class Dispositivo:
         return [x, y, largura, altura]
 
     def guardar_print(self, arquivo):
-        """Salva a tela inteira em PNG, no tamanho real."""
+        """Salva a tela inteira em PNG, no tamanho real. Devolve a área fotografada: [x, y, largura, altura]."""
         import clr  # demora para carregar e só serve aqui
 
         clr.AddReference("System.Drawing")
@@ -260,6 +260,7 @@ class Dispositivo:
                 tela.Save(str(arquivo), ImageFormat.Png)
             finally:
                 tela.Dispose()
+        return [x, y, largura, altura]
 
     def documentos(self):
         """A pasta Documentos do usuário, onde quer que o Windows a tenha posto (OneDrive, outro disco)."""

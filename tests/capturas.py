@@ -73,6 +73,7 @@ EDITOR = {
     "editor-torre-gravacoes": None,
     "editor-torre-acoes": None,
     "editor-acoes": "Fechamento do dia",
+    "editor-clique": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -92,6 +93,10 @@ COM_ACOES = lambda pagina: pagina.evaluate(  # noqa: E731
       comId({ tipo: "esperar", segundos: 2.5 }), comId({ tipo: "rolar", direcao: "baixo", cliques: 3 }), comId({ tipo: "print" }));
       desenhar(); centralizar({ animar: false }); }"""
 )
+COM_CLIQUE = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(comId({ tipo: "clique", botao: "right", duplo: true, x: 640, y: 300 }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
 SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
 EDITOR_TELAS = {
     "editor-vazio": [],
@@ -99,6 +104,7 @@ EDITOR_TELAS = {
     "editor-torre-gravacoes": [MAIS, GRAVACOES_DA_TORRE],
     "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
     "editor-acoes": [COM_ACOES, card("Teclas")],
+    "editor-clique": [COM_CLIQUE, card("Clique")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],
@@ -111,6 +117,12 @@ EDITOR_TELAS = {
     "editor-descartar": [mudar_o_nome, "#abrir-menu", ".acao.destrutiva"],
 }
 TELAS_DO_EDITOR = set(EDITOR)
+
+# A janela de marcar na tela (marcar.html), sobre um print de mentira de 1280×540: com a lupa junto do cursor e, depois, no meio de um arrasto.
+MARCAR = {
+    "marcar": [lambda pagina: pagina.mouse.move(121, 92)],
+    "marcar-area": [lambda pagina: (pagina.mouse.move(300, 130), pagina.mouse.down(), pagina.mouse.move(760, 340, steps=8))],
+}
 
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
 TELAS = {
@@ -163,7 +175,7 @@ TELAS = {
     "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
-TELAS |= EDITOR_TELAS
+TELAS |= EDITOR_TELAS | MARCAR
 # Cada janela (<dialog>) do index.html e do editor.html e a tela acima que a mostra.
 JANELAS = {
     "atualizacao": "atualizar",
@@ -177,6 +189,7 @@ JANELAS = {
     "icone": "editor-icone",
     "fechar-editor": "editor-fechar",
     "descartar-editor": "editor-descartar",
+    "marcar": "marcar",
     "agendamento": "agendamento-novo",
     "parada": "fluxo-parada",
     "desligar": "agendamento-desligar",
@@ -253,7 +266,7 @@ def historiar(criar_execucao, jpegs, navegador):
 
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
-def test_captura(abrir_parado, abrir_editor, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
+def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
@@ -266,7 +279,14 @@ def test_captura(abrir_parado, abrir_editor, criar, criar_fluxo, criar_execucao,
         agendar(app)
     if tela in COM_HISTORICO:
         historiar(criar_execucao, jpegs, navegador)
-    if tela in TELAS_DO_EDITOR:  # a segunda janela: a página do editor, com o fluxo (ou vazia)
+    if tela in MARCAR:  # a janela de marcar: o print de mentira como a tela de agora
+        quadro = navegador.new_page(viewport={"width": 1280, "height": 540})
+        quadro.set_content(TELA_FALSA)
+        dispositivo.imagem, dispositivo.tela = quadro.screenshot(type="png"), [1280, 540]
+        quadro.close()
+        pagina = abrir_marcar(color_scheme=modo, viewport={"width": 1280, "height": 540})
+        pagina.wait_for_selector("html[data-theme][data-pronto]")
+    elif tela in TELAS_DO_EDITOR:  # a segunda janela: a página do editor, com o fluxo (ou vazia)
         item = lambda nome, velocidade, ciclos: {"nome": nome, "velocidade": velocidade, "ciclos": ciclos}  # noqa: E731
         salvar(app, "Fechamento do dia", [item("Abrir planilha", 1, 1), item("Relatório", 2.5, 3), item("Baixar notas", 1, None), item("Abrir planilha", 0.5, 2)], "Fechamento do dia", "bolt")
         pagina = abrir_editor(EDITOR[tela], color_scheme=modo)

@@ -14,6 +14,7 @@ from clicker_bot.app import MANTER, App, mudar_item
 
 PAGINA = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
 PAGINA_DO_EDITOR = PAGINA.with_name("editor.html")
+PAGINA_DE_MARCAR = PAGINA.with_name("marcar.html")
 
 ETAPAS = [
     {"tempo": 0.5, "tipo": "botao", "botao": "left", "pressionar": True, "x": 10, "y": 20},
@@ -52,6 +53,7 @@ class DispositivoFalso:
         self.falhar_na_foto = False
         self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
         self.prints = []  # arquivos que `guardar_print` recebeu
+        self.imagem = b"png"  # o que `guardar_print` grava: a tela de agora, para marcar
 
     def agora(self):
         return self.relogio
@@ -96,7 +98,8 @@ class DispositivoFalso:
 
     def guardar_print(self, arquivo):
         self.prints.append(arquivo)
-        arquivo.write_bytes(b"png")
+        arquivo.write_bytes(self.imagem)
+        return [0, 0, *self.tela]
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self.atalhos, self.ao_atalho = atalhos, ao_atalho
@@ -203,22 +206,31 @@ def editor():
     return JanelaDoEditor()
 
 
+class JanelaDeMarcar(JanelaDoEditor):
+    """Faz o papel do __main__ para a janela de marcar na tela: guarda os pedidos ("abrir" ou "fechar")."""
+
+
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes, escolha, editor):
+def marcador():
+    return JanelaDeMarcar()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador):
     documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, documentos=documentos)
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos)
 
 
-def salvar(app, nome, itens, original=None, icone=None, particao=MANTER):
+def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resolucao=None):
     """Salva um fluxo como o editor faria, com `itens` ({"nome", "velocidade", "ciclos"}) viram blocos de gravação. As gravações
-    que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo."""
+    que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados."""
     blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
     for bloco in blocos if isinstance(blocos, list) else ():
         arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
         if arquivo and not arquivo.exists():
             arquivo.parent.mkdir(exist_ok=True)
             arquivo.write_text(json.dumps({"resolucao": [1920, 1080], "duracao": 1, "ajustes": {"velocidade": 1, "ciclos": None}, "etapas": ETAPAS}), encoding="utf-8")
-    motivo = app.salvar_fluxo(nome, blocos, original, icone)
+    motivo = app.salvar_fluxo(nome, blocos, original, icone, resolucao)
     if motivo is None and particao is not MANTER:
         app._organizar("fluxo", lambda itens, ps: mudar_item(itens, ps, nome.strip(), nome.strip(), None, "account_tree", particao))
     return motivo
@@ -387,3 +399,43 @@ def criar_execucao(tmp_path, jpegs):
         (pasta / "fotos.jsonl").write_text("".join(json.dumps(linha) + "\n" for linha in linhas), encoding="utf-8")
 
     return criar_execucao
+
+
+@pytest.fixture(scope="session")
+def png_de_teste(navegador):
+    """A tela de mentira de 640×360: metade esquerda vermelha, a direita azul e um pixel branco em (20, 10)."""
+    pagina = navegador.new_page(viewport={"width": 640, "height": 360})
+    pagina.set_content(
+        '<body style="margin:0;background:linear-gradient(90deg,#e00000 50%,#0000e0 50%)">'
+        '<div style="position:absolute;left:20px;top:10px;width:1px;height:1px;background:#fff"></div></body>'
+    )
+    png = pagina.screenshot(type="png")
+    pagina.close()
+    return png
+
+
+@pytest.fixture
+def abrir_marcar(navegador, app, dispositivo):
+    """Pede ao App marcar na tela (com o editor aberto, como é de verdade) e abre a página de marcar com a mesma ponte.
+    `iniciar=False` só abre a página: o pedido já foi feito, por exemplo pelo botão do editor."""
+    contextos = []
+
+    def abrir_marcar(resolucao=None, iniciar=True, **opcoes):
+        if iniciar:
+            if not app.editor_aberto():
+                assert app.abrir_editor() is None
+            assert app.iniciar_marcacao(resolucao) is None
+        contexto = navegador.new_context(offline=True, reduced_motion="reduce", **({"viewport": {"width": 1280, "height": 720}} | opcoes))
+        contextos.append(contexto)
+        pagina = contexto.new_page()
+        pagina.expose_function("chamarApp", lambda metodo, args: getattr(app, metodo)(*args))
+        pagina.add_init_script(
+            """window.pywebview = { api: new Proxy({}, {
+                get: (_, metodo) => (...args) => window.chamarApp(metodo, args) }) };"""
+        )
+        pagina.goto(PAGINA_DE_MARCAR.as_uri())
+        return pagina
+
+    yield abrir_marcar
+    for contexto in contextos:
+        contexto.close()

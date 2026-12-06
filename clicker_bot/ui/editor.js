@@ -3,9 +3,10 @@ const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel"), ar
 const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
-const ICONE_DO_BLOCO = { gravacao: "ads_click", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
+  clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
   teclas: { titulo: "Teclas", oferta: "Combinação de teclas", novo: () => ({ tipo: "teclas", atalho: null }) },
   texto: { titulo: "Digitar", oferta: "Digitar texto", novo: () => ({ tipo: "texto", texto: "" }) },
   esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
@@ -14,22 +15,25 @@ const ACOES = {
 };
 const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : ACOES[b.tipo].titulo);
 
-let estado = { original: null, icone: "account_tree", blocos: [] }; // os blocos levam um `id` só da tela
+let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
 let ofertas = []; // { opcao, nome (sem acento) } da torre
 
+const temPontos = () => estado.blocos.some((b) => b.tipo === "clique");
 const serializar = () => JSON.stringify({
-  nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(({ id, ...bloco }) => bloco),
+  nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(({ id, ...bloco }) => bloco), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
 });
 const sujo = () => serializar() !== nenhumaAlteracao;
 const bloco = (id) => estado.blocos.find((b) => b.id === id);
 const comId = (b) => ({ ...b, id: proximoId++ });
 const numero = (n) => String(n).replace(".", ",");
 
+const BOTAO_DO_CLIQUE = { left: "esquerdo", right: "direito", middle: "do meio" };
 const RESUMOS = {
+  clique: ({ botao, duplo, x, y }) => (x === null ? "Marque o ponto" : `Clique${duplo ? " duplo" : ""} ${BOTAO_DO_CLIQUE[botao]} em ${x}, ${y}`),
   gravacao: ({ velocidade, ciclos }) => `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`,
   teclas: ({ atalho }) => atalho?.nome ?? "Escolha as teclas",
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
@@ -128,6 +132,9 @@ function selecionar(id, { abrirPainel = true } = {}) {
     mostrarVelocidade();
     mostrarCiclos(b);
   }
+  for (const r of painel.querySelectorAll("[name=botao]")) r.checked = r.value === b.botao;
+  $("#duplo").checked = b.duplo === true;
+  mostrarPonto(b);
   $("#texto").value = b.texto ?? "";
   $("#segundos").value = b.segundos ?? "";
   $("#cliques").value = b.cliques ?? "";
@@ -186,6 +193,36 @@ $("#cliques").oninput = () => {
 };
 for (const campo of [$("#segundos"), $("#cliques")]) campo.onblur = () => { campo.value = bloco(selecionado)?.[campo.id === "cliques" ? "cliques" : "segundos"] ?? ""; };
 for (const r of painel.querySelectorAll("[name=direcao]")) r.onchange = () => ajustar({ direcao: r.value });
+for (const r of painel.querySelectorAll("[name=botao]")) r.onchange = () => ajustar({ botao: r.value });
+$("#duplo").onchange = () => ajustar({ duplo: $("#duplo").checked });
+
+/* marcar na tela: o App esconde o editor e abre o print; a página busca o resultado a cada 100 ms, como na escolha de teclas */
+let buscaDaMarcacao = null;
+
+function mostrarPonto(b) {
+  $("#ponto-clique").textContent = b.x === null || b.x === undefined ? "Nenhum ponto marcado" : `X ${b.x} · Y ${b.y}`;
+}
+
+$("#marcar-na-tela").onclick = async () => {
+  const b = bloco(selecionado);
+  if (!b || buscaDaMarcacao !== null) return;
+  const motivo = await api().iniciar_marcacao(estado.resolucao);
+  if (motivo) return avisar(motivo, true);
+  buscaDaMarcacao = setInterval(async () => {
+    const marcado = await api().marcacao();
+    if (!marcado) return;
+    clearInterval(buscaDaMarcacao);
+    buscaDaMarcacao = null;
+    if (marcado.cancelada) return;
+    estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo
+    const [x, y] = marcado.ponto ?? [marcado.area[0] + Math.floor(marcado.area[2] / 2), marcado.area[1] + Math.floor(marcado.area[3] / 2)];
+    const alvo = bloco(b.id);
+    if (!alvo) return;
+    Object.assign(alvo, { x, y });
+    atualizarCartao(cartaoDe(alvo.id), alvo);
+    if (selecionado === alvo.id) mostrarPonto(alvo);
+  }, 100);
+};
 
 /* a combinação de teclas: o App espera o aperto e a página o busca a cada 100 ms; Esc cancela */
 let buscaDeTeclas = null;
@@ -667,8 +704,8 @@ function balancar(elemento) {
 
 /** Salva o fluxo. Devolve se salvou; senão o motivo aparece num aviso e, se é de um bloco, o cartão é destacado. */
 async function salvar() {
-  const { nome, icone, blocos } = JSON.parse(serializar());
-  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone);
+  const { nome, icone, blocos, resolucao } = JSON.parse(serializar());
+  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao);
   if (recusa) {
     const { motivo, caminho } = typeof recusa === "string" ? { motivo: recusa } : recusa;
     avisar(motivo, true);
@@ -737,7 +774,7 @@ async function iniciar() {
   try { aplicar(await api().tema()); } catch { /* fica o padrão */ }
   const dados = await api().dados_do_editor();
   if (!dados) return; // aberta sem o App ter pedido: nada a editar
-  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId) };
+  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null };
   campoNome.value = dados.nome;
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set(estado.blocos.map((b) => b.nome)); });

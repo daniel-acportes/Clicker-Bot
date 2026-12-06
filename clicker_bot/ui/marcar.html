@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Marcar na tela</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="marcar.css">
+</head>
+<body>
+  <dialog id="marcar" open aria-label="Marcar na tela">
+    <img id="tela" alt="Print congelado da tela" draggable="false">
+    <div id="moldura" aria-hidden="true"></div>
+    <div id="selecao" hidden aria-hidden="true"><span class="medida"></span></div>
+    <div id="lupa" hidden aria-hidden="true">
+      <canvas width="150" height="150"></canvas>
+      <span class="mira"></span>
+      <output></output>
+    </div>
+    <p id="dica"><span class="icone" aria-hidden="true">ads_click</span><span>Clique para marcar um ponto, arraste para marcar uma área. <kbd>Esc</kbd> cancela.</span></p>
+  </dialog>
+
+  <script src="aparencia.js"></script>
+  <script src="marcar.js"></script>
+</body>
+</html>

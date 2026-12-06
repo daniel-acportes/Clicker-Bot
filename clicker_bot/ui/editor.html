@@ -47,6 +47,19 @@
       </div>
       <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
     </div>
+    <div data-tipo="clique" hidden>
+      <span class="rotulo-campo">Botão</span>
+      <div class="campo-ciclos botoes-clique">
+        <label class="chip"><input type="radio" name="botao" value="left"><span class="icone" aria-hidden="true">chevron_left</span>Esquerdo</label>
+        <label class="chip"><input type="radio" name="botao" value="right"><span class="icone" aria-hidden="true">chevron_right</span>Direito</label>
+        <label class="chip"><input type="radio" name="botao" value="middle"><span class="icone" aria-hidden="true">adjust</span>Do meio</label>
+      </div>
+      <label class="chip chip-duplo"><input type="checkbox" id="duplo"><span class="icone" aria-hidden="true">ads_click</span>Clique duplo</label>
+      <span class="rotulo-campo">Ponto</span>
+      <output id="ponto-clique" class="campo ponto-clique">Nenhum ponto marcado</output>
+      <button type="button" id="marcar-na-tela" class="botao escolher-teclas"><span class="icone" aria-hidden="true">my_location</span>Marcar na tela</button>
+      <p class="dica">Clique num ponto do print da tela. Arrastando uma área, o clique vai ao centro dela. Esc cancela.</p>
+    </div>
     <div data-tipo="teclas" hidden>
       <span class="rotulo-campo">Combinação</span>
       <button type="button" id="escolher-teclas" class="botao escolher-teclas"><span class="icone" aria-hidden="true">keyboard</span><span class="teclas-atuais"></span></button>

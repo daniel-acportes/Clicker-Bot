@@ -195,7 +195,10 @@ def gerir_editor(acao):
         )
         editor.events.closing += ao_fechar_editor
         editor.events.closed += ao_fechado_editor
-    elif acao == "trazer" and editor:
+    elif acao == "esconder" and editor:  # para marcar na tela: o print não pode pegar o editor
+        editor.hide()
+        time.sleep(0.4)  # a janela precisa ter saído da tela quando o App tirar o print
+    elif acao in ("trazer", "mostrar") and editor:
         if not user32.IsWindowVisible(alca(editor)):
             editor.show()
         if user32.IsIconic(alca(editor)):
@@ -204,6 +207,38 @@ def gerir_editor(acao):
     elif acao == "fechar" and editor:
         with suppress(Exception):  # a janela pode já ter sido fechada pelo Windows
             editor.destroy()
+
+
+def gerir_marcador(acao):
+    """O pedido do App à janela de marcar na tela: o print em tela cheia, por cima de tudo. Fica fina: o que decide é do App."""
+    global marcador
+    if acao == "abrir":
+        marcador = webview.create_window(
+            "Marcar na tela",
+            str(PACOTE / "ui" / "marcar.html"),
+            js_api=app,
+            fullscreen=True,
+            on_top=True,
+            background_color=cor_de_fundo(app.tema()["modo"]),
+        )
+        marcador.events.closed += ao_fechado_marcador
+        user32.SetForegroundWindow(alca(marcador))  # o Esc só chega com a janela em foco
+    elif acao == "fechar" and marcador:
+        janela_de_marcar, marcador = marcador, None
+        # o destroy espera pela janela, que pode estar numa chamada à ponte: de outra thread
+        Thread(target=destruir, args=(janela_de_marcar,), daemon=True).start()
+
+
+def destruir(janela_aberta):
+    with suppress(Exception):  # o Windows pode já a ter fechado
+        janela_aberta.destroy()
+
+
+def ao_fechado_marcador():
+    """Fechada por fora (Alt+F4, o Windows): vale como cancelar."""
+    global marcador
+    marcador = None
+    app.cancelar_marcacao()
 
 
 def ao_fechar_editor(window):
@@ -222,6 +257,7 @@ def ao_fechado_editor():
 
 def sair():
     global saindo, instalador
+    app.cancelar_marcacao()  # o print em tela cheia não pode ficar na frente de quem quer sair
     if app.editor_aberto() and editor:  # alterações não salvas: o editor pergunta antes
         gerir_editor("trazer")
         editor.run_js("pedirFechar()")
@@ -284,10 +320,10 @@ def mostrar_com_tema():
 
 
 pedido_de_abrir = unica_copia()
-saindo, icone, instalador, balao_de_agendamento, editor = False, None, None, None, None
+saindo, icone, instalador, balao_de_agendamento, editor, marcador = False, None, None, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo, editor=gerir_editor)
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo, editor=gerir_editor, marcador=gerir_marcador)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),

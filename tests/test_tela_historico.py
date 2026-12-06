@@ -567,3 +567,25 @@ def test_o_botao_de_apagar_so_existe_na_aba_do_historico(historico_aberto, criar
     expect(pagina.get_by_role("button", name="Apagar histórico")).to_be_visible()
     pagina.get_by_role("tab", name="Gravações").click()
     expect(pagina.get_by_role("button", name="Apagar histórico")).to_be_hidden()
+
+
+# ---- as linhas das decisões e dos laços ----
+
+
+def test_a_execucao_mostra_as_linhas_das_decisoes_e_dos_lacos_com_o_instante(execucao_aberta):
+    linhas = [
+        {"tempo": 1.2, "texto": "Decisão: notepad.exe aberto → verdadeiro, seguiu pelo ENTÃO", "resultado": True, "ramo": "entao"},
+        {"tempo": 65.0, "texto": "Repetir até: saiu depois de 3 voltas", "resultado": None, "ramo": None},
+    ]
+    pagina = execucao_aberta(fotos_a_cada_segundo(2), linhas=linhas, tipo="fluxo")
+    lista = janela(pagina).get_by_role("list", name="Decisões e laços")
+    expect(lista.get_by_role("listitem")).to_have_count(2)
+    expect(lista.get_by_role("listitem").nth(0)).to_contain_text("0:01")
+    expect(lista.get_by_role("listitem").nth(0)).to_contain_text("seguiu pelo ENTÃO")
+    expect(lista.get_by_role("listitem").nth(1)).to_contain_text("1:05")
+    expect(lista.get_by_role("listitem").nth(1)).to_contain_text("3 voltas")
+
+
+def test_execucao_sem_linhas_nao_mostra_a_lista(execucao_aberta):
+    pagina = execucao_aberta(fotos_a_cada_segundo(2))
+    expect(janela(pagina).locator(".linhas-execucao")).to_be_hidden()

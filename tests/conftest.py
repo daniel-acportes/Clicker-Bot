@@ -426,11 +426,11 @@ def criar_execucao(tmp_path, jpegs):
     sem cor, as fotos alternam entre vermelho, verde e azul."""
 
     def criar_execucao(id, nome="g", fotos=(), tipo="gravacao", resultado="terminou", motivo=None, inicio="2026-12-04T07:30:00",
-                       duracao=12.0, agendado=False, area=(0, 0, 2560, 1080), apagadas=()):
+                       duracao=12.0, agendado=False, area=(0, 0, 2560, 1080), apagadas=(), linhas=()):
         pasta = tmp_path / "historico" / id
         pasta.mkdir(parents=True)
         dados = {"tipo": tipo, "nome": nome, "inicio": inicio, "fim": inicio, "agendado": agendado,
-                 "duracao": duracao, "resultado": resultado, "motivo": motivo}
+                 "duracao": duracao, "resultado": resultado, "motivo": motivo} | ({"linhas": list(linhas)} if linhas else {})
         (pasta / "execucao.json").write_text(json.dumps(dados), encoding="utf-8")
         linhas = []
         for n, (tempo, cliques, *cor) in enumerate(fotos):

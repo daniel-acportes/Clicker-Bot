@@ -315,7 +315,10 @@ def historiar(criar_execucao, jpegs, navegador):
     (jpegs / "tela.jpg").write_bytes(pagina.screenshot(type="jpeg", quality=90))
     pagina.close()
     fotos = [(float(i), c, "tela") for i, c in enumerate([[(1000, 300), (300, 700)], [(1400, 160)], [], [], []])]
-    criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos)
+    criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos,
+                   linhas=[{"tempo": 0.4, "texto": "Decisão: chrome.exe aberto → verdadeiro, seguiu pelo ENTÃO", "resultado": True, "ramo": "entao"},
+                           {"tempo": 2.1, "texto": "Decisão: texto \"Salvo\" na tela → falso, seguiu pelo SENÃO", "resultado": False, "ramo": "senao"},
+                           {"tempo": 3.6, "texto": "Repetir até: saiu depois de 3 voltas", "resultado": None, "ramo": None}])
     criar_execucao("2026-12-04_06-00-00-000", nome="Abrir planilha", inicio="2026-12-04T06:00:00", duracao=72.0, agendado=True, fotos=fotos[:2])
     criar_execucao("2026-12-03_18-00-00-000", nome="Relatório", inicio="2026-12-03T18:00:00", duracao=3.0, resultado="erro", motivo="Não foi possível mover o mouse.")
     criar_execucao("2026-12-03_09-00-00-000", nome="Baixar notas", inicio="2026-12-03T09:00:00", duracao=None, resultado="interrompida", motivo="O app foi fechado durante a execução.")

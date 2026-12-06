@@ -87,6 +87,8 @@ TELAS = {
     "historico-vazio": [HISTORICO],
     "historico-execucao": [HISTORICO, ".execucao:has-text('Fechamento do dia')"],
     "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
+    "exportar": ["#abrir-exportar", "#exportar .opcao", "#exportar .opcao >> nth=4", ("#exportar input[name=nome]", "Rotinas da loja")],
+    "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
 # Cada janela (<dialog>) do index.html e a tela acima que a mostra.
@@ -108,8 +110,9 @@ JANELAS = {
     "apagar": "historico-apagar",
     "atalhos": "atalhos",
     "temas": "temas",
+    "exportar": "exportar",
 }
-COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
+COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
 COM_HISTORICO = {t for t in TELAS if t.startswith("historico") and t != "historico-vazio"}
 ESTREITAS = {  # a trilha estoura e ganha as setas; arrastando, a janela é alta para caber tudo sem rolar

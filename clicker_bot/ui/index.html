@@ -68,6 +68,7 @@
   </dialog>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
     <button type="button" id="abrir-atualizacao" class="redondo icone" aria-label="Atualizar o app" aria-haspopup="dialog" hidden>system_update_alt</button>
+    <button type="button" id="abrir-exportar" class="redondo icone" aria-label="Exportar" aria-haspopup="dialog">ios_share</button>
     <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
   </div>
@@ -316,6 +317,42 @@
       </footer>
       <span id="anuncio-fluxo" class="so-leitor" role="status"></span>
       <span id="dica-mover" hidden>Use as setas para cima e para baixo para mudar a posição.</span>
+    </form>
+  </dialog>
+
+  <dialog id="exportar" aria-labelledby="titulo-exportar">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">ios_share</span>
+        <h2 id="titulo-exportar">Exportar</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel">
+        <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Rotinas da loja"></label>
+        <div class="busca-salvas" hidden>
+          <input type="search" name="busca" aria-label="Buscar" placeholder="Buscar…" autocomplete="off" spellcheck="false">
+          <span class="escolha-particao" hidden><select name="filtro" aria-label="Filtrar por partição"></select></span>
+        </div>
+        <fieldset class="grupo-gravacoes">
+          <legend>Gravações</legend>
+          <div class="salvas rolavel" data-tipo="gravacao"></div>
+        </fieldset>
+        <fieldset class="grupo-fluxos">
+          <legend>Fluxos</legend>
+          <div class="salvas rolavel" data-tipo="fluxo"></div>
+        </fieldset>
+        <div class="sem-resultado" hidden>
+          <p class="dica">Nada encontrado.</p>
+          <button type="button" class="botao limpar-busca">Limpar busca</button>
+        </div>
+        <p class="dica sem-itens" hidden>Nenhuma gravação nem fluxo salvo ainda. Grave a primeira na aba Gravações e volte aqui.</p>
+        <p class="dica">Um fluxo leva junto as gravações dele.</p>
+      </div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Exportar</button>
+      </footer>
     </form>
   </dialog>
 
@@ -694,6 +731,7 @@
   <script src="arrastar.js"></script>
   <script src="gravacoes.js"></script>
   <script src="fluxos.js"></script>
+  <script src="exportar.js"></script>
   <script src="agendamentos.js"></script>
   <script src="historico.js"></script>
   <script src="temas.js"></script>

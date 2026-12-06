@@ -196,6 +196,19 @@ def instalar(arquivo):
     return sair()
 
 
+def escolher_arquivo(modo, sugestao):
+    """A janela de salvar ou abrir do Windows; devolve o caminho ou None se o usuário cancelou."""
+    salvar = modo == "salvar"
+    escolhido = webview.windows[0].create_file_dialog(
+        webview.SAVE_DIALOG if salvar else webview.OPEN_DIALOG,
+        save_filename=sugestao,
+        file_types=("Exportação do Clicker-Bot (*.clicker)",),
+    )
+    if isinstance(escolhido, (list, tuple)):
+        escolhido = escolhido[0] if escolhido else None
+    return escolhido or None
+
+
 def procurar_atualizacoes():
     while True:
         app.procurar_atualizacao()
@@ -228,7 +241,7 @@ pedido_de_abrir = unica_copia()
 saindo, icone, instalador, balao_de_agendamento = False, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar)
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),

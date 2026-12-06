@@ -165,9 +165,26 @@ def notificacoes():
     return SimpleQueue()
 
 
+class EscolhaDeArquivo:
+    """Faz o papel da janela de salvar/abrir do Windows: `caminho` é o que o usuário escolheria (None: cancelou)."""
+
+    def __init__(self):
+        self.caminho = None
+        self.pedidos = []  # (modo, nome sugerido)
+
+    def __call__(self, modo, sugestao):
+        self.pedidos.append((modo, sugestao))
+        return self.caminho
+
+
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes):
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]))
+def escolha():
+    return EscolhaDeArquivo()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha):
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha)
 
 
 @pytest.fixture

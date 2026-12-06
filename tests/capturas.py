@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from conftest import salvar
 
 PASTA = Path(__file__).parent.parent / "capturas"
 GRAVACAO, FLUXOS = "#lista .selecionar", "#botao-fluxos"
@@ -35,13 +36,156 @@ def segurar(seletor, destino, titulo=False):
     return passo
 
 
+def card(nome):
+    return lambda pagina: pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}')) .selecionar-bloco").first.click()
+
+
+def menu_do_cartao(nome):
+    def passo(pagina):
+        pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}'))").first.hover()
+        pagina.get_by_role("button", name=f"Ações de {nome}").first.click()
+
+    return passo
+
+
+def arrastar_cartao(nome, dx, dy):
+    """Pega o cartão, o leva `dx`/`dy` px adiante e não solta (o marcador mostra onde ele entra)."""
+
+    def passo(pagina):
+        c = pagina.locator(f"#fila .bloco:has(.titulo-bloco:text-is('{nome}')) .cartao").first.bounding_box()
+        x, y = c["x"] + 100, c["y"] + c["height"] / 2
+        pagina.mouse.move(x, y)
+        pagina.mouse.down()
+        pagina.mouse.move(x + dx, y + dy, steps=6)
+
+    return passo
+
+
+def mudar_o_nome(pagina):
+    pagina.get_by_label("Nome do fluxo").fill("Fechamento da semana")
+    pagina.get_by_label("Nome do fluxo").press("Tab")
+
+
+# Telas do editor de fluxos (a segunda janela, editor.html): `EDITOR[tela]` é o fluxo aberto (None: novo), e os passos valem na página dele.
+EDITOR = {
+    "editor-vazio": None,
+    "editor-torre": None,
+    "editor-torre-gravacoes": None,
+    "editor-torre-acoes": None,
+    "editor-acoes": "Fechamento do dia",
+    "editor-clique": "Fechamento do dia",
+    "editor-torre-decisoes": None,
+    "editor-decisao": "Fechamento do dia",
+    "editor-decisao-ramo": "Fechamento do dia",
+    "editor-apagar-decisao": "Fechamento do dia",
+    "editor-torre-lacos": None,
+    "editor-laco": "Fechamento do dia",
+    "editor-laco-ate": "Fechamento do dia",
+    "editor-variaveis": "Fechamento do dia",
+    "editor-variavel-nova": "Fechamento do dia",
+    "editor-variavel-array": "Fechamento do dia",
+    "editor-variavel-condicao": "Fechamento do dia",
+    "editor-variavel-hora": "Fechamento do dia",
+    "editor-icone": None,
+    "editor": "Fechamento do dia",
+    "editor-painel": "Fechamento do dia",
+    "editor-arrastando": "Fechamento do dia",
+    "editor-zoom": "Fechamento do dia",
+    "editor-cartao-menu": "Fechamento do dia",
+    "editor-menu": "Fechamento do dia",
+    "editor-recusado": "Fechamento do dia",
+    "editor-fechar": "Fechamento do dia",
+    "editor-descartar": "Fechamento do dia",
+}
+MAIS, GRAVACOES_DA_TORRE = lambda pagina: pagina.get_by_role("button", name="Adicionar bloco").click(), lambda pagina: pagina.get_by_role("menuitem", name="Gravações").click()  # noqa: E731
+ACOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Ações", exact=True).click()  # noqa: E731
+COM_ACOES = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(
+      comId({ tipo: "teclas", atalho: { nome: "Ctrl+C", vk: 0x43, modificadores: ["ctrl"] } }), comId({ tipo: "texto", texto: "Olá, ação" }),
+      comId({ tipo: "esperar", segundos: 2.5 }), comId({ tipo: "rolar", direcao: "baixo", cliques: 3 }), comId({ tipo: "print" }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+COM_CLIQUE = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(comId({ tipo: "clique", botao: "right", duplo: true, x: 640, y: 300 }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+COM_DECISAO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { const g = (nome, velocidade = 1, ciclos = 1) => comId({ tipo: "gravacao", nome, velocidade, ciclos });
+      estado.blocos.splice(1, 0, comId({ tipo: "decisao", juncao: "ou", condicoes: [{ tipo: "app", app: "excel.exe", negar: false }, { tipo: "app", app: "outlook.exe", negar: true }],
+        entao: [g("Relatório", 1, 2), comId({ tipo: "esperar", segundos: 1.5 })], senao: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+COM_LACO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { const g = (nome, velocidade = 1, ciclos = 1) => comId({ tipo: "gravacao", nome, velocidade, ciclos });
+      estado.blocos.splice(1, 0, comId({ tipo: "repetir_ate", juncao: "e", condicoes: [{ tipo: "app", app: "excel.exe", negar: true }], limite: { voltas: 20 },
+        blocos: [g("Relatório", 1, 2), comId({ tipo: "repetir", vezes: 3, blocos: [comId({ tipo: "esperar", segundos: 1.5 })] })] }),
+        comId({ tipo: "repetir", vezes: 5, blocos: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.variaveis = [
+        { nome: "contador", tipo: "int", regra: "progressivo", inicial: 1, passo: 1, limite: 9 },
+        { nome: "preco", tipo: "double", regra: "aleatorio", minimo: 1.5, maximo: 9.99 },
+        { nome: "limite", tipo: "int", regra: "fixo", valor: 5 },
+        { nome: "prazo", tipo: "date", regra: "progressivo", inicial: "hoje", passo: 7, limite: "31/12/26" },
+        { nome: "saida", tipo: "time", regra: "regressivo", inicial: "18:00:00", passo: 15, unidade: "minutos", limite: null },
+        { nome: "cliente", tipo: "string", regra: "fixo", valor: "Maria" },
+        { nome: "turnos", tipo: "int", regra: "lista", itens: [2, 3, 6, 4, 8, 1] },
+        { nome: "roda", tipo: "int", regra: "percorrer", array: "turnos", ordem: "aleatorio" }];
+      estado.blocos.splice(1, 0, comId({ tipo: "texto", texto: "Item {contador}" }), comId({ tipo: "proximo", variavel: "contador" }),
+        comId({ tipo: "decisao", juncao: "e", condicoes: [{ tipo: "variavel", variavel: "contador", operador: "≥", outra: "limite", negar: false }], entao: [], senao: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+PAINEL_DE_VARIAVEIS = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="Variáveis").click())  # noqa: E731
+NOVA_VARIAVEL = lambda pagina: (PAINEL_DE_VARIAVEIS(pagina), pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Progressiva").check())  # noqa: E731
+LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
+RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
+DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
+SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
+EDITOR_TELAS = {
+    "editor-vazio": [],
+    "editor-torre": [MAIS],
+    "editor-torre-gravacoes": [MAIS, GRAVACOES_DA_TORRE],
+    "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
+    "editor-acoes": [COM_ACOES, card("Teclas")],
+    "editor-clique": [COM_CLIQUE, card("Clique")],
+    "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
+    "editor-decisao": [COM_DECISAO, card("Decisão")],
+    "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],
+    "editor-apagar-decisao": [COM_DECISAO, menu_do_cartao("Decisão"), ".acao.destrutiva"],
+    "editor-torre-lacos": [MAIS, LACOS_DA_TORRE],
+    "editor-laco": [COM_LACO],
+    "editor-laco-ate": [COM_LACO, card("Repetir até")],
+    "editor-variaveis": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS],
+    "editor-variavel-nova": [COM_VARIAVEIS, NOVA_VARIAVEL, ("#variavel-nome", "contador"), lambda pagina: pagina.get_by_role("button", name="Salvar variável").click()],
+    "editor-variavel-array": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS, lambda pagina: (pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Lista").check()), ("#variavel-nome", "pares"), ("#v-itens", "2\n4\n6")],
+    "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
+    "editor-variavel-hora": [COM_VARIAVEIS, NOVA_VARIAVEL, lambda pagina: pagina.get_by_label("Tipo", exact=True).select_option("time"), ("#variavel-nome", "abertura")],
+    "editor-icone": ["#trocar-icone"],
+    "editor": [],
+    "editor-painel": [card("Relatório")],
+    "editor-arrastando": [arrastar_cartao("Abrir planilha", 90, 150)],
+    "editor-zoom": [lambda pagina: (pagina.mouse.move(80, 400), pagina.keyboard.down("Control"), pagina.mouse.wheel(0, 250), pagina.keyboard.up("Control"), pagina.mouse.move(80, 700))],
+    "editor-cartao-menu": [menu_do_cartao("Abrir planilha")],
+    "editor-menu": ["#abrir-menu"],
+    "editor-recusado": [lambda pagina: pagina.evaluate("() => { estado.blocos.push(comId({ tipo: 'gravacao', nome: 'Sumiu', velocidade: 1, ciclos: 1 })); desenhar(); }"), SALVAR],
+    "editor-fechar": [mudar_o_nome, lambda pagina: pagina.evaluate("() => { pedirFechar(); }")],
+    "editor-descartar": [mudar_o_nome, "#abrir-menu", ".acao.destrutiva"],
+}
+TELAS_DO_EDITOR = set(EDITOR)
+
+# A janela de marcar na tela (marcar.html), sobre um print de mentira de 1280×540: com a lupa junto do cursor e, depois, no meio de um arrasto.
+MARCAR = {
+    "marcar": [lambda pagina: pagina.mouse.move(121, 92)],
+    "marcar-area": [lambda pagina: (pagina.mouse.move(300, 130), pagina.mouse.down(), pagina.mouse.move(760, 340, steps=8))],
+}
+
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
 TELAS = {
     "gravacoes": [GRAVACAO],
     "menu": [GRAVACAO, "#lista .engrenagem"],
     "editar": [GRAVACAO, "#lista .engrenagem", "[data-acao=editar]"],
     "editar-busca": [GRAVACAO, "#lista .engrenagem", "[data-acao=editar]", ("#editar input[type=search]", "casa"), "#editar .ic"],
-    "editar-fluxo": [FLUXOS, "#lista-fluxos .selecionar", "#lista-fluxos .engrenagem", "[data-acao=editar]"],
     "excluir": [GRAVACAO, "#lista .engrenagem", "[data-acao=excluir]"],
     "executar": [GRAVACAO, "#executar"],
     "fluxo-parada": [lambda pagina: pagina.evaluate("aoNotificar('ponto', { nome: 'Fechamento do dia', gravacao: 2, total: 5 })")],
@@ -54,17 +198,12 @@ TELAS = {
     "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
     "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
-    "novo-fluxo": [FLUXOS, "#novo-fluxo", ".opcao", ".opcao", "#itens-fluxo .ajustar"],
-    "novo-fluxo-busca": [FLUXOS, "#novo-fluxo", ".opcao", ("#fluxo input[type=search][name=busca-salvas]", "rel"), "#fluxo legend:has-text('Gravações do fluxo')"],
-    "novo-fluxo-particao-filtro": [FLUXOS, "#novo-fluxo", ".opcao", ("#fluxo select[name=filtro-salvas]", "select", "Trabalho"), "#fluxo legend:has-text('Gravações do fluxo')"],
-    "novo-fluxo-particao-sem-resultado": [FLUXOS, "#novo-fluxo", ("#fluxo select[name=filtro-salvas]", "select", "Casa"), ("#fluxo input[type=search][name=busca-salvas]", "zzz"), "#fluxo legend:has-text('Gravações do fluxo')"],
     # com partições (ver `particionar`): uma gravação sem partição, Trabalho, Casa e Estudos vazia
     "particoes": [GRAVACAO],
     "particoes-trilha": ["#aba-gravacoes .trilha button:has-text('Casa')"],
     "particoes-fluxos": [FLUXOS],
     "editar-particao": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]"],
     "editar-particao-nova": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]", ("#editar select", "select", " nova"), ("#editar .nova-particao", "Estudos 2")],
-    "editar-fluxo-particao": [FLUXOS, "#lista-fluxos .particao .selecionar", "#lista-fluxos .particao .engrenagem", "[data-acao=editar]"],
     # arrastando (ver `particionar`): o item levantado, o marcador e a partição de destino tracejada; depois, o título de uma partição
     "particoes-arrastar": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .gravacao[data-nome='Relatório']", "antes"))],
     "particoes-arrastar-vazia": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .particao.vazia", "centro"))],
@@ -92,7 +231,8 @@ TELAS = {
     "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
-# Cada janela (<dialog>) do index.html e a tela acima que a mostra.
+TELAS |= EDITOR_TELAS | MARCAR
+# Cada janela (<dialog>) do index.html e do editor.html e a tela acima que a mostra.
 JANELAS = {
     "atualizacao": "atualizar",
     "nomear": "nomear",
@@ -102,7 +242,11 @@ JANELAS = {
     "editar": "editar",
     "renomear-particao": "renomear-particao",
     "excluir": "excluir",
-    "fluxo": "novo-fluxo",
+    "icone": "editor-icone",
+    "apagar-decisao": "editor-apagar-decisao",
+    "fechar-editor": "editor-fechar",
+    "descartar-editor": "editor-descartar",
+    "marcar": "marcar",
     "agendamento": "agendamento-novo",
     "parada": "fluxo-parada",
     "desligar": "agendamento-desligar",
@@ -134,9 +278,9 @@ def particionar(app, tela):
     for i, nome in enumerate(extras):
         app.renomear("Backup", "Backup", None, nome)
         app.renomear("Backup", "Backup", None, None)
-    app.salvar_fluxo("Fechamento do dia", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}, {"nome": "Relatório", "velocidade": 1, "ciclos": 1}], "Fechamento do dia", None, "Rotinas")
-    app.salvar_fluxo("Abertura", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}], None, None, None)
-    app.salvar_fluxo("Temporário", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}], None, None, "Mensais")
+    salvar(app, "Fechamento do dia", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}, {"nome": "Relatório", "velocidade": 1, "ciclos": 1}], "Fechamento do dia", None, "Rotinas")
+    salvar(app, "Abertura", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}], None, None, None)
+    salvar(app, "Temporário", [{"nome": "Abrir planilha", "velocidade": 1, "ciclos": 1}], None, None, "Mensais")
     app.excluir_fluxo("Temporário")
 
 
@@ -171,7 +315,10 @@ def historiar(criar_execucao, jpegs, navegador):
     (jpegs / "tela.jpg").write_bytes(pagina.screenshot(type="jpeg", quality=90))
     pagina.close()
     fotos = [(float(i), c, "tela") for i, c in enumerate([[(1000, 300), (300, 700)], [(1400, 160)], [], [], []])]
-    criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos)
+    criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos,
+                   linhas=[{"tempo": 0.4, "texto": "Decisão: chrome.exe aberto → verdadeiro, seguiu pelo ENTÃO", "resultado": True, "ramo": "entao"},
+                           {"tempo": 2.1, "texto": "Decisão: texto \"Salvo\" na tela → falso, seguiu pelo SENÃO", "resultado": False, "ramo": "senao"},
+                           {"tempo": 3.6, "texto": "Repetir até: saiu depois de 3 voltas", "resultado": None, "ramo": None}])
     criar_execucao("2026-12-04_06-00-00-000", nome="Abrir planilha", inicio="2026-12-04T06:00:00", duracao=72.0, agendado=True, fotos=fotos[:2])
     criar_execucao("2026-12-03_18-00-00-000", nome="Relatório", inicio="2026-12-03T18:00:00", duracao=3.0, resultado="erro", motivo="Não foi possível mover o mouse.")
     criar_execucao("2026-12-03_09-00-00-000", nome="Baixar notas", inicio="2026-12-03T09:00:00", duracao=None, resultado="interrompida", motivo="O app foi fechado durante a execução.")
@@ -179,7 +326,7 @@ def historiar(criar_execucao, jpegs, navegador):
 
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
-def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
+def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
@@ -192,7 +339,21 @@ def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navega
         agendar(app)
     if tela in COM_HISTORICO:
         historiar(criar_execucao, jpegs, navegador)
-    pagina = abrir_parado(color_scheme=modo, viewport=ESTREITAS.get(tela, {"width": 1000, "height": 720}))
+    if tela in MARCAR:  # a janela de marcar: o print de mentira como a tela de agora
+        quadro = navegador.new_page(viewport={"width": 1280, "height": 540})
+        quadro.set_content(TELA_FALSA)
+        dispositivo.imagem, dispositivo.tela = quadro.screenshot(type="png"), [1280, 540]
+        quadro.close()
+        pagina = abrir_marcar(color_scheme=modo, viewport={"width": 1280, "height": 540})
+        pagina.wait_for_selector("html[data-theme][data-pronto]")
+    elif tela in TELAS_DO_EDITOR:  # a segunda janela: a página do editor, com o fluxo (ou vazia)
+        item = lambda nome, velocidade, ciclos: {"nome": nome, "velocidade": velocidade, "ciclos": ciclos}  # noqa: E731
+        salvar(app, "Fechamento do dia", [item("Abrir planilha", 1, 1), item("Relatório", 2.5, 3), item("Baixar notas", 1, None), item("Abrir planilha", 0.5, 2)], "Fechamento do dia", "bolt")
+        pagina = abrir_editor(EDITOR[tela], color_scheme=modo)
+        pagina.wait_for_selector("html[data-theme]")
+        pagina.wait_for_timeout(200)
+    else:
+        pagina = abrir_parado(color_scheme=modo, viewport=ESTREITAS.get(tela, {"width": 1000, "height": 720}))
     if tela in COM_AGENDAMENTOS:
         pagina.clock.set_fixed_time(AGORA)  # a página mostra "falta quanto" e o calendário a partir da hora dela
     for passo in TELAS[tela]:

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Editor de fluxos</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header id="cabecalho">
+    <button type="button" id="trocar-icone" class="caixa" aria-label="Trocar o ícone do fluxo" aria-haspopup="dialog"><span class="icone" aria-hidden="true">account_tree</span></button>
+    <input id="nome-fluxo" aria-label="Nome do fluxo" autocomplete="off" spellcheck="false" placeholder="Nome do fluxo" maxlength="120">
+    <button type="button" id="abrir-menu" class="redondo icone" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false">menu</button>
+  </header>
+
+  <main id="area">
+    <p id="vazio-blocos">Nenhum bloco ainda. Use o botão + para adicionar a primeira gravação.</p>
+    <div id="mundo">
+      <ol id="fila" aria-label="Blocos do fluxo" data-fila="[]"></ol>
+      <div id="marcador-bloco" aria-hidden="true"></div>
+    </div>
+  </main>
+
+  <div id="vista" role="group" aria-label="Vista">
+    <button type="button" id="centralizar" class="redondo icone" aria-label="Centralizar o fluxo">center_focus_strong</button>
+    <output id="zoom-valor" aria-label="Zoom">100%</output>
+  </div>
+
+  <aside id="painel" class="painel" aria-label="Configurar o bloco" inert>
+    <header>
+      <span class="caixa icone" aria-hidden="true">tune</span>
+      <h2><span class="tipo">Gravação</span><span class="alvo-titulo"></span></h2>
+      <button type="button" class="fechar icone" aria-label="Fechar o painel">close</button>
+    </header>
+    <div data-tipo="gravacao">
+      <div class="linha">
+        <label for="velocidade">Velocidade</label>
+        <output id="velocidade-valor" for="velocidade">1×</output>
+      </div>
+      <input type="range" id="velocidade" min="0.2" max="4" step="0.1" value="1" aria-label="Velocidade">
+      <label class="rotulo-campo" for="ciclos">Ciclos</label>
+      <div class="campo-ciclos">
+        <input type="number" id="ciclos" min="1" max="99" step="1" inputmode="numeric" value="1">
+        <label class="chip"><input type="checkbox" id="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
+      </div>
+      <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
+    </div>
+    <div data-tipo="clique" hidden>
+      <span class="rotulo-campo">Botão</span>
+      <div class="campo-ciclos botoes-clique">
+        <label class="chip"><input type="radio" name="botao" value="left"><span class="icone" aria-hidden="true">chevron_left</span>Esquerdo</label>
+        <label class="chip"><input type="radio" name="botao" value="right"><span class="icone" aria-hidden="true">chevron_right</span>Direito</label>
+        <label class="chip"><input type="radio" name="botao" value="middle"><span class="icone" aria-hidden="true">adjust</span>Do meio</label>
+      </div>
+      <label class="chip chip-duplo"><input type="checkbox" id="duplo"><span class="icone" aria-hidden="true">ads_click</span>Clique duplo</label>
+      <span class="rotulo-campo">Ponto</span>
+      <output id="ponto-clique" class="campo ponto-clique">Nenhum ponto marcado</output>
+      <button type="button" id="marcar-na-tela" class="botao escolher-teclas"><span class="icone" aria-hidden="true">my_location</span>Marcar na tela</button>
+      <p class="dica">Clique num ponto do print da tela. Arrastando uma área, o clique vai ao centro dela. Esc cancela.</p>
+    </div>
+    <div data-tipo="teclas" hidden>
+      <span class="rotulo-campo">Combinação</span>
+      <button type="button" id="escolher-teclas" class="botao escolher-teclas"><span class="icone" aria-hidden="true">keyboard</span><span class="teclas-atuais"></span></button>
+      <p class="dica">Aperte as teclas, de uma vez, como num atalho. Esc cancela.</p>
+    </div>
+    <div data-tipo="texto" hidden>
+      <label class="rotulo-campo" for="texto">Texto</label>
+      <input type="text" id="texto" class="campo" maxlength="1000" autocomplete="off" spellcheck="false">
+      <p class="dica">Qualquer caractere, com acentos, independente do teclado. Use {nome} para pôr o valor de uma variável.</p>
+    </div>
+    <div data-tipo="esperar" hidden>
+      <label class="rotulo-campo" for="segundos">Segundos</label>
+      <input type="number" id="segundos" class="campo" min="0.1" max="3600" step="0.1">
+      <p class="dica">O atalho de avançar encerra a espera antes.</p>
+    </div>
+    <div data-tipo="rolar" hidden>
+      <span class="rotulo-campo">Direção</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="direcao" value="cima"><span class="icone" aria-hidden="true">arrow_upward</span>Para cima</label>
+        <label class="chip"><input type="radio" name="direcao" value="baixo"><span class="icone" aria-hidden="true">arrow_downward</span>Para baixo</label>
+      </div>
+      <label class="rotulo-campo" for="cliques">Cliques da roda</label>
+      <input type="number" id="cliques" class="campo" min="1" max="99" step="1" inputmode="numeric">
+      <p class="dica">A roda rola onde o cursor estiver.</p>
+    </div>
+    <div data-tipo="decisao repetir_ate" hidden>
+      <span class="rotulo-campo">Condições</span>
+      <div id="condicoes" class="condicoes"></div>
+      <button type="button" id="adicionar-condicao" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar condição</button>
+      <button type="button" id="adicionar-condicao-cor" class="botao escolher-teclas"><span class="icone" aria-hidden="true">palette</span>Condição de cor</button>
+      <button type="button" id="adicionar-condicao-imagem" class="botao escolher-teclas"><span class="icone" aria-hidden="true">image</span>Condição de imagem</button>
+      <button type="button" id="adicionar-condicao-texto" class="botao escolher-teclas"><span class="icone" aria-hidden="true">text_fields</span>Condição de texto</button>
+      <button type="button" id="adicionar-condicao-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">data_object</span>Condição de variável</button>
+      <span class="rotulo-campo">Juntar as condições</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="juncao" value="e">E</label>
+        <label class="chip"><input type="radio" name="juncao" value="ou">Ou</label>
+      </div>
+      <p id="dica-juncao" class="dica"></p>
+    </div>
+    <div data-tipo="repetir" hidden>
+      <label class="rotulo-campo" for="vezes">Vezes</label>
+      <input type="number" id="vezes" class="campo" min="1" max="999" step="1" inputmode="numeric">
+      <p class="dica">Os blocos de dentro rodam essa quantidade de vezes, de 1 a 999.</p>
+    </div>
+    <div data-tipo="repetir_ate" hidden>
+      <span class="rotulo-campo">Limite</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="limite" value="nenhum">Sem limite</label>
+        <label class="chip"><input type="radio" name="limite" value="voltas">Por voltas</label>
+        <label class="chip"><input type="radio" name="limite" value="segundos">Por duração</label>
+      </div>
+      <input type="number" id="limite-valor" class="campo" min="1" step="1" inputmode="numeric" hidden>
+      <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
+    </div>
+    <div data-tipo="print" hidden>
+      <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
+      <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
+      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
+    </div>
+    <div data-tipo="proximo" hidden>
+      <p id="dica-proximo" class="dica"></p>
+    </div>
+  </aside>
+
+  <aside id="painel-variaveis" class="painel" aria-label="Variáveis do fluxo" inert>
+    <header>
+      <span class="caixa icone" aria-hidden="true">data_object</span>
+      <h2><span class="tipo">Fluxo</span><span class="alvo-titulo">Variáveis</span></h2>
+      <button type="button" class="fechar icone" aria-label="Fechar o painel">close</button>
+    </header>
+    <div id="lista-variaveis" class="variaveis"></div>
+    <div id="recusa-variavel" class="erro recusa-variavel" role="alert" hidden>
+      <p></p>
+      <ul></ul>
+    </div>
+    <p id="sem-variaveis" class="dica">Nenhuma variável ainda. Use “Nova variável” para criar a primeira.</p>
+    <button type="button" id="nova-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Nova variável</button>
+    <form id="form-variavel" class="condicao" novalidate hidden>
+      <label class="rotulo-campo">Nome da variável<input type="text" id="variavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (2 casas)</option><option value="string">String (texto)</option><option value="date">Date (dd/mm/aa)</option><option value="time">Time (hh:mm:ss)</option></select></label>
+      <span class="rotulo-campo">Regra</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="regra-variavel" value="fixo">Fixa</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="progressivo">Progressiva</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="regressivo">Regressiva</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="aleatorio">Aleatória</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="lista">Lista</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="juncao">Junção</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="percorrer">Percorrer array</label>
+      </div>
+      <label class="rotulo-campo" data-regras="fixo">Valor<input type="text" id="v-valor" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Valor inicial<input type="text" id="v-inicial" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Passo<input type="text" id="v-passo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo" data-tipos="time">Contar em<select id="v-unidade" class="campo" aria-label="Contar em"><option value="segundos">segundos</option><option value="minutos">minutos</option><option value="horas">horas</option></select></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Limite (opcional)<input type="text" id="v-limite" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Mínimo<input type="text" id="v-minimo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Máximo<input type="text" id="v-maximo" class="campo" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="lista">Itens<textarea id="v-itens" class="campo" rows="5" spellcheck="false"></textarea></label>
+      <label class="rotulo-campo" data-regras="juncao">Arrays a juntar<input type="text" id="v-arrays" class="campo" autocomplete="off" spellcheck="false"></label>
+      <label class="rotulo-campo" data-regras="percorrer">Array<select id="v-array" class="campo" aria-label="Array"></select></label>
+      <label class="rotulo-campo" data-regras="percorrer">Ordem<select id="v-ordem" class="campo" aria-label="Ordem"><option value="progressivo">Progressiva (do primeiro ao último)</option><option value="regressivo">Regressiva (do último ao primeiro)</option><option value="aleatorio">Aleatória (pode repetir)</option></select></label>
+      <p id="dica-regra" class="dica"></p>
+      <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
+      <div class="acoes-condicao">
+        <button type="button" class="botao cancelar-variavel">Cancelar</button>
+        <button type="submit" class="botao principal">Salvar variável</button>
+      </div>
+    </form>
+  </aside>
+
+  <div id="flutuantes">
+    <button type="button" id="novo-bloco" class="flutuante" aria-label="Adicionar bloco" aria-haspopup="menu" aria-expanded="false" aria-describedby="sobre-novo-bloco">
+      <span class="rotulo" id="sobre-novo-bloco">
+        <strong>Adicionar bloco</strong>
+        O bloco entra abaixo do selecionado, ou no fim do fluxo.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">add</span></span>
+    </button>
+  </div>
+
+  <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
+    <div class="categorias">
+      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
+      <hr>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
+    </div>
+    <div class="decisoes" data-de="decisoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Decisões</strong>
+      </div>
+      <div id="lista-decisoes" class="salvas"></div>
+    </div>
+    <div class="lacos" data-de="lacos" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Laços</strong>
+      </div>
+      <div id="lista-lacos" class="salvas"></div>
+    </div>
+    <div class="acoes" data-de="acoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Ações</strong>
+      </div>
+      <div id="lista-acoes" class="salvas"></div>
+    </div>
+    <div class="gravacoes" data-de="gravacoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Gravações</strong>
+      </div>
+      <input type="search" id="busca-gravacoes" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
+      <div id="lista-gravacoes" class="salvas rolavel"></div>
+      <p id="sem-resultado" class="dica" hidden>Nenhuma gravação encontrada.</p>
+      <p id="sem-gravacoes" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na janela principal e volte aqui.</p>
+    </div>
+  </div>
+
+  <div id="menu" role="menu" popover="manual"></div>
+  <div id="aviso" role="status" popover="manual"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
+
+  <dialog id="icone" aria-labelledby="titulo-icone">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">interests</span>
+        <h2 id="titulo-icone">Ícone do fluxo</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel"><div data-seletor-icone></div></div>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Escolher</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="fechar-editor" aria-labelledby="titulo-fechar-editor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">save</span>
+        <h2 id="titulo-fechar-editor">Salvar o fluxo?</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Há alterações que ainda não foram salvas.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button type="button" class="botao descartar-alteracoes">Descartar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="apagar-decisao" class="perigo" aria-labelledby="titulo-apagar-decisao">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-apagar-decisao">Apagar a decisão</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Os blocos que estão nos ramos desta decisão também serão apagados.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Apagar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="descartar-editor" class="perigo" aria-labelledby="titulo-descartar-editor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-descartar-editor">Descartar alterações</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>As alterações deste fluxo serão perdidas e o editor fecha.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Descartar</button>
+      </footer>
+    </form>
+  </dialog>
+
+
+  <script src="base.js"></script>
+  <script src="aparencia.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

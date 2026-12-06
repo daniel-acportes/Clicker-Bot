@@ -1,11 +1,16 @@
 """Mouse e teclado reais do Windows. Sem regra de negócio: fora da suíte, conferido à mão."""
 
 import ctypes
+import base64
 import math
+import os
+import subprocess
+import tempfile
 import time
 from contextlib import contextmanager
 from ctypes import wintypes
 from datetime import datetime
+from pathlib import Path
 from threading import Thread
 
 from pynput import keyboard, mouse
@@ -43,6 +48,36 @@ MOVER, RODA, RODA_H, VIRTUAL, ABSOLUTO = 0x1, 0x800, 0x1000, 0x4000, 0x8000
 TECLA_ESTENDIDA, TECLA_SOLTA, TECLA_UNICODE = 0x1, 0x2, 0x4
 
 
+class SemOcr(Exception):
+    """O Windows não tem o idioma do OCR instalado (ADR 0005)."""
+
+    MOTIVO = "O Windows não tem um idioma com reconhecimento de texto (OCR) instalado. Instale o pacote de idioma em Configurações > Hora e idioma."
+
+
+# Lê o texto de um PNG com o OCR do Windows (Windows.Media.Ocr), pelo PowerShell 5.1, que já chega ao WinRT sem pacote novo.
+# Sai com 3 quando não há idioma do OCR.
+OCR_DO_POWERSHELL = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | select -First 1
+function Esperar($op, [Type]$tipo) { $t = $asTask.MakeGenericMethod($tipo).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+[void][Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+[void][Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+[void][Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
+$motor = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if (-not $motor) { exit 3 }
+$f = Esperar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:CLICKER_OCR)) ([Windows.Storage.StorageFile])
+$s = Esperar ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$d = Esperar ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$b = Esperar ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$s.Dispose()
+(Esperar ($motor.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])).Text
+"""
+CREATE_NO_WINDOW = 0x08000000  # o app empacotado não tem console: sem isso, cada leitura piscaria uma janela
+
+
+PROCESSO_LEITURA_LIMITADA = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: basta para o nome, e vale até para processos elevados
 SM_CMONITORS, MONITOR_PRINCIPAL = 80, 1
 DM_BITSPERPEL, DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY = 0x40000, 0x80000, 0x100000, 0x400000
 CDS_FULLSCREEN = 0x4  # temporária: não vai para o registro
@@ -70,6 +105,10 @@ user32.ChangeDisplaySettingsExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(DEV
 user32.EnumDisplaySettingsW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(DEVMODEW)]
 user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
 user32.MonitorFromPoint.restype = wintypes.HMONITOR
+user32.GetDC.restype = wintypes.HDC
+user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+ctypes.windll.gdi32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+ctypes.windll.gdi32.GetPixel.restype = wintypes.DWORD
 
 
 def _modos():
@@ -152,6 +191,8 @@ class Dispositivo:
             if vk == VK_PACKET:
                 vk, flags = 0, flags | TECLA_UNICODE
             itens = [INPUT(type=1, value=INPUT_union(ki=KEYBDINPUT(vk, scan, flags, 0, MARCA)))]
+        elif etapa["tipo"] == "roda":  # um clique da roda onde o cursor estiver: sem MOVER
+            itens = [INPUT(type=0, value=INPUT_union(mi=MOUSEINPUT(0, 0, etapa["dy"] & 0xFFFFFFFF, RODA, 0, MARCA)))]
         else:
             with pixels_fisicos():
                 x0, y0, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
@@ -238,6 +279,162 @@ class Dispositivo:
                 tela.Dispose()
                 foto.Dispose()
         return [x, y, largura, altura]
+
+    def guardar_print(self, arquivo):
+        """Salva a tela inteira em PNG, no tamanho real. Devolve a área fotografada: [x, y, largura, altura]."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Bitmap, Graphics
+        from System.Drawing.Imaging import ImageFormat
+
+        with pixels_fisicos():
+            x, y, largura, altura = (user32.GetSystemMetrics(n) for n in (76, 77, 78, 79))
+            tela = Bitmap(largura, altura)
+            try:
+                da_tela = Graphics.FromImage(tela)
+                da_tela.CopyFromScreen(x, y, 0, 0, tela.Size)
+                da_tela.Dispose()
+                tela.Save(str(arquivo), ImageFormat.Png)
+            finally:
+                tela.Dispose()
+        return [x, y, largura, altura]
+
+    def recortar_tela(self, arquivo, area):
+        """Salva em PNG, no tamanho real, a área [x, y, largura, altura] da tela de agora."""
+        recorte = self._recorte(area)
+        try:
+            from System.Drawing.Imaging import ImageFormat
+
+            recorte.Save(str(arquivo), ImageFormat.Png)
+        finally:
+            recorte.Dispose()
+
+    def ler_texto(self, area):
+        """O texto que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None). Lança SemOcr sem o idioma."""
+        with tempfile.TemporaryDirectory() as pasta:
+            arquivo = Path(pasta) / "ocr.png"
+            self.recortar_tela(arquivo, area) if area else self.guardar_print(arquivo)
+            comando = base64.b64encode(OCR_DO_POWERSHELL.encode("utf-16-le")).decode()
+            lido = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", comando],
+                capture_output=True, stdin=subprocess.DEVNULL, timeout=30, creationflags=CREATE_NO_WINDOW, env=os.environ | {"CLICKER_OCR": str(arquivo)},
+            )  # fmt: skip
+        if lido.returncode == 3:
+            raise SemOcr(SemOcr.MOTIVO)
+        if lido.returncode:
+            raise OSError(f"o OCR do Windows falhou: {lido.stderr.decode('utf-8', 'replace').strip()[:200]}")
+        return lido.stdout.decode("utf-8", "replace")
+
+    def semelhanca(self, arquivo, area, tolerancia):
+        """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`
+        dos do PNG `arquivo`. Um PNG de outro tamanho que a área não se parece com nada: 0."""
+        import clr
+
+        clr.AddReference("System.Drawing")
+        from System import Array, Byte
+        from System.Drawing import Bitmap, Rectangle
+        from System.Drawing.Imaging import ImageLockMode, PixelFormat
+        from System.Runtime.InteropServices import Marshal
+
+        def pixels(imagem):  # BGRA, linha a linha
+            quadro = imagem.LockBits(Rectangle(0, 0, imagem.Width, imagem.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb)
+            try:
+                bytes_ = Array.CreateInstance(Byte, quadro.Stride * imagem.Height)
+                Marshal.Copy(quadro.Scan0, bytes_, 0, len(bytes_))
+                return bytes(bytes_)
+            finally:
+                imagem.UnlockBits(quadro)
+
+        agora, referencia = self._recorte(area), Bitmap(str(arquivo))
+        try:
+            if (agora.Width, agora.Height) != (referencia.Width, referencia.Height):
+                return 0.0
+            a, b = pixels(agora), pixels(referencia)
+        finally:
+            agora.Dispose()
+            referencia.Dispose()
+        iguais = sum(
+            abs(a[i] - b[i]) <= tolerancia and abs(a[i + 1] - b[i + 1]) <= tolerancia and abs(a[i + 2] - b[i + 2]) <= tolerancia
+            for i in range(0, len(a), 4)
+        )
+        return iguais / (len(a) // 4)
+
+    @staticmethod
+    def _recorte(area):
+        """Um Bitmap (que quem chama descarta) com a área [x, y, largura, altura] da tela de agora."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Bitmap, Graphics
+
+        x, y, largura, altura = area
+        recorte = Bitmap(largura, altura)
+        try:
+            desenho = Graphics.FromImage(recorte)
+            with pixels_fisicos():
+                desenho.CopyFromScreen(x, y, 0, 0, recorte.Size)
+            desenho.Dispose()
+        except Exception:
+            recorte.Dispose()
+            raise
+        return recorte
+
+    def posicao_do_cursor(self):
+        """Onde o cursor está, em pixels da tela: (x, y)."""
+        ponto = wintypes.POINT()
+        with pixels_fisicos():
+            if not user32.GetCursorPos(ctypes.byref(ponto)):
+                raise OSError("o Windows não deu a posição do cursor")
+        return ponto.x, ponto.y
+
+    def cor_do_pixel(self, x, y):
+        """A cor (r, g, b) do pixel da tela em (x, y)."""
+        gdi32 = ctypes.windll.gdi32
+        with pixels_fisicos():  # o ponto foi marcado em pixels físicos: com escala acima de 100%, outro contexto lê outro pixel
+            contexto = user32.GetDC(None)
+            try:
+                cor = gdi32.GetPixel(contexto, x, y)
+            finally:
+                user32.ReleaseDC(None, contexto)
+        if cor == 0xFFFFFFFF:  # CLR_INVALID: fora da tela
+            raise OSError(f"o Windows não leu o pixel {x}, {y}")
+        return cor & 0xFF, cor >> 8 & 0xFF, cor >> 16 & 0xFF
+
+    def executaveis_abertos(self):
+        """Os nomes (só o arquivo, como "notepad.exe") dos executáveis que têm janela visível, mesmo minimizada."""
+        nomes, kernel32 = set(), ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def janela(hwnd, _):
+            if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd):  # sem título são janelas de apoio
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                processo = kernel32.OpenProcess(PROCESSO_LEITURA_LIMITADA, False, pid.value)
+                if processo:
+                    caminho, tamanho = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                    if kernel32.QueryFullProcessImageNameW(processo, 0, caminho, ctypes.byref(tamanho)):
+                        nomes.add(Path(caminho.value).name)
+                    kernel32.CloseHandle(processo)
+            return True
+
+        user32.EnumWindows(janela, 0)
+        return sorted(nomes)
+
+    def documentos(self):
+        """A pasta Documentos do usuário, onde quer que o Windows a tenha posto (OneDrive, outro disco)."""
+        pasta = ctypes.c_wchar_p()
+        # FOLDERID_DOCUMENTS
+        guid = (ctypes.c_ubyte * 16).from_buffer_copy(bytes.fromhex("D0 9A D3 FD 8F 23 AF 46 AD B4 6C 85 48 03 69 C7".replace(" ", "")))
+        if ctypes.windll.shell32.SHGetKnownFolderPath(guid, 0, None, ctypes.byref(pasta)):
+            raise OSError("o Windows não disse onde ficam os Documentos")
+        try:
+            return Path(pasta.value)
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(pasta)
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self._atalhos, self._ao_atalho = atalhos, ao_atalho

@@ -1,20 +1,26 @@
+import base64
 import json
 import math
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 import zlib
 from contextlib import suppress
 from copy import deepcopy
-from datetime import timedelta
+from datetime import date, timedelta
 from itertools import count
+from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
+from random import randint, randrange
 from secrets import token_hex
 from threading import Event, RLock, Thread
+from types import SimpleNamespace
 from urllib.request import urlopen
 
 from clicker_bot import VERSAO, agendamentos, atualizacao, historico
+from clicker_bot.dispositivo import SemOcr
 
 CAMPOS = {
     "movimento": {"x": int, "y": int},
@@ -45,6 +51,15 @@ AVISO_FINAL = timedelta(seconds=30)  # o segundo aviso, e quanto um atrasado esp
 TOLERANCIA = timedelta(seconds=5)  # atraso do próprio relógio de 1 s: não é atraso
 MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
+CLIQUES = ("left", "right", "middle")  # os botões que a ação de clique aceita
+VERSAO_DO_FLUXO = 2  # o `versao` do arquivo do fluxo; sem ele, é o formato antigo (uma lista de gravações)
+COM_CONDICOES = ("decisao", "repetir_ate")  # os blocos que decidem por condições
+ESTRUTURAS = (*COM_CONDICOES, "repetir")  # os blocos com blocos dentro: com eles o fluxo não grava ponto de parada
+FILAS = ("entao", "senao", "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e o corpo do laço
+PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
+TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
+VK_PACKET = 0xE7  # o `vk` de uma etapa que o dispositivo digita como Unicode, com o caractere em `scan`
+MODIFICADOR_DA_TECLA = {"ctrl": 0xA2, "alt": 0xA4, "shift": 0xA0}
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
 FILTRO = "Exportação do Clicker Bot (*.clicker)"  # sem hífen: o pywebview só aceita letras e espaços aqui
@@ -122,7 +137,8 @@ def digita(atalho):
     return atalho["vk"] in TECLAS_QUE_DIGITAM and not {"ctrl", "alt"} & set(atalho["modificadores"])
 
 
-def atalho_valido(atalho):
+def teclas_validas(atalho):
+    """A forma de um atalho, que digite ou não: a combinação de uma ação aceita qualquer tecla."""
     return (
         isinstance(atalho, dict)
         and atalho.keys() == {"nome", "vk", "modificadores"}
@@ -130,8 +146,11 @@ def atalho_valido(atalho):
         and type(atalho["vk"]) is int and 0 < atalho["vk"] < 0xFF
         and type(atalho["modificadores"]) is list
         and all(m in ("ctrl", "alt", "shift") for m in atalho["modificadores"])
-        and not digita(atalho)
     )
+
+
+def atalho_valido(atalho):
+    return teclas_validas(atalho) and not digita(atalho)
 
 
 def mesmo_atalho(a, b):
@@ -159,16 +178,539 @@ def ler_fluxo(arquivo):
 
 
 def conferir_fluxo(dados, nome):
-    """O fluxo de `dados` como `ler_fluxo` o devolve, ou um dos ERROS_DE_LEITURA."""
-    repeticao, gravacoes, tempo = dados["repeticao"], dados["gravacoes"], dados.get("tempo")
+    """O fluxo de `dados` no formato novo (é assim que ele é gravado), ou um dos ERROS_DE_LEITURA. O formato antigo, sem
+    `versao`, é uma lista de gravações e vira uma fila de blocos de gravação (ADR 0004)."""
+    if "versao" in dados:
+        if not (type(dados["versao"]) is int and dados["versao"] == VERSAO_DO_FLUXO):
+            raise ValueError(f"versão de fluxo desconhecida: {nome}")
+        blocos = dados["blocos"]
+    else:
+        gravacoes = dados["gravacoes"]
+        blocos = [{"tipo": "gravacao"} | g for g in gravacoes] if type(gravacoes) is list and all(item_valido(g) for g in gravacoes) else None
+    repeticao, tempo, resolucao, variaveis = dados["repeticao"], dados.get("tempo"), dados.get("resolucao"), dados.get("variaveis", [])
     if not (
         (repeticao is None or type(repeticao) is int and 1 <= repeticao <= 99)
         and not motivo_do_tempo(tempo, repeticao)
-        and type(gravacoes) is list
-        and all(item_valido(g) for g in gravacoes)
+        and type(blocos) is list
+        and all(bloco_valido(b) for b in blocos)
+        and (resolucao is None or resolucao_valida(resolucao))
+        and (resolucao is not None or not tem_pontos(blocos))  # os pontos só valem na resolução em que foram marcados
+        and motivo_das_variaveis(variaveis) is None
+        and recusa_dos_usos(blocos, variaveis) is None
     ):
         raise ValueError(f"fluxo inválido: {nome}")
-    return {"repeticao": repeticao, "gravacoes": gravacoes} | com_tempo(tempo)
+    return {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {}) | com_variaveis(variaveis)
+
+
+def numero_entre(n, minimo, maximo):
+    return type(n) in (int, float) and minimo <= n <= maximo
+
+
+def coordenada(n):
+    return type(n) is int and abs(n) <= 100_000
+
+
+LIMITE_DE_VARIAVEL = 1_000_000_000
+NOME_DE_VARIAVEL = re.compile(r"[^\W\d_]\w*")
+USO_DE_VARIAVEL = re.compile(r"\{([^\W\d_]\w*)\}")  # `{nome}` num texto
+NOME_DE_PRINT = re.compile(r'[^<>:"/\\|?*\x00-\x1f]{0,99}[^<>:"/\\|?*\x00-\x1f. ]')  # sem o que o Windows não aceita num arquivo, nem ponto ou espaço no fim
+PROIBIDO_EM_ARQUIVO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+DATA = re.compile(r"(\d\d)/(\d\d)/(\d\d)")
+HORA = re.compile(r"(\d\d):(\d\d):(\d\d)")
+
+
+def ler_data(texto):
+    """`dd/mm/aa` (anos 2000 a 2099) como o número do dia, ou None se não for uma data."""
+    if type(texto) is str and (m := DATA.fullmatch(texto)):
+        try:
+            return date(2000 + int(m[3]), int(m[2]), int(m[1])).toordinal()
+        except ValueError:
+            pass
+
+
+PRIMEIRO_DIA, ULTIMO_DIA = date(2000, 1, 1).toordinal(), date(2099, 12, 31).toordinal()
+
+
+def ler_hora(texto):
+    """`hh:mm:ss` como os segundos desde a meia-noite, ou None se não for uma hora."""
+    if type(texto) is str and (m := HORA.fullmatch(texto)) and int(m[1]) < 24 and int(m[2]) < 60 and int(m[3]) < 60:
+        return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
+
+
+# tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim, valor salvo -> valor de trabalho).
+# Um tipo novo entra aqui.
+TIPOS_DE_VARIAVEL = {
+    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros, de até 1 bilhão", lambda n: n),
+    "double": (
+        lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, 2) == n,
+        lambda n: f"{n:.2f}".replace(".", ","),
+        "números com até 2 casas decimais, de até 1 bilhão",
+        lambda n: n,
+    ),
+    "string": (lambda t: type(t) is str and len(t) <= 1000, str, "um texto de até 1000 caracteres", lambda t: t),
+    "date": (lambda t: ler_data(t) is not None, lambda n: date.fromordinal(n).strftime("%d/%m/%y"), "datas no formato dd/mm/aa, como 31/01/26", ler_data),
+    "time": (lambda t: ler_hora(t) is not None, lambda n: f"{n // 3600:02}:{n % 3600 // 60:02}:{n % 60:02}", "horas no formato hh:mm:ss, como 23:59:59", ler_hora),
+}
+AGORA = {"date": ("hoje", "%d/%m/%y"), "time": ("agora", "%H:%M:%S")}  # a palavra que vale o relógio do dispositivo na execução (só no valor e no inicial)
+UNIDADES = {"segundos": 1, "minutos": 60, "horas": 3600}
+CAMPOS_DE_VALOR = ("valor", "inicial", "limite", "minimo", "maximo")
+# regra -> os campos dela (além de nome, tipo e regra)
+REGRAS_DE_VARIAVEL = {
+    "fixo": {"valor"},
+    "progressivo": {"inicial", "passo", "limite"},
+    "regressivo": {"inicial", "passo", "limite"},
+    "aleatorio": {"minimo", "maximo"},
+    "lista": {"itens"},  # os arrays: `tipo` é o dos itens; a junção guarda os nomes dos arrays que junta
+    "juncao": {"arrays"},
+    "percorrer": {"array", "ordem"},  # a variável comum que percorre um array do mesmo tipo
+}
+ARRAYS = ("lista", "juncao")
+ORDENS = ("progressivo", "regressivo", "aleatorio")
+LIMITE_DE_ITENS = 1000
+OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "contém": contains}
+OPERADORES_DA_STRING = ("=", "≠", "contém")
+
+
+def motivo_do_array(v, outras):
+    """Por que o array `v` (lista ou junção) ou a variável que percorre um array não serve, olhando as `outras` variáveis (dicts) do fluxo, ou None."""
+    nome, tipo, regra = v["nome"], v["tipo"], v["regra"]
+    por_nome = {o["nome"].casefold(): o for o in outras if isinstance(o, dict) and type(o.get("nome")) is str}
+    if regra == "lista":
+        itens = v["itens"]
+        if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
+            return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
+        if not all(TIPOS_DE_VARIAVEL[tipo][0](x) for x in itens):
+            return f"{nome}: use {TIPOS_DE_VARIAVEL[tipo][2]}."
+        return
+    nomes = v["arrays"] if regra == "juncao" else [v["array"]]
+    if regra == "juncao" and (type(nomes) is not list or len(nomes) < 2):
+        return f"{nome}: junte dois ou mais arrays."
+    if regra == "percorrer" and v["ordem"] not in ORDENS:
+        return "A variável não está no formato esperado."
+    pilha, vistos = [x for x in nomes if type(x) is str] if regra == "juncao" else [], set()
+    while pilha:  # juntar um array a si mesmo, direta ou indiretamente
+        a = pilha.pop().casefold()
+        if a == nome.casefold():
+            return f"{nome}: não dá para juntar um array a si mesmo, nem por outro array."
+        if a not in vistos:
+            vistos.add(a)
+            filhos = por_nome.get(a, {}).get("arrays")
+            pilha += [x for x in filhos if type(x) is str] if type(filhos) is list else []
+    for a in nomes:
+        o = por_nome.get(a.casefold()) if type(a) is str else None
+        if o is None or o.get("regra") not in ARRAYS:
+            return f"{nome}: {a} não é um array do fluxo."
+        if o.get("tipo") != tipo:
+            return f"{nome}: o array {a} é {o.get('tipo')}, e {nome} é {tipo}."
+
+
+def itens_do_array(v, por_nome):
+    """Os itens do array `v` em ordem, com as junções abertas (as validadas não têm ciclo)."""
+    return v["itens"] if v["regra"] == "lista" else [i for a in v["arrays"] for i in itens_do_array(por_nome[a.casefold()], por_nome)]
+
+
+def motivo_da_variavel(v, outras=()):
+    """Por que a variável não serve (`outras`: as outras do fluxo, só os nomes ou os dicts inteiros; arrays e quem os percorre precisam dos dicts), ou None."""
+    if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
+        return "A variável não está no formato esperado."
+    unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade:
+        return "A variável não está no formato esperado."
+    nome = v["nome"]
+    if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
+        return "O nome da variável começa com uma letra e só tem letras, números e _, até 40 caracteres."
+    if nome.casefold() in {str(o["nome"] if isinstance(o, dict) and "nome" in o else o).casefold() for o in outras}:
+        return f"Já existe uma variável chamada {nome}."
+    tipo = v["tipo"]
+    if v["regra"] in ARRAYS + ("percorrer",):
+        return motivo_do_array(v, outras)
+    valido, _, dizer, ler = TIPOS_DE_VARIAVEL[tipo]
+    if tipo == "string" and v["regra"] != "fixo":
+        return f"{nome}: a variável String só tem a regra fixa."
+    palavra = AGORA.get(tipo, ("",))[0]
+    valores = {k: x for k, x in v.items() if k in CAMPOS_DE_VALOR and not (k == "limite" and x is None)}
+    if not all(valido(x) or x == palavra and k in ("valor", "inicial") for k, x in valores.items()):
+        return f"{nome}: use {dizer}."
+    if "unidade" in v and v["unidade"] not in UNIDADES:
+        return f"{nome}: a unidade do passo é segundos, minutos ou horas."
+    passo = v.get("passo", 1)
+    if tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in ("int", "double") and not valido(passo):
+        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão."
+    if passo <= 0:
+        return f"{nome}: o passo precisa ser maior que zero."
+    c = {k: ler(x) for k, x in valores.items() if x != palavra}  # com "hoje" ou "agora" não há como comparar antes de executar
+    if c.get("limite") is not None and "inicial" in c and (c["limite"] < c["inicial"] if v["regra"] == "progressivo" else c["limite"] > c["inicial"]):
+        return f"{nome}: o limite não pode estar antes do valor inicial."
+    if v["regra"] == "aleatorio" and c["minimo"] > c["maximo"]:
+        return f"{nome}: o mínimo não pode passar do máximo."
+
+
+def motivo_das_variaveis(variaveis):
+    if type(variaveis) is not list:
+        return "As variáveis do fluxo não estão no formato esperado."
+    for i, v in enumerate(variaveis):
+        if motivo := motivo_da_variavel(v, variaveis[:i] + variaveis[i + 1 :]):
+            return motivo
+
+
+def com_variaveis(variaveis):
+    """O campo `variaveis` como vai nos arquivos: só existe quando há variáveis."""
+    return {"variaveis": variaveis} if variaveis else {}
+
+
+def sortear(v):
+    """Um valor ao acaso entre o mínimo e o máximo (incluídos); o double, com 2 casas."""
+    escala = 100 if v["tipo"] == "double" else 1
+    n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
+    return n / escala if escala > 1 else n
+
+
+def com_valores_de_trabalho(v, agora):
+    """A variável pronta para executar: valores no formato de trabalho de cada tipo ("hoje" e "agora" lidos de `agora`) e o passo da hora em segundos."""
+    ler = TIPOS_DE_VARIAVEL[v["tipo"]][3]
+    palavra, formato = AGORA.get(v["tipo"], (None, None))
+    pronta = v | {k: ler(agora.strftime(formato) if v[k] == palavra else v[k]) for k in CAMPOS_DE_VALOR if v.get(k) is not None}
+    return pronta | {"passo": pronta["passo"] * UNIDADES[pronta.pop("unidade")]} if "unidade" in pronta else pronta
+
+
+def valor_inicial(v):
+    if v["regra"] == "percorrer":  # `indice`: a posição no array, guardada na cópia de trabalho da execução
+        v["indice"] = {"progressivo": 0, "regressivo": len(v["itens"]) - 1, "aleatorio": randrange(len(v["itens"]))}[v["ordem"]]
+        return v["itens"][v["indice"]]
+    return sortear(v) if v["regra"] == "aleatorio" else v["valor"] if v["regra"] == "fixo" else v["inicial"]
+
+
+def proximo_valor(v, atual):
+    """O valor que o "Próximo valor" dá à variável `v` que vale `atual`: passou do limite, volta ao inicial."""
+    if v["regra"] == "percorrer":
+        n = len(v["itens"])
+        v["indice"] = randrange(n) if v["ordem"] == "aleatorio" else (v["indice"] + (1 if v["ordem"] == "progressivo" else -1)) % n
+        return v["itens"][v["indice"]]
+    if v["regra"] == "fixo":
+        return atual
+    if v["regra"] == "aleatorio":
+        return sortear(v)
+    sobe = v["regra"] == "progressivo"
+    novo = round(atual + v["passo"] if sobe else atual - v["passo"], 2)  # doubles têm 2 casas: arredondar tira o erro do ponto flutuante
+    passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
+    passou = passou or v["tipo"] == "date" and not PRIMEIRO_DIA <= novo <= ULTIMO_DIA  # o dd/mm/aa só diz o ano de 2000 a 2099
+    return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
+
+
+def usos_de_variaveis(blocos, caminho=()):
+    """Cada uso de variável nos blocos, em qualquer profundidade: (caminho do bloco, bloco, nome, o que usa)."""
+    for i, b in enumerate(blocos):
+        aqui = [*caminho, i]
+        if b["tipo"] == "texto":
+            yield from ((aqui, b, nome, "Digitar texto") for nome in USO_DE_VARIAVEL.findall(b["texto"]))
+        elif b["tipo"] == "print":
+            yield from ((aqui, b, nome, "Nome do print") for nome in USO_DE_VARIAVEL.findall(b.get("nome", "")))
+        elif b["tipo"] == "proximo":
+            yield aqui, b, b["variavel"], "Próximo valor"
+        for c in b.get("condicoes", ()):
+            if c["tipo"] == "variavel":
+                rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
+                yield from ((aqui, b, nome, rotulo) for nome in (c["variavel"], c.get("outra")) if nome)
+        for f in FILAS:
+            yield from usos_de_variaveis(b.get(f, ()), [*aqui, f])
+
+
+def motivo_da_comparacao(c, por_nome):
+    """Por que a condição de variável compara coisas que não se comparam (tipo do valor, da outra variável ou operador), ou None."""
+    v, outra = por_nome.get(c["variavel"].casefold()), por_nome.get(str(c.get("outra")).casefold())
+    if v is None or "outra" in c and outra is None:
+        return  # variável que não existe é dita à parte
+    tipo, grupo = v["tipo"], lambda t: "numero" if t in ("int", "double") else t  # noqa: E731
+    if "outra" in c:
+        igual = grupo(outra["tipo"]) == grupo(tipo)
+    else:
+        igual = numero_entre(c["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL) if grupo(tipo) == "numero" else TIPOS_DE_VARIAVEL[tipo][0](c["valor"])
+    if not igual:
+        return f"{v['nome']}: compare com um valor ou uma variável do mesmo tipo ({tipo}); {TIPOS_DE_VARIAVEL[tipo][2]}."
+    if c["operador"] not in OPERADORES_DA_STRING if tipo == "string" else c["operador"] == "contém":
+        return f"{v['nome']}: o operador {c['operador']} não serve para {tipo}."
+
+
+def recusa_dos_usos(blocos, variaveis):
+    """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None."""
+    por_nome = {v["nome"].casefold(): v for v in variaveis}
+    for caminho, b, nome, _ in usos_de_variaveis(blocos):
+        if nome.casefold() not in por_nome:
+            return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.", "caminho": caminho}
+        if por_nome[nome.casefold()]["regra"] in ARRAYS:
+            return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}
+        if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
+            return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
+        for c in b.get("condicoes", ()):
+            if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
+                return {"motivo": motivo, "caminho": caminho}
+
+
+def onde_na_fila(caminho):
+    return " › ".join({"entao": "ENTÃO", "senao": "SENÃO", "blocos": "dentro"}.get(p, str(p + 1) if type(p) is int else p) for p in caminho)
+
+
+def trocar_variavel(blocos, nome, novo):
+    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nos "Próximo valor" e nas condições."""
+    mesmo = lambda outro: type(outro) is str and outro.casefold() == nome.casefold()  # noqa: E731
+    troca = lambda texto: USO_DE_VARIAVEL.sub(lambda m: f"{{{novo}}}" if mesmo(m[1]) else m[0], texto)  # noqa: E731
+
+    def um(b):
+        if b["tipo"] == "texto":
+            b = b | {"texto": troca(b["texto"])}
+        elif b["tipo"] == "print" and "nome" in b:
+            b = b | {"nome": troca(b["nome"])}
+        elif b["tipo"] == "proximo" and mesmo(b["variavel"]):
+            b = b | {"variavel": novo}
+        if "condicoes" in b:
+            b = b | {"condicoes": [c | {k: novo for k in ("variavel", "outra") if mesmo(c.get(k))} if c["tipo"] == "variavel" else c for c in b["condicoes"]]}
+        return b | {f: trocar_variavel(b[f], nome, novo) for f in FILAS if f in b}
+
+    return [um(b) for b in blocos]
+
+
+# tipo da ação -> (confere os campos que sobram sem o "tipo", o que dizer quando está incompleta)
+ACOES = {
+    "clique": (
+        lambda r: r.keys() == {"botao", "duplo", "x", "y"} and r["botao"] in CLIQUES and type(r["duplo"]) is bool and coordenada(r["x"]) and coordenada(r["y"]),
+        "Marque o ponto do clique na tela.",
+    ),
+    "teclas": (lambda r: r.keys() == {"atalho"} and teclas_validas(r["atalho"]), "Escolha as teclas da combinação."),
+    "texto": (lambda r: r.keys() == {"texto"} and type(r["texto"]) is str and 0 < len(r["texto"]) <= 1000, "Escreva o texto a digitar, de até 1000 caracteres."),
+    "esperar": (lambda r: r.keys() == {"segundos"} and numero_entre(r["segundos"], 0.1, 3600), "A espera vai de 0,1 a 3600 segundos."),
+    "rolar": (lambda r: r.keys() == {"direcao", "cliques"} and r["direcao"] in ("cima", "baixo") and type(r["cliques"]) is int and 1 <= r["cliques"] <= 99, "A roda rola de 1 a 99 cliques, para cima ou para baixo."),
+    "print": (
+        lambda r: r.keys() <= {"nome"} and ("nome" not in r or type(r["nome"]) is str and NOME_DE_PRINT.fullmatch(r["nome"]) is not None),
+        "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço.",
+    ),
+    "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
+}
+
+
+HEX_DE_COR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def cor_valida(r):
+    """Os campos de uma condição de cor: onde olhar (ponto marcado ou cursor), o hexadecimal e a tolerância por canal (0 a 50)."""
+    com_ponto = r.get("onde") == "ponto"
+    return (
+        r.keys() == {"onde", "cor", "tolerancia"} | ({"x", "y"} if com_ponto else set())
+        and r["onde"] in ("ponto", "cursor")
+        and (not com_ponto or coordenada(r["x"]) and coordenada(r["y"]))
+        and type(r["cor"]) is str and HEX_DE_COR.fullmatch(r["cor"]) is not None
+        and type(r["tolerancia"]) is int and 0 <= r["tolerancia"] <= 50
+    )
+
+
+REFERENCIA = re.compile(r"[0-9a-f]{16}\.png")  # o nome de uma imagem de referência: sem caminho, para a página não escolher arquivo
+TOLERANCIA_DA_IMAGEM = 10  # quanto cada canal de um pixel pode diferir da referência e ainda valer como igual
+
+
+def imagem_valida(r):
+    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo) e a semelhança mínima (1 a 100 %)."""
+    return (
+        r.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"}
+        and coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0
+        and type(r["referencia"]) is str and REFERENCIA.fullmatch(r["referencia"]) is not None
+        and type(r["semelhanca"]) is int and 1 <= r["semelhanca"] <= 100
+    )
+
+
+def texto_valido(r):
+    """Os campos de uma condição de texto: o texto procurado e onde ler (a tela inteira ou uma área marcada)."""
+    na_area = r.get("onde") == "area"
+    return (
+        r.keys() == {"texto", "onde"} | ({"x", "y", "largura", "altura"} if na_area else set())
+        and r["onde"] in ("tela", "area")
+        and type(r["texto"]) is str and 0 < len(r["texto"].strip()) and len(r["texto"]) <= 200
+        and (not na_area or coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0)
+    )
+
+
+def sem_espacos_extras(texto):
+    return " ".join(texto.split()).casefold()
+
+
+def variavel_valida(r):
+    """Os campos de uma condição de variável: ela, o operador e o valor fixo ou outra variável."""
+    com_valor = r.keys() == {"variavel", "operador", "valor"}
+    return (
+        (com_valor or r.keys() == {"variavel", "operador", "outra"})
+        and r["operador"] in OPERADORES and type(r["variavel"]) is str
+        and ((type(r["valor"]) is str and len(r["valor"]) <= 1000 or numero_entre(r["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL)) if com_valor else type(r["outra"]) is str)
+    )
+
+
+# tipo da condição -> (confere os campos que sobram sem "tipo" e "negar", o que dizer quando está incompleta, como ela se descreve no histórico).
+# Uma condição nova entra aqui e ganha o `_condicao_<tipo>` que a avalia, no App.
+CONDICOES = {
+    "app": (
+        lambda r: r.keys() == {"app"} and type(r["app"]) is str and 0 < len(r["app"]) <= 260,
+        "Escolha o app da condição.",
+        lambda c: f"{c['app']} {'não ' if c['negar'] else ''}aberto",
+    ),
+    "cor": (
+        cor_valida,
+        "Marque o ponto da cor e informe a cor em #RRGGBB, com tolerância de 0 a 50.",
+        lambda c: f"cor {'não ' if c['negar'] else ''}{c['cor']} ±{c['tolerancia']} " + ("no ponto" if c["onde"] == "ponto" else "sob o cursor"),
+    ),
+    "imagem": (
+        imagem_valida,
+        "Marque a área da imagem, tire o print de referência e informe a semelhança de 1 a 100%.",
+        lambda c: f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}",
+    ),
+    "texto": (
+        texto_valido,
+        "Informe o texto procurado e, se for ler só uma parte da tela, marque a área.",
+        lambda c: f"texto {'não ' if c['negar'] else ''}\"{c['texto']}\" " + ("na tela" if c["onde"] == "tela" else f"na área em {c['x']}, {c['y']}"),
+    ),
+    "variavel": (
+        variavel_valida,
+        "Escolha a variável, o operador e o valor ou a outra variável da condição.",
+        lambda c: f"{'não ' if c['negar'] else ''}{c['variavel']} {c['operador']} {c['outra'] if 'outra' in c else c['valor'] if type(c['valor']) is str else str(c['valor']).replace('.', ',')}",
+    ),
+}
+JUNCOES = {"e": all, "ou": any}
+ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo vazio
+ESPERA_DO_EDITOR = 0.3  # segundos para a janela do editor sumir antes de "Testar agora" ler a tela
+
+
+class LimiteDoLaco(Exception):
+    """Um "Repetir até" chegou ao limite sem as condições darem verdadeiro."""
+
+
+def condicao_valida(condicao):
+    if not isinstance(condicao, dict) or condicao.get("tipo") not in CONDICOES or type(condicao.get("negar")) is not bool:
+        return False
+    return CONDICOES[condicao["tipo"]][0]({k: v for k, v in condicao.items() if k not in ("tipo", "negar")})
+
+
+def motivo_da_condicao(condicao):
+    """Por que a condição não serve, ou None."""
+    if condicao_valida(condicao):
+        return None
+    if isinstance(condicao, dict) and condicao.get("tipo") in CONDICOES and type(condicao.get("negar")) is bool:
+        return CONDICOES[condicao["tipo"]][1]
+    return "A condição não está no formato esperado."
+
+
+def motivo_da_decisao(bloco, alvo="decisão"):
+    """Por que a decisão ou o "Repetir até" (só a junção e as condições, sem as filas de dentro) não serve, ou None. `alvo`: como o texto o chama."""
+    if bloco.get("juncao") not in JUNCOES or not isinstance(bloco.get("condicoes"), list):
+        return f"A {alvo} não está no formato esperado."
+    if not bloco["condicoes"]:
+        return f"Adicione ao menos uma condição à {alvo}."
+    return next(filter(None, map(motivo_da_condicao, bloco["condicoes"])), None)
+
+
+LIMITES_DO_LACO = {"voltas": 99999, "segundos": 86400}  # o que "Repetir até" aceita no limite opcional
+
+
+def limite_valido(limite):
+    return limite is None or isinstance(limite, dict) and len(limite) == 1 and all(
+        k in LIMITES_DO_LACO and type(v) is int and 1 <= v <= LIMITES_DO_LACO[k] for k, v in limite.items()
+    )
+
+
+def vezes_validas(vezes):
+    return type(vezes) is int and 1 <= vezes <= 999
+
+
+def fila_valida(fila):
+    return type(fila) is list and all(bloco_valido(b) for b in fila)
+
+
+def bloco_valido(bloco):
+    if not isinstance(bloco, dict):
+        return False
+    resto = {k: v for k, v in bloco.items() if k != "tipo"}
+    if bloco.get("tipo") == "decisao":
+        return (
+            resto.keys() == {"juncao", "condicoes", "entao", "senao"}
+            and motivo_da_decisao(bloco) is None
+            and all(fila_valida(bloco[f]) for f in ("entao", "senao"))
+        )
+    if bloco.get("tipo") == "repetir":
+        return resto.keys() == {"vezes", "blocos"} and vezes_validas(bloco["vezes"]) and fila_valida(bloco["blocos"])
+    if bloco.get("tipo") == "repetir_ate":
+        return (
+            resto.keys() == {"juncao", "condicoes", "limite", "blocos"}
+            and motivo_da_decisao(bloco, "repetição") is None
+            and limite_valido(bloco["limite"])
+            and fila_valida(bloco["blocos"])
+        )
+    if bloco.get("tipo") in ACOES:
+        return ACOES[bloco["tipo"]][0](resto)
+    return bloco.get("tipo") == "gravacao" and item_valido(resto)
+
+
+def arredondar(blocos):
+    """A fila com a velocidade das gravações, em qualquer profundidade, em passos de 0,1."""
+    return [
+        b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b | {f: arredondar(b[f]) for f in FILAS if f in b}
+        for b in blocos
+    ]
+
+
+def blocos_de(blocos, *tipos):
+    """Os blocos de um dos `tipos` da fila, em qualquer profundidade, na ordem do fluxo."""
+    for bloco in blocos:
+        if bloco["tipo"] in tipos:
+            yield bloco
+        for fila in FILAS:
+            yield from blocos_de(bloco.get(fila, ()), *tipos)
+
+
+def gravacoes_de(blocos):
+    return blocos_de(blocos, "gravacao")
+
+
+def marcada_na_tela(condicao):
+    """A condição olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
+    return condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] == "texto" and condicao["onde"] == "area"
+
+
+def com_ponto_de(blocos):
+    """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
+    for b in blocos_de(blocos, "clique"):
+        yield b
+    for d in blocos_de(blocos, *COM_CONDICOES):
+        yield from filter(marcada_na_tela, d["condicoes"])
+
+
+def referencias_de(blocos):
+    """Os nomes das imagens de referência que as condições da fila usam."""
+    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem"}
+
+
+def tem_pontos(blocos):
+    """O fluxo tem algum ponto marcado na tela (o dos cliques e o das condições de cor)?"""
+    return next(com_ponto_de(blocos), None) is not None
+
+
+def trocar_gravacao(blocos, nome, novo):
+    """A fila com os blocos da gravação `nome` passados a `novo` (None: tirados), em qualquer profundidade."""
+    return [
+        b | {"nome": novo} if b["tipo"] == "gravacao" and b["nome"] == nome else b | {f: trocar_gravacao(b[f], nome, novo) for f in FILAS if f in b}
+        for b in blocos
+        if novo or b["tipo"] != "gravacao" or b["nome"] != nome
+    ]
+
+
+def com_dados(blocos, lidas, resolucao=None, imagens=None):
+    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida, e cada clique e cada condição marcada na tela, em "resolucao", a do fluxo;
+    a condição de imagem leva também em "arquivo" o caminho da referência, na pasta `imagens` do fluxo."""
+    def ponto(c):
+        if not marcada_na_tela(c):
+            return c
+        return c | {"resolucao": resolucao} | ({"arquivo": str(imagens / c["referencia"])} if c["tipo"] == "imagem" else {})
+
+    return [
+        b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
+        else b | {"resolucao": resolucao} if b["tipo"] == "clique"
+        else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else {})
+        for b in blocos
+    ]
 
 
 def item_com_nome(item):
@@ -336,17 +878,26 @@ def sem_ultimo_gesto(etapas):
 class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
-    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
-    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
+    `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}, mais "blocos": True se algum bloco não é uma gravação: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
+    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, marcador=None, documentos=None):
+        self._documentos = documentos  # None: a pasta Documentos do usuário, pedida ao dispositivo na hora de guardar um print
+        self._escolhidas = None  # a combinação que o usuário apertou no editor e a página ainda não buscou
         self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
+        self._editor = editor or (lambda acao: None)
+        self._marcador = marcador or (lambda acao: None)
+        self._marcando = None  # {"imagem", "area", "resolucao", "trocou"} enquanto a janela de marcar está aberta
+        self._marcado = None  # o que o usuário marcou e o editor ainda não buscou
+        self._editando = None  # {"original": nome do fluxo ou None} enquanto o editor está aberto
         self._versao_nova, self._baixando, self._fechando = None, False, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
+        self._rascunho = pasta / "editor_imagens"  # as referências tiradas no editor que o fluxo ainda não salvou
+        shutil.rmtree(self._rascunho, ignore_errors=True)  # sobra de um app que fechou com o editor aberto
         self._pontos = pasta / "pontos_de_parada"  # um arquivo por fluxo, longe de fluxos/ para não ser listado como fluxo
         self._config = pasta / "config.json"
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
@@ -491,7 +1042,8 @@ class App:
                 fluxos.append(
                     {"nome": arquivo.stem}
                     | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["fluxo"])
-                    | ler_fluxo(arquivo)
+                    | (fluxo := ler_fluxo(arquivo))
+                    | {"gravacoes": [{k: g[k] for k in ("nome", "velocidade", "ciclos")} for g in gravacoes_de(fluxo["blocos"])]}
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
@@ -519,6 +1071,10 @@ class App:
     def fotos_da_execucao(self, id):
         """As fotos da execução por tempo: {arquivo, tempo, area, cliques: [[x, y], ...]}."""
         return self._historico.fotos(id)
+
+    def linhas_da_execucao(self, id):
+        """As linhas da execução, na ordem: {tempo, texto, resultado, ramo} (decisões: ramo "entao" ou "senao"; saídas e limites de laço: resultado e ramo None)."""
+        return self._historico.linhas(id)
 
     def foto(self, id, arquivo):
         """A foto como "data:image/jpeg;base64,...", ou None."""
@@ -561,6 +1117,7 @@ class App:
             except OSError:
                 return "Não foi possível salvar o tema."
             self._tema = novo
+        self._notificar("tema", dict(novo))
 
     def escolher_atalho(self, qual):
         """Espera o usuário apertar o novo atalho de `qual`; o resultado chega em "atalho".
@@ -572,7 +1129,22 @@ class App:
                 return "Não dá para trocar um atalho durante uma gravação ou execução."
             self._dispositivo.escolher_atalho(lambda atalho: self._escolhido(qual, atalho))
 
+    def escolher_teclas(self):
+        """Espera o usuário apertar a combinação de uma ação do editor (qualquer tecla, nada é gravado no config); a página a
+        busca com `teclas_escolhidas`. Devolve o motivo, se não dá para escolher agora."""
+        with self._trava:
+            if self._etapas is not None or self._execucao:
+                return "Não dá para escolher teclas durante uma gravação ou execução."
+            self._escolhidas = None
+            self._dispositivo.escolher_atalho(lambda atalho: setattr(self, "_escolhidas", atalho))
+
+    def teclas_escolhidas(self):
+        """A combinação apertada desde `escolher_teclas` ou None, se ainda não veio; só entrega uma vez."""
+        escolhidas, self._escolhidas = self._escolhidas, None
+        return escolhidas
+
     def cancelar_escolha(self):
+        self._escolhidas = None
         self._dispositivo.cancelar_escolha()
 
     def gravar(self):
@@ -580,7 +1152,7 @@ class App:
         with self._trava:
             if self._etapas is not None:
                 self._terminar_gravacao()
-            elif self._execucao:
+            elif self._execucao or self._marcando:
                 return
             elif self._sem_nome:
                 self._notificar("aviso", f"{self._pendencia()} antes de começar outra.")
@@ -639,8 +1211,8 @@ class App:
             arquivo = self._arquivo(nome)
             if not arquivo or not arquivo.is_file():
                 return "Essa gravação não existe mais."
-            if self._etapas is not None or self._execucao:
-                return "Não dá para regravar durante uma gravação ou execução."
+            if self._etapas is not None or self._execucao or self._marcando:
+                return "Não dá para regravar durante uma gravação, execução ou marcação na tela."
             if self._sem_nome:
                 return f"{self._pendencia()} antes de regravar."
             self._destino = nome
@@ -673,36 +1245,39 @@ class App:
             if self._execucao:
                 self._pedir_parada()
                 return
-            if self._etapas is not None:
+            if self._etapas is not None or self._marcando:
                 return
             aviso = f"{self._pendencia()} antes de executar." if self._sem_nome else None
+            if not aviso and self._em_edicao(*self._selecao or ()):
+                aviso = "Feche o editor antes de executar este fluxo."
             passos = repeticao = tempo = None
             if not aviso:
-                passos, repeticao, tempo, aviso = self._preparar(*self._selecao or (None, None))
+                passos, repeticao, tempo, variaveis, aviso = self._preparar(*self._selecao or (None, None))
             if aviso:
                 self._notificar("aviso", aviso)
                 return
             tipo, nome = self._selecao
             ponto, comeco = None, (0, 0)
-            if tipo == "fluxo":
+            if tipo == "fluxo" and not variaveis and next(blocos_de(passos, *ESTRUTURAS), None) is None:  # com decisão, laço ou variável, o fluxo sempre começa do começo
                 ponto = self._pontos / f"{nome}.json"
                 achado = self._ler_ponto(ponto, len(passos), repeticao)
                 if achado and continuar is None:
-                    self._notificar("ponto", {"nome": nome, "gravacao": achado[0] + 1, "total": len(passos)})
+                    self._notificar("ponto", {"nome": nome, "gravacao": achado[0] + 1, "total": len(passos)} | ({"blocos": True} if any(b["tipo"] != "gravacao" for b in passos) else {}))
                     return
                 if continuar and achado:
                     comeco = achado
                 elif continuar is False:
                     with suppress(OSError):
                         ponto.unlink()
-            self._iniciar(passos, repeticao, tempo, tipo == "fluxo", nome, ponto=ponto, comeco=comeco)
+            self._iniciar(passos, repeticao, tempo, tipo == "fluxo", nome, ponto=ponto, comeco=comeco, variaveis=variaveis)
 
     @staticmethod
     def _ler_ponto(arquivo, gravacoes, repeticao):
-        """(gravação, repetição) de 0 do ponto de parada, ou None se não há, está danificado ou não cabe mais no fluxo."""
+        """(bloco, repetição) de 0 do ponto de parada, ou None se não há, está danificado ou não cabe mais no fluxo.
+        O ponto da v3.1 guardava a gravação em "gravacao": naquela fila, é o mesmo número."""
         try:
             dados = json.loads(arquivo.read_text(encoding="utf-8"))
-            i, n = dados["gravacao"], dados["repeticao"]
+            i, n = dados["bloco"] if "bloco" in dados else dados["gravacao"], dados["repeticao"]
         except ERROS_DE_LEITURA:
             return None
         if type(i) is type(n) is int and 0 <= i < gravacoes and 0 <= n and (repeticao is None or n < repeticao):
@@ -712,15 +1287,15 @@ class App:
         with suppress(OSError):
             (self._pontos / f"{nome}.json").unlink()
 
-    def _iniciar(self, passos, repeticao, tempo, em_fluxo, nome, agendado=None, ponto=None, comeco=(0, 0)):
+    def _iniciar(self, passos, repeticao, tempo, em_fluxo, nome, agendado=None, ponto=None, comeco=(0, 0), variaveis=()):
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um.
-        `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa."""
+        `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa. `variaveis`: as do fluxo."""
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
-        self._parar, self._interromper, self._em_fluxo = Event(), Event(), em_fluxo
+        self._parar, self._interromper, self._em_fluxo, self._nome_em_execucao = Event(), Event(), em_fluxo, nome
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
-        args = (passos, repeticao, tempo, self._parar, self._interromper, janela, agendado, ponto, comeco)
+        args = (passos, repeticao, tempo, self._parar, self._interromper, janela, agendado, ponto, comeco, variaveis)
         self._execucao = Thread(target=self._rodar, args=args, daemon=True)
         self._execucao.start()
 
@@ -735,7 +1310,7 @@ class App:
                 self._interromper.set()
 
     def _preparar(self, tipo, nome, agendamento=None):
-        """Lê a gravação ou o fluxo. Devolve (passos, repetição, tempo, aviso); passo = (gravação, velocidade, ciclos).
+        """Lê a gravação ou o fluxo. Devolve (passos, repetição, tempo, variáveis, aviso); passos: a fila de blocos de `com_dados`.
         Com um `agendamento`, as repetições ou o tempo dele valem no lugar dos ciclos da gravação e da repetição do fluxo."""
         selecionada = agendamento is None  # o agendamento diz qual é no próprio aviso
         repeticoes, tempo = (agendamento["repeticoes"], agendamento.get("tempo")) if agendamento else (None, None)
@@ -744,39 +1319,45 @@ class App:
             try:
                 dados = ler(self._gravacoes / f"{nome}.json")
             except ERROS_DE_LEITURA:
-                return None, None, None, f"Não foi possível ler a {grav}."
+                return None, None, None, None, f"Não foi possível ler a {grav}."
             if motivo := self._motivo_da_resolucao(dados["resolucao"], "A gravação", "desde a gravação"):
-                return None, None, None, motivo
+                return None, None, None, None, motivo
             ajustes = dados["ajustes"]
+            bloco = {"tipo": "gravacao", "dados": dados, "velocidade": ajustes["velocidade"]}
             if agendamento:
-                return [(dados, ajustes["velocidade"], repeticoes)], 1, tempo, None
-            return [(dados, ajustes["velocidade"], ajustes["ciclos"])], 1, ajustes.get("tempo"), None
+                return [bloco | {"ciclos": repeticoes}], 1, tempo, [], None
+            return [bloco | {"ciclos": ajustes["ciclos"]}], 1, ajustes.get("tempo"), [], None
         if tipo != "fluxo" or not nome:
-            return None, None, None, "Selecione uma gravação ou um fluxo para executar."
+            return None, None, None, None, "Selecione uma gravação ou um fluxo para executar."
         try:
             fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
         except ERROS_DE_LEITURA:
-            return None, None, None, f"Não foi possível ler o {flux}."
-        if not fluxo["gravacoes"]:
-            return None, None, None, f"O {flux} não tem gravações."
-        if agendamento and any(item["ciclos"] is None for item in fluxo["gravacoes"]):
-            return None, None, None, 'O fluxo tem uma gravação que roda "até avançar".'
-        passos = []
-        for item in fluxo["gravacoes"]:  # tudo é conferido antes de enviar qualquer coisa
+            return None, None, None, None, f"Não foi possível ler o {flux}."
+        if not fluxo["blocos"]:
+            return None, None, None, None, f"O {flux} não tem gravações."
+        if agendamento and any(item["ciclos"] is None for item in gravacoes_de(fluxo["blocos"])):
+            return None, None, None, None, 'O fluxo tem uma gravação que roda "até avançar".'
+        if tem_pontos(fluxo["blocos"]) and (motivo := self._motivo_da_resolucao(fluxo["resolucao"], "O fluxo", "desde que o fluxo foi marcado")):
+            return None, None, None, None, motivo
+        lidas = {}
+        for item in gravacoes_de(fluxo["blocos"]):  # tudo é conferido antes de enviar qualquer coisa
+            if item["nome"] in lidas:
+                continue
             arquivo = self._gravacoes / f"{item['nome']}.json"
             try:
                 dados = ler(arquivo)
             except FileNotFoundError:
-                return None, None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
+                return None, None, None, None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
             except ERROS_DE_LEITURA:
-                return None, None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
+                return None, None, None, None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
             gravacao = f'A gravação "{item["nome"]}" do fluxo'
             if motivo := self._motivo_da_resolucao(dados["resolucao"], gravacao, f'desde a gravação "{item["nome"]}" do fluxo'):
-                return None, None, None, motivo
-            passos.append((dados, item["velocidade"], item["ciclos"]))
+                return None, None, None, None, motivo
+            lidas[item["nome"]] = dados
+        passos = com_dados(fluxo["blocos"], lidas, fluxo.get("resolucao"), self._fluxos / nome)
         if agendamento:
-            return passos, repeticoes, tempo, None
-        return passos, fluxo["repeticao"], fluxo.get("tempo"), None
+            return passos, repeticoes, tempo, fluxo.get("variaveis", []), None
+        return passos, fluxo["repeticao"], fluxo.get("tempo"), fluxo.get("variaveis", []), None
 
     def _motivo_da_resolucao(self, resolucao, gravacao, desde):
         """Por que a gravação feita em `resolucao` não pode rodar, ou None. Outra resolução só roda com um monitor ligado,
@@ -793,8 +1374,10 @@ class App:
     def _aviso_de_inicio(self, passos):
         """O que avisar ao começar: a resolução para a qual a tela vai mudar e a escala do Windows diferente da gravada."""
         atual, escala = self._dispositivo.resolucao(), self._dispositivo.escala()
-        trocas = list(dict.fromkeys(f"{d['resolucao'][0]}×{d['resolucao'][1]}" for d, _, _ in passos if d["resolucao"] != atual))
-        gravada = next((d["escala"] for d, _, _ in passos if d.get("escala") not in (None, escala)), None)
+        lidas = [b["dados"] for b in gravacoes_de(passos)]
+        resolucoes = [d["resolucao"] for d in lidas] + [b["resolucao"] for b in com_ponto_de(passos)]
+        trocas = list(dict.fromkeys(f"{r[0]}×{r[1]}" for r in resolucoes if r != atual))
+        gravada = next((d["escala"] for d in lidas if d.get("escala") not in (None, escala)), None)
         partes = []
         if trocas:
             partes.append(f"A tela vai mudar para {' e '.join(trocas)} durante a execução.")
@@ -806,13 +1389,13 @@ class App:
         """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
         Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}. Com tempo de execução, ele vem em "tempo"."""
         with self._trava:
-            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao:
-                return None
+            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao or self._em_edicao(*self._selecao):
+                return None  # em edição, `executar` explica
             tipo, nome = self._selecao
             try:
                 if tipo == "fluxo":
                     fluxo = ler_fluxo(self._fluxos / f"{nome}.json")
-                    return {"nome": nome, "repeticao": fluxo["repeticao"]} | com_tempo(fluxo.get("tempo")) if fluxo["gravacoes"] else None
+                    return {"nome": nome, "repeticao": fluxo["repeticao"]} | com_tempo(fluxo.get("tempo")) if fluxo["blocos"] else None
                 return {"nome": nome} | ler(self._gravacoes / f"{nome}.json")["ajustes"]
             except ERROS_DE_LEITURA:
                 return None
@@ -852,7 +1435,7 @@ class App:
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo selecionado."
             try:
-                escrever_json(arquivo, {"repeticao": repeticao, "gravacoes": dados["gravacoes"]} | com_tempo(tempo))
+                escrever_json(arquivo, {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": dados["blocos"]} | com_tempo(tempo) | ({"resolucao": dados["resolucao"]} if "resolucao" in dados else {}) | com_variaveis(dados.get("variaveis")))
             except OSError:
                 return "Não foi possível salvar a repetição."
 
@@ -927,11 +1510,9 @@ class App:
                 continue
             except ERROS_DE_LEITURA:  # o danificado já é avisado em listar_fluxos
                 continue
-            if not any(g["nome"] == nome for g in fluxo["gravacoes"]):
+            if not any(g["nome"] == nome for g in gravacoes_de(fluxo["blocos"])):
                 continue
-            fluxo["gravacoes"] = [
-                g | {"nome": novo} if g["nome"] == nome else g for g in fluxo["gravacoes"] if novo or g["nome"] != nome
-            ]
+            fluxo["blocos"] = trocar_gravacao(fluxo["blocos"], nome, novo)
             try:
                 escrever_json(arquivo, fluxo)
             except OSError:
@@ -964,23 +1545,208 @@ class App:
                 self._selecao = None
             return erro
 
-    def salvar_fluxo(self, nome, gravacoes, original=None, icone=None, particao=MANTER):
-        """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo. Sem `icone`, o fluxo novo fica com o padrão
-        e o editado mantém o dele; a `particao` funciona como em `renomear` (o novo, sem ela, fica sem partição). `gravacoes`: lista de {"nome", "velocidade", "ciclos"}. Devolve o motivo, se for recusado."""
+    def _em_edicao(self, tipo=None, nome=None):
+        """O fluxo `nome` está aberto no editor?"""
+        edicao = self._editando
+        return bool(edicao and tipo == "fluxo" and isinstance(nome, str) and (edicao["original"] or "").casefold() == nome.casefold())
+
+    def abrir_editor(self, nome=None):
+        """Abre o editor de fluxos, vazio ou com o fluxo `nome`. Só um fica aberto: pedir outro traz o aberto para a frente.
+        Devolve o motivo, se o fluxo não pode ser editado."""
+        with self._trava:
+            if not self._editando:
+                if nome is not None:
+                    arquivo = self._arquivo(nome, self._fluxos)
+                    if not arquivo or not arquivo.is_file():
+                        return "Esse fluxo não existe mais."
+                    try:
+                        ler_fluxo(arquivo)
+                    except ERROS_DE_LEITURA:
+                        return "Não foi possível ler esse fluxo."
+                self._editando = {"original": nome}
+                acao = "abrir"
+            else:
+                acao = "trazer"
+        self._editor(acao)
+
+    def editor_aberto(self):
+        return self._editando is not None
+
+    def dados_do_editor(self):
+        """O que a página do editor mostra ao abrir: {"original", "nome", "icone", "blocos", "variaveis"} e, se há pontos marcados, "resolucao"; None se não há editor aberto."""
+        with self._trava:
+            if not self._editando:
+                return None
+            original = self._editando["original"]
+        fluxo = next((f for f in self.listar_fluxos()["fluxos"] if f["nome"] == original), None)
+        if fluxo is None:  # fluxo novo (ou apagado por fora): começa vazio
+            return {"original": None, "nome": "", "icone": ICONES_PADRAO["fluxo"], "blocos": [], "variaveis": []}
+        return {"original": original, "nome": original, "icone": fluxo["icone"], "blocos": fluxo["blocos"], "variaveis": fluxo.get("variaveis", [])} | ({"resolucao": fluxo["resolucao"]} if "resolucao" in fluxo else {})
+
+    def executaveis_abertos(self):
+        """Os nomes dos executáveis com janela aberta agora, sem repetir e em ordem alfabética; vazio se o Windows não os lista."""
+        try:
+            nomes = self._dispositivo.executaveis_abertos()
+        except Exception:
+            return []
+        return sorted(set(nomes), key=str.casefold)
+
+    def _referencia(self, nome):
+        """O arquivo da imagem de referência `nome` para o editor: o print novo ainda não salvo ou o da pasta do fluxo aberto; None se não existe."""
+        if type(nome) is not str or not REFERENCIA.fullmatch(nome):
+            return None
+        original = self._editando["original"] if self._editando else None
+        achados = [self._rascunho / nome] + ([self._fluxos / original / nome] if original else [])
+        return next((a for a in achados if a.is_file()), None)
+
+    def imagem_da_referencia(self, nome):
+        """A imagem de referência `nome` como data URL, para a miniatura do painel; None se não existe."""
+        with self._trava:
+            arquivo = self._referencia(nome)
+            try:
+                return f"data:image/png;base64,{base64.b64encode(arquivo.read_bytes()).decode()}" if arquivo else None
+            except OSError:
+                return None
+
+    def motivo_da_variavel(self, variavel, outras):
+        """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""
+        return motivo_da_variavel(variavel, outras if isinstance(outras, list) else [])
+
+    def usos_da_variavel(self, blocos, nome, variaveis=()):
+        """Onde a variável `nome` é usada nos `blocos` do editor: um texto por uso, como "Digitar texto (bloco 2 › ENTÃO › 1)".
+        Com as `variaveis` do fluxo, também as junções e as variáveis que percorrem o array `nome`."""
+        mesmo = lambda outro: str(outro).casefold() == str(nome).casefold()  # noqa: E731
+        usos = [f"{rotulo} (bloco {onde_na_fila(caminho)})" for caminho, _, usada, rotulo in usos_de_variaveis(blocos) if mesmo(usada)]
+        for v in variaveis if isinstance(variaveis, list) else []:
+            if isinstance(v, dict) and (v.get("regra") == "juncao" and any(map(mesmo, v.get("arrays", ()))) or v.get("regra") == "percorrer" and mesmo(v.get("array"))):
+                usos.append(f"Junção do array {v['nome']}" if v["regra"] == "juncao" else f"Variável {v['nome']}, que percorre o array")
+        return usos
+
+    def renomear_variavel(self, blocos, nome, novo):
+        """Os `blocos` do editor com a variável `nome` trocada por `novo`, nos blocos, nos textos e nas condições."""
+        return trocar_variavel(blocos, nome, novo)
+
+    def testar_condicao(self, condicao):
+        """"Testar agora": esconde o editor, avalia a condição (como ela está, com a negação) e o mostra de novo. Devolve {"resultado": bool}
+        ou {"motivo"}, se a condição está incompleta, não dá para testar agora ou a avaliação falhou."""
+        if motivo := motivo_da_condicao(condicao):
+            return {"motivo": motivo}
+        if condicao["tipo"] == "variavel":
+            return {"motivo": "O valor de uma variável só existe durante a execução: não dá para testar agora."}
+        with self._trava:
+            if self._etapas is not None or self._execucao or self._marcando:
+                return {"motivo": "Não dá para testar durante uma gravação, execução ou marcação."}
+            if condicao["tipo"] == "imagem":
+                if not (arquivo := self._referencia(condicao["referencia"])):
+                    return {"motivo": "A imagem de referência não existe mais. Tire o print de novo."}
+                condicao = condicao | {"arquivo": str(arquivo)}
+            self._editor("esconder")
+            try:
+                if condicao["tipo"] in ("cor", "imagem", "texto"):  # a janela do editor precisa sumir antes de a tela ser lida
+                    self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
+                return {"resultado": self._avaliar(condicao)}
+            except SemOcr as erro:
+                return {"motivo": str(erro)}
+            except Exception:
+                return {"motivo": "Não foi possível testar a condição."}
+            finally:
+                self._editor("mostrar")
+
+    def fechar_editor(self):
+        """Fecha o editor (a página já perguntou o que fazer com as alterações). Vale chamar mais de uma vez."""
+        with self._trava:
+            if not self._editando:
+                return
+            self._editando = None
+            shutil.rmtree(self._rascunho, ignore_errors=True)  # descartar as alterações descarta os prints novos
+        self._editor("fechar")
+
+    def salvar_fluxo(self, nome, blocos, original=None, icone=None, resolucao=None, variaveis=None):
+        """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo (a partição fica como está; o novo não tem). Sem
+        `icone`, o fluxo novo fica com o padrão e o editado mantém o dele. `blocos`: a árvore do editor; `resolucao`: a da tela em que os pontos dos blocos foram marcados ([L, A]; sem pontos, é ignorada); `variaveis`: as variáveis do fluxo. Devolve o motivo, se for
+        recusado: um texto, ou {"motivo", "caminho"} se o problema é de um bloco (`caminho`: índice na fila, e, dentro de um
+        bloco, o nome da fila e o índice, como [2, "entao", 0])."""
+        motivo = self._salvar_fluxo(nome, blocos, original, icone, resolucao, variaveis or [])
+        if motivo is None:
+            with self._trava:
+                if self._editando and self._editando["original"] == original:
+                    self._editando["original"] = nome.strip()
+            self._notificar("fluxos", None)
+        return motivo
+
+    def _recusar_blocos(self, blocos, caminho):
+        """O motivo de recusar a fila `blocos` (que está em `caminho`, como em `salvar_fluxo`), ou None. Devolve {"motivo", "caminho"}
+        para o problema de um bloco e um texto para o que não tem bloco."""
+        for i, bloco in enumerate(blocos):
+            aqui = [*caminho, i]
+            if isinstance(bloco, dict) and bloco.get("tipo") in ("repetir", "repetir_ate"):
+                if recusa := self._recusar_laco(bloco, aqui):
+                    return recusa
+                continue
+            if isinstance(bloco, dict) and bloco.get("tipo") == "decisao":
+                forma = {k for k in bloco if k != "tipo"} == {"juncao", "condicoes", "entao", "senao"} and type(bloco["entao"]) is list and type(bloco["senao"]) is list
+                if not forma:
+                    return "Um dos blocos do fluxo não está no formato esperado."
+                if motivo := motivo_da_decisao(bloco):
+                    return {"motivo": motivo, "caminho": aqui}
+                if any(not self._referencia(r) for r in referencias_de([bloco])):
+                    return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
+                for ramo in ("entao", "senao"):
+                    if recusa := self._recusar_blocos(bloco[ramo], [*aqui, ramo]):
+                        return recusa
+                continue
+            if isinstance(bloco, dict) and bloco.get("tipo") in ACOES:
+                if not bloco_valido(bloco):
+                    return {"motivo": ACOES[bloco["tipo"]][1], "caminho": aqui}
+                continue
+            if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
+                return "Um dos blocos do fluxo não está no formato esperado."
+            if not bloco_valido(bloco):
+                return {"motivo": f"{bloco['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.", "caminho": aqui}
+            arquivo = self._arquivo(bloco["nome"])
+            if not arquivo or not arquivo.is_file():
+                return {"motivo": f"A gravação {bloco['nome']} não existe mais.", "caminho": aqui}
+
+    def _recusar_laco(self, bloco, aqui):
+        """O motivo de recusar o laço (o bloco em `aqui`), ou None; vale também para o que há dentro dele."""
+        ate = bloco["tipo"] == "repetir_ate"
+        campos = {"juncao", "condicoes", "limite", "blocos"} if ate else {"vezes", "blocos"}
+        if {k for k in bloco if k != "tipo"} != campos or type(bloco["blocos"]) is not list:
+            return "Um dos blocos do fluxo não está no formato esperado."
+        if ate:
+            if motivo := motivo_da_decisao(bloco, "repetição"):
+                return {"motivo": motivo, "caminho": aqui}
+            if not limite_valido(bloco["limite"]):
+                return {"motivo": "O limite do \"Repetir até\" vai de 1 a 99999 voltas ou de 1 a 86400 segundos.", "caminho": aqui}
+            if any(not self._referencia(r) for r in referencias_de([bloco])):
+                return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
+        elif not vezes_validas(bloco["vezes"]):
+            return {"motivo": "Repetir vai de 1 a 999 vezes.", "caminho": aqui}
+        if not bloco["blocos"] and not ate:  # o "Repetir até" vazio é o jeito de esperar algo aparecer
+            return {"motivo": "Coloque ao menos um bloco dentro do laço.", "caminho": aqui}
+        return self._recusar_blocos(bloco["blocos"], [*aqui, "blocos"])
+
+    def _salvar_fluxo(self, nome, blocos, original, icone, resolucao, variaveis):
         if not isinstance(nome, str):
             return motivo_do_nome("", "o fluxo")
         nome = nome.strip()
         if motivo := motivo_do_nome(nome, "o fluxo"):
             return motivo
-        if motivo := self._motivo_do_icone(icone) or motivo_da_escolha(particao):
+        if motivo := self._motivo_do_icone(icone):
             return motivo
-        if not isinstance(gravacoes, list) or not gravacoes:
+        if not isinstance(blocos, list) or not blocos:
             return "Adicione ao menos uma gravação ao fluxo."
-        for item in gravacoes:
-            if not item_com_nome(item):
-                return "Uma das gravações do fluxo não está no formato esperado."
-            if not item_valido(item):
-                return f"{item['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
+        if recusa := self._recusar_blocos(blocos, []):
+            return recusa
+        if motivo := motivo_das_variaveis(variaveis):
+            return motivo
+        if recusa := recusa_dos_usos(blocos, variaveis):
+            return recusa
+        if tem_pontos(blocos):
+            if not resolucao_valida(resolucao):
+                return "Marque os pontos de novo: a resolução da tela em que foram marcados se perdeu."
+        else:
+            resolucao = None  # um fluxo sem pontos não tem resolução
         with self._trava:
             repeticao, tempo = 1, None
             if original is not None:
@@ -990,7 +1756,8 @@ class App:
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
-            dados = {"repeticao": repeticao, "gravacoes": [i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]} | com_tempo(tempo)
+            blocos = arredondar(blocos)
+            dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {}) | com_variaveis(variaveis)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
                 try:
@@ -1001,11 +1768,12 @@ class App:
                 except OSError:
                     return "Não foi possível salvar o fluxo. Tente um nome mais curto."
                 try:
-                    self._organizar("fluxo", lambda itens, ps: item_novo(itens, ps, nome, icone, ICONES_PADRAO["fluxo"], particao))
+                    self._organizar("fluxo", lambda itens, ps: item_novo(itens, ps, nome, icone, ICONES_PADRAO["fluxo"]))
                 except OSError:
                     with suppress(OSError):
                         destino.unlink()
                     return "Não foi possível salvar o ícone e a partição do fluxo."
+                self._guardar_referencias(nome, None, blocos)
                 return
             trocou = nome != original
             if trocou:
@@ -1018,7 +1786,7 @@ class App:
             try:
                 antes = self._organizar(
                     "fluxo",
-                    lambda itens, ps: mudar_item(itens, ps, original, nome, icone, ICONES_PADRAO["fluxo"], particao),
+                    lambda itens, ps: mudar_item(itens, ps, original, nome, icone, ICONES_PADRAO["fluxo"]),
                 )
             except OSError:
                 if trocou:
@@ -1033,6 +1801,7 @@ class App:
                         destino.rename(antigo)
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
+            self._guardar_referencias(nome, original, blocos)
             if original:
                 self._apagar_ponto(original)
             self._apagar_ponto(nome)
@@ -1041,12 +1810,129 @@ class App:
             if self._selecao == ("fluxo", original):
                 self._selecao = ("fluxo", nome)
 
+    def _guardar_referencias(self, nome, original, blocos):
+        """Põe na pasta do fluxo `nome` (que antes se chamava `original`) as imagens de referência que as condições de `blocos` usam, vindas do editor
+        ou da pasta antiga, e apaga as que nenhuma usa mais."""
+        usadas, pasta = referencias_de(blocos), self._fluxos / nome
+        try:
+            if original and original != nome and (self._fluxos / original).is_dir():
+                (self._fluxos / original).rename(pasta)
+            if usadas:
+                pasta.mkdir(exist_ok=True)
+            for usada in usadas:
+                if (novo := self._rascunho / usada).is_file():
+                    shutil.move(novo, pasta / usada)
+            for arquivo in pasta.glob("*") if pasta.is_dir() else ():
+                if arquivo.name not in usadas:
+                    arquivo.unlink()
+            if pasta.is_dir() and not usadas:
+                pasta.rmdir()
+        except OSError:
+            self._notificar("aviso", "Não foi possível guardar as imagens de referência do fluxo.")
+
+    def iniciar_marcacao(self, resolucao=None, cor=False, referencia=False):
+        """Esconde o editor, tira o print da tela e abre a janela de marcar. `resolucao`: a dos pontos que o fluxo já tem ([L, A]); sem ela,
+        vale a escolha de "Gravar em". `cor`: a janela devolve também a cor do pixel marcado (só de um ponto). `referencia`: só vale uma área, e
+        o App tira o print dela (o nome vem em "referencia" no resultado). A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
+        Devolve o motivo, se não começou."""
+        with self._trava:
+            if not self._editando:
+                return "Abra o editor de fluxos para marcar na tela."
+            if self._marcando:
+                return "Já está marcando na tela."
+            if self._etapas is not None or self._execucao:
+                return "Não dá para marcar durante uma gravação ou execução."
+            if resolucao is None:
+                resolucao = self.gravar_em()["escolha"]
+            elif not resolucao_valida(resolucao):
+                return "A resolução do fluxo não é válida."
+            dispositivo, trocar = self._dispositivo, bool(resolucao) and resolucao != self._dispositivo.resolucao()
+            if trocar and (motivo := self._motivo_da_resolucao(resolucao, "O fluxo", "desde que o fluxo foi marcado")):
+                return motivo
+            self._editor("esconder")
+            if trocar:
+                try:
+                    dispositivo.trocar_resolucao(*resolucao)
+                except OSError:
+                    self._editor("mostrar")
+                    return f"Não foi possível trocar a tela para {resolucao[0]}×{resolucao[1]}."
+            try:
+                with tempfile.TemporaryDirectory() as pasta:
+                    arquivo = Path(pasta) / "tela.png"
+                    area = dispositivo.guardar_print(arquivo)
+                    imagem = base64.b64encode(arquivo.read_bytes()).decode()
+            except Exception:  # a falha do print vem do Windows, em qualquer tipo
+                if trocar:
+                    with suppress(Exception):
+                        dispositivo.restaurar_resolucao()
+                self._editor("mostrar")
+                return "Não foi possível tirar o print da tela."
+            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor), "referencia": bool(referencia)}
+            self._marcado = None
+            self._marcador("abrir")
+
+    def imagem_para_marcar(self):
+        """O que a janela de marcar mostra: {"imagem" (data URL), "area" ([x, y, largura, altura] da tela nela)}; None se ninguém pediu."""
+        marcando = self._marcando
+        return {"imagem": marcando["imagem"], "area": marcando["area"]} | ({"cor": True} if marcando["cor"] else {}) | ({"referencia": True} if marcando["referencia"] else {}) if marcando else None
+
+    def marcado(self, resultado):
+        """A janela de marcar entrega o que o usuário marcou, em pixels da tela: {"ponto": [x, y]} (com "cor": "#RRGGBB", se a janela a pediu) ou {"area": [x, y, largura, altura]}.
+        Devolve o motivo, se não está no formato (a janela segue aberta)."""
+        def inteiros(valor, n):
+            return isinstance(valor, list) and len(valor) == n and all(coordenada(i) for i in valor)
+
+        with self._trava:
+            if not self._marcando:
+                return
+            if isinstance(resultado, dict) and resultado.keys() in ({"ponto"}, {"ponto", "cor"}) and inteiros(resultado["ponto"], 2) and (
+                "cor" not in resultado or type(resultado["cor"]) is str and HEX_DE_COR.fullmatch(resultado["cor"])
+            ):
+                marcado = {"ponto": resultado["ponto"]} | ({"cor": resultado["cor"]} if "cor" in resultado else {})
+            elif isinstance(resultado, dict) and resultado.keys() == {"area"} and inteiros(resultado["area"], 4) and min(resultado["area"][2:]) > 0:
+                marcado = {"area": resultado["area"]}
+            else:
+                return "A marcação não está no formato esperado."
+            if self._marcando["referencia"] and "area" not in marcado:
+                return "Arraste para marcar uma área."
+            self._terminar_marcacao(marcado | {"resolucao": self._marcando["resolucao"]})
+
+    def cancelar_marcacao(self):
+        with self._trava:
+            if self._marcando:
+                self._terminar_marcacao({"cancelada": True})
+
+    def marcacao(self):
+        """O que foi marcado ({"ponto" ou "area", "resolucao"}) ou {"cancelada": True}, uma vez só; None enquanto não há nada."""
+        with self._trava:
+            marcado, self._marcado = self._marcado, None
+            return marcado
+
+    def _terminar_marcacao(self, resultado):
+        marcando, self._marcando, self._marcado = self._marcando, None, resultado
+        self._marcador("fechar")
+        if marcando["referencia"] and "area" in resultado:  # antes de a tela voltar à resolução de antes, e com a janela de marcar já fora
+            try:
+                self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
+                self._rascunho.mkdir(exist_ok=True)
+                nome = f"{token_hex(8)}.png"
+                self._dispositivo.recortar_tela(self._rascunho / nome, resultado["area"])
+                self._marcado = resultado | {"referencia": nome}
+            except Exception:
+                self._marcado = {"cancelada": True, "motivo": "Não foi possível tirar o print da área."}
+        if marcando["trocou"]:
+            with suppress(Exception):
+                self._dispositivo.restaurar_resolucao()
+        self._editor("mostrar")
+
     def excluir_fluxo(self, nome):
         """Apaga um fluxo, nunca as gravações dele. Devolve o motivo, se for recusado."""
         with self._trava:
             arquivo = self._arquivo(nome, self._fluxos)
             if not arquivo:
                 return "Esse fluxo não existe mais."
+            if self._em_edicao("fluxo", nome):
+                return "Feche o editor antes de excluir este fluxo."
             try:
                 arquivo.unlink()
             except FileNotFoundError:
@@ -1056,6 +1942,7 @@ class App:
             else:
                 erro = None
             self._apagar_ponto(nome)
+            shutil.rmtree(self._fluxos / nome, ignore_errors=True)  # as imagens de referência
             with suppress(OSError):
                 self._organizar("fluxo", lambda itens, _: tirar_item(itens, nome))
             self._renomear_agendamentos("fluxo", nome, None)
@@ -1065,7 +1952,7 @@ class App:
 
     def exportar(self, nome, gravacoes, fluxos):
         """Salva num `.clicker` (zip) as gravações e os fluxos marcados, mais as gravações dos fluxos. Devolve {"erro"}, {"salvo": nome do
-        arquivo} ou {} se o usuário cancelou a janela de salvar. Formato: exportacao.json ({"versao", "nome"}), gravacoes/<nome>.json e fluxos/<nome>.json."""
+        arquivo} ou {} se o usuário cancelou a janela de salvar. Formato: exportacao.json ({"versao", "nome"}), gravacoes/<nome>.json, fluxos/<nome>.json e imagens/<fluxo>/<referência>.png (as imagens de referência das condições)."""
         nome = nome.strip() if isinstance(nome, str) else ""
         if motivo := motivo_do_nome(nome, "a exportação"):
             return {"erro": motivo}
@@ -1073,14 +1960,17 @@ class App:
             return {"erro": "Marque ao menos uma gravação ou um fluxo."}
         if not gravacoes and not fluxos:
             return {"erro": "Marque ao menos uma gravação ou um fluxo."}
-        dados_dos_fluxos, dados_das_gravacoes, escolhidas = {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome
+        dados_dos_fluxos, dados_das_gravacoes, escolhidas, dados_das_imagens = {}, {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome; "fluxo/arquivo.png" -> bytes
         lendo = None
         try:
             for n in fluxos:
                 lendo = n
                 arquivo = self._arquivo(n, self._fluxos)
-                dados_dos_fluxos[n] = arquivo.read_bytes()
-                for item in ler_fluxo(arquivo)["gravacoes"]:
+                fluxo = ler_fluxo(arquivo)
+                dados_dos_fluxos[n] = json.dumps(fluxo, indent=1)
+                for imagem in referencias_de(fluxo["blocos"]):
+                    dados_das_imagens[f"{n}/{imagem}"] = (self._fluxos / n / imagem).read_bytes()
+                for item in gravacoes_de(fluxo["blocos"]):
                     escolhidas.setdefault(item["nome"].casefold(), item["nome"])
             for n in gravacoes:
                 escolhidas.setdefault(n.casefold(), n)
@@ -1101,9 +1991,9 @@ class App:
         try:
             with zipfile.ZipFile(temporario, "w", zipfile.ZIP_DEFLATED) as zip:
                 zip.writestr("exportacao.json", json.dumps({"versao": VERSAO_DA_EXPORTACAO, "nome": nome}, indent=1))
-                for pasta, itens in (("gravacoes", dados_das_gravacoes), ("fluxos", dados_dos_fluxos)):
+                for pasta, itens in (("gravacoes", dados_das_gravacoes), ("fluxos", dados_dos_fluxos), ("imagens", dados_das_imagens)):
                     for n, dados in itens.items():
-                        zip.writestr(f"{pasta}/{n}.json", dados)
+                        zip.writestr(f"{pasta}/{n}" if pasta == "imagens" else f"{pasta}/{n}.json", dados)
             os.replace(temporario, caminho)
         except OSError:
             with suppress(OSError):
@@ -1113,7 +2003,7 @@ class App:
 
     def _ler_pacote(self, caminho):
         """Lê e confere o `.clicker`: {"nome", "gravacoes": {nome: dados}, "fluxos": {nome: dados}} ou lança um dos erros de leitura."""
-        pacote = {"gravacoes": {}, "fluxos": {}}
+        pacote = {"gravacoes": {}, "fluxos": {}, "imagens": {}}  # imagens: (fluxo, arquivo) -> bytes
         with zipfile.ZipFile(caminho) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_IMPORTACAO:
                 raise ValueError("arquivo grande demais")
@@ -1129,14 +2019,24 @@ class App:
                 nome = arquivo.removesuffix(".json")
                 if entrada == "exportacao.json":
                     continue
+                if pasta == "imagens":
+                    fluxo, _, imagem = arquivo.partition("/")
+                    if motivo_do_nome(fluxo) or not REFERENCIA.fullmatch(imagem) or (fluxo, imagem) in pacote["imagens"]:
+                        raise ValueError(f"entrada inesperada: {entrada}")
+                    pacote["imagens"][fluxo, imagem] = z.read(entrada)
+                    continue
                 if pasta not in pacote or not arquivo.endswith(".json") or motivo_do_nome(nome) or (pasta, nome.casefold()) in vistos:
                     raise ValueError(f"entrada inesperada: {entrada}")
                 vistos.add((pasta, nome.casefold()))
                 dados = json.loads(z.read(entrada))
                 pacote[pasta][nome] = conferir_gravacao(dados, entrada) if pasta == "gravacoes" else conferir_fluxo(dados, entrada)
         existentes = {a.stem for a in self._gravacoes.glob("*.json")}
+        if any(fluxo not in pacote["fluxos"] for fluxo, _ in pacote["imagens"]) or any(
+            (nome, imagem) not in pacote["imagens"] for nome, dados in pacote["fluxos"].items() for imagem in referencias_de(dados["blocos"])
+        ):
+            raise ValueError("as imagens de referência não batem com os fluxos")
         for nome, dados in pacote["fluxos"].items():
-            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in dados["gravacoes"]):
+            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in gravacoes_de(dados["blocos"])):
                 raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
         return pacote
 
@@ -1172,7 +2072,7 @@ class App:
             if not pacote:
                 return {"erro": "Não há importação para confirmar."}
             existentes = {a.stem for a in self._gravacoes.glob("*.json")} | set(pacote["gravacoes"])
-            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in f["gravacoes"]):
+            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in gravacoes_de(f["blocos"])):
                 return {"erro": "Uma gravação usada pelos fluxos do arquivo não existe mais."}
             return self._aplicar(pacote)
 
@@ -1196,6 +2096,16 @@ class App:
                     arquivo = pasta / f"{nome}.json"
                     escritos.append((arquivo, arquivo.read_bytes() if arquivo.exists() else None))
                     escrever_json(arquivo, dados)
+            for nome in pacote["fluxos"]:  # a pasta de imagens do fluxo importado toma o lugar da que existia
+                pasta = self._fluxos / nome
+                for antigo in pasta.glob("*") if pasta.is_dir() else ():
+                    escritos.append((antigo, antigo.read_bytes()))
+                    antigo.unlink()
+            for (nome, imagem), dados in pacote["imagens"].items():
+                (self._fluxos / nome).mkdir(exist_ok=True)
+                arquivo = self._fluxos / nome / imagem
+                escritos.append((arquivo, None))
+                arquivo.write_bytes(dados)
             for tipo, itens in (("gravacao", pacote["gravacoes"]), ("fluxo", pacote["fluxos"])):
                 if itens:
                     def mudar(guardados, particoes, tipo=tipo, itens=itens):
@@ -1346,8 +2256,10 @@ class App:
                 fluxo = ler_fluxo(arquivo)
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo."
-            if any(item["ciclos"] is None for item in fluxo["gravacoes"]):
+            if any(item["ciclos"] is None for item in gravacoes_de(fluxo["blocos"])):
                 return 'O fluxo tem uma gravação que roda "até avançar": não dá para agendá-lo.'
+            if any(laco["limite"] is None for laco in blocos_de(fluxo["blocos"], "repetir_ate")):
+                return 'O fluxo tem um "Repetir até" sem limite: dê um limite de voltas ou de tempo a ele para agendá-lo.'
 
     def _guardar(self, novos, manter=False):
         """Grava os agendamentos e passa a usá-los. Com `manter`, passa a usá-los mesmo se a gravação falhar."""
@@ -1493,7 +2405,7 @@ class App:
                 esperando = self._esperas.get(a["id"], (None, None))
                 motivo = None
                 if esperando[0] == quando:  # já avisou: o limite de 10 minutos valeu para quando ficou livre
-                    if impedimento := self._impedimento():
+                    if impedimento := self._impedimento(a):
                         self._esquecer(a["id"], impedimento)
                         continue
                     if agora - esperando[1] < AVISO_FINAL:
@@ -1503,7 +2415,7 @@ class App:
                         continue
                 elif agora - quando > agendamentos.JANELA:
                     motivo = self._motivos.get(a["id"], "o PC ou o app estava desligado")
-                elif impedimento := self._impedimento():
+                elif impedimento := self._impedimento(a):
                     self._motivos[a["id"]] = impedimento
                     continue
                 elif a["antecedencia"] and (a["id"] in self._motivos or agora - quando > TOLERANCIA):
@@ -1511,14 +2423,14 @@ class App:
                     self._avisar(a, quando, AVISO_FINAL, maiusculas=True)
                     continue
                 if not motivo:
-                    passos, repeticao, tempo, aviso = self._preparar(a["tipo"], a["nome"], a)
+                    passos, repeticao, tempo, variaveis, aviso = self._preparar(a["tipo"], a["nome"], a)
                     motivo = aviso and aviso[0].lower() + aviso[1:].rstrip(".")
                 if not self._tratar(a["id"], quando) and not motivo:  # gravar antes de rodar: é o que impede rodar em dobro
                     motivo = "não foi possível gravar os agendamentos"
                 if motivo:
                     self._notificar("notificacao", {"texto": f"{self._rotulo(a)} não rodou: {motivo}."})
                 else:
-                    self._iniciar(passos, repeticao, tempo, a["tipo"] == "fluxo", a["nome"], self._rotulo(a))
+                    self._iniciar(passos, repeticao, tempo, a["tipo"] == "fluxo", a["nome"], self._rotulo(a), variaveis=variaveis)
 
     @staticmethod
     def _rotulo(a):
@@ -1546,8 +2458,12 @@ class App:
                 self._avisados.add((a["id"], quando, qual))
                 self._avisar(a, quando, falta, maiusculas=qual == "final")
 
-    def _impedimento(self):
+    def _impedimento(self, agendamento):
         """O que impede de executar agora, ou None."""
+        if self._marcando:
+            return "estava marcando na tela"
+        if self._em_edicao(agendamento["tipo"], agendamento["nome"]):
+            return "o fluxo estava aberto no editor"
         if self._dispositivo.tela_bloqueada():
             return "a tela estava bloqueada"
         if self._etapas is not None:
@@ -1630,6 +2546,8 @@ class App:
         with self._trava:
             self._fechando = True  # nenhum agendamento começa daqui em diante
             execucao = self._execucao
+            if self._marcando:
+                self._terminar_marcacao({"cancelada": True})
         if execucao:
             self._pedir_parada()
             execucao.join()  # sem segurar a trava: a execução a pede ao terminar
@@ -1699,7 +2617,7 @@ class App:
         }
         self._notificar("fim", {"substituir": self._destino} if self._destino else {"nomear": True})
 
-    def _rodar(self, passos, repeticao, tempo, parar, interromper, janela, agendado=None, ponto=None, comeco=(0, 0)):
+    def _rodar(self, passos, repeticao, tempo, parar, interromper, janela, agendado=None, ponto=None, comeco=(0, 0), variaveis=()):
         # A espera desiste ao parar: fechar() ocupa a thread de que a janela precisa para sair da frente.
         while janela and not janela.done() and not parar.wait(0.01):
             pass
@@ -1707,7 +2625,7 @@ class App:
         resolucao = self._dispositivo.resolucao()
         resultado, motivo = "terminou", None
         try:
-            self._tocar(passos, repeticao, tempo, parar, interromper, presas, ponto, comeco)
+            self._tocar(passos, repeticao, tempo, parar, interromper, presas, ponto, comeco, variaveis)
             if parar.is_set():
                 resultado = "interrompida"
             elif ponto:  # só o fim normal (também pelo tempo) apaga; parar e erro deixam o ponto
@@ -1732,37 +2650,252 @@ class App:
                 self._dispositivo.enviar(etapa | {"pressionar": False})
         presas.clear()
 
-    def _tocar(self, passos, repeticao, tempo, parar, interromper, presas, ponto=None, comeco=(0, 0)):
-        """`passos`: (gravação, velocidade, ciclos). Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
+    def _tocar(self, passos, repeticao, tempo, parar, interromper, presas, ponto=None, comeco=(0, 0), variaveis=()):
+        """`passos`: a fila de blocos de `com_dados`. Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
-        Com `ponto` (arquivo), ao começar cada gravação guarda onde está; `comeco`: (gravação, repetição) por onde começar."""
+        Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
+        por_nome = {v["nome"].casefold(): v for v in variaveis}
+        prontas = [  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
+            com_valores_de_trabalho(v, self._dispositivo.hora()) | ({"itens": [TIPOS_DE_VARIAVEL[v["tipo"]][3](i) for i in itens_do_array(por_nome[v["array"].casefold()], por_nome)]} if v["regra"] == "percorrer" else {})
+            for v in variaveis if v["regra"] not in ARRAYS
+        ]
+        self._variaveis = {v["nome"].casefold(): [v, valor_inicial(v)] for v in prontas}  # cada execução começa do valor inicial; o valor segue entre as repetições
         inicio = self._dispositivo.agora()
-        limite = tempo and inicio + tempo
-        primeira, repeticao_inicial = comeco
+        ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False, ate=0)
+        primeiro, repeticao_inicial = comeco
         for n in count(repeticao_inicial) if repeticao is None else range(repeticao_inicial, repeticao):
-            for i, (dados, velocidade, ciclos) in enumerate(passos):
-                if n == repeticao_inicial and i < primeira:
+            for i, bloco in enumerate(passos):
+                if n == repeticao_inicial and i < primeiro:
                     continue
+                if ex.avancou:
+                    self._depois_de_avancar(ex)
                 if ponto:
                     with suppress(OSError):  # sem o ponto a execução segue; só não dá para continuar depois
                         self._pontos.mkdir(exist_ok=True)
-                        escrever_json(ponto, {"gravacao": i, "repeticao": n})
-                for _ in count() if ciclos is None else range(ciclos):
-                    if limite and self._dispositivo.agora() >= limite:
-                        return
-                    if dados["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre uma gravação e outra
-                        self._dispositivo.trocar_resolucao(*dados["resolucao"])
-                        inicio = self._dispositivo.agora()  # a troca demora: o ciclo começa depois dela
-                    inicio = self._ciclo(dados, velocidade, inicio, interromper, presas)
-                    if not interromper.is_set():
-                        continue
-                    interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
-                    if parar.is_set() or (n + 1 == repeticao and i + 1 == len(passos)):
-                        return
-                    self._soltar(presas)
-                    self._dispositivo.esperar_soltar(interromper)
-                    inicio = self._dispositivo.agora()
-                    break
+                        escrever_json(ponto, {"bloco": i, "repeticao": n})
+                if self._bloco(bloco, ex):
+                    return
+
+    def _depois_de_avancar(self, ex):
+        """O bloco seguinte a um avançar só começa quando o usuário solta o atalho; se não há seguinte, não espera."""
+        ex.avancou = False
+        self._soltar(ex.presas)
+        self._dispositivo.esperar_soltar(ex.interromper)
+        ex.inicio = self._dispositivo.agora()
+
+    def _bloco(self, bloco, ex):
+        """Executa um bloco. Devolve True se a execução acabou (parada ou tempo de execução esgotado)."""
+        if bloco["tipo"] == "gravacao":
+            return self._gravacao(bloco, ex)
+        if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
+            return True
+        if bloco["tipo"] == "decisao":
+            return self._decisao(bloco, ex)
+        if bloco["tipo"] == "repetir":
+            return self._repetir(bloco, ex)
+        if bloco["tipo"] == "repetir_ate":
+            return self._repetir_ate(bloco, ex)
+        if bloco["tipo"] == "esperar":
+            self._dispositivo.esperar(self._dispositivo.agora() + bloco["segundos"], ex.interromper)
+            ex.avancou = ex.interromper.is_set()  # o avançar encerra a espera
+        else:
+            getattr(self, f"_acao_{bloco['tipo']}")(bloco, ex)
+        ex.interromper.clear()  # um avançar fora de uma espera não faz nada; só depois confere `_parar`: um parar simultâneo acende o evento de novo
+        ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
+        return ex.parar.is_set()
+
+    def _decisao(self, bloco, ex):
+        """Avalia as condições, anota a decisão no histórico e executa o ramo escolhido. Devolve True se a execução acabou."""
+        verdadeiro = JUNCOES[bloco["juncao"]](self._avaliar(c) for c in bloco["condicoes"])
+        ramo = "entao" if verdadeiro else "senao"
+        if self._registro:
+            juntar = f" {bloco['juncao']} "
+            texto = juntar.join(CONDICOES[c["tipo"]][2](c) for c in bloco["condicoes"])
+            self._registro.decisao(texto, verdadeiro, ramo)
+        ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
+        return self._fila(bloco[ramo], ex)
+
+    def _fila(self, blocos, ex):
+        """Executa a fila de dentro de um bloco. Devolve True se a execução acabou."""
+        for filho in blocos:
+            if ex.avancou:
+                if ex.ate:  # o avançar encerra o "Repetir até" em que está: o resto do corpo não roda
+                    return False
+                self._depois_de_avancar(ex)
+            if self._bloco(filho, ex):
+                return True
+        return False
+
+    def _repetir(self, bloco, ex):
+        for _ in range(bloco["vezes"]):
+            if self._fila(bloco["blocos"], ex):
+                return True
+            if ex.avancou and ex.ate:
+                break
+        return False
+
+    def _repetir_ate(self, bloco, ex):
+        ex.ate += 1
+        try:
+            fim = self._voltas_do_repetir_ate(bloco, ex)
+        finally:
+            ex.ate -= 1
+        if ex.avancou and ex.ate:  # o avançar valeu só para este; um "Repetir até" de fora segue
+            self._depois_de_avancar(ex)
+        return fim
+
+    def _voltas_do_repetir_ate(self, bloco, ex):
+        """Testa as condições antes de cada volta e sai quando dão verdadeiro. Com o corpo vazio, testa no máximo duas vezes por segundo.
+        O limite atingido para a execução com erro. Devolve True se a execução acabou."""
+        dispositivo, registro, limite = self._dispositivo, self._registro, bloco["limite"] or {}
+        inicio, voltas = dispositivo.agora(), 0
+        texto = f" {bloco['juncao']} ".join(CONDICOES[c["tipo"]][2](c) for c in bloco["condicoes"])
+        while True:
+            if ex.parar.is_set() or ex.limite and dispositivo.agora() >= ex.limite:
+                return True
+            testou = dispositivo.agora()
+            if JUNCOES[bloco["juncao"]](self._avaliar(c) for c in bloco["condicoes"]):
+                registro and registro.laco(f"Repetir até {texto}: saiu depois de {voltas} volta(s)")
+                return False
+            if "voltas" in limite and voltas >= limite["voltas"]:
+                motivo = f"o \"Repetir até {texto}\" chegou ao limite de {limite['voltas']} volta(s) sem as condições darem verdadeiro"
+            elif "segundos" in limite and dispositivo.agora() - inicio >= limite["segundos"]:
+                motivo = f"o \"Repetir até {texto}\" chegou ao limite de {limite['segundos']} segundo(s) sem as condições darem verdadeiro"
+            else:
+                motivo = None
+            if motivo:
+                registro and registro.laco(f"Repetir até: limite atingido, {motivo}")
+                raise LimiteDoLaco(motivo)
+            if bloco["blocos"]:
+                if self._fila(bloco["blocos"], ex):
+                    return True
+            else:
+                dispositivo.esperar(testou + ESPERA_DO_LACO, ex.interromper)
+                ex.avancou = ex.interromper.is_set()
+                ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            voltas += 1
+            if ex.avancou:  # o avançar encerra o "Repetir até" e segue
+                registro and registro.laco(f"Repetir até {texto}: encerrado pelo atalho de avançar depois de {voltas} volta(s)")
+                return ex.parar.is_set()
+
+    def _avaliar(self, condicao):
+        """O valor da condição agora, já com a negação. Uma condição nova ganha o seu `_condicao_<tipo>` (e entra em CONDICOES)."""
+        return bool(getattr(self, f"_condicao_{condicao['tipo']}")(condicao)) != condicao["negar"]
+
+    def _condicao_app(self, condicao):
+        """O executável está aberto (com janela, mesmo minimizada), sem diferenciar maiúsculas?"""
+        return condicao["app"].casefold() in {n.casefold() for n in self._dispositivo.executaveis_abertos()}
+
+    def _condicao_cor(self, condicao):
+        """A cor do ponto marcado (ou de onde o cursor está) difere do hexadecimal no máximo pela tolerância em cada canal?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        x, y = (condicao["x"], condicao["y"]) if condicao["onde"] == "ponto" else dispositivo.posicao_do_cursor()
+        esperada = bytes.fromhex(condicao["cor"][1:])
+        return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
+
+    def _condicao_imagem(self, condicao):
+        """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        area = [condicao[k] for k in ("x", "y", "largura", "altura")]
+        return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
+
+    def _condicao_variavel(self, condicao):
+        """A variável está como a condição diz em relação ao valor fixo ou à outra variável?"""
+        valor = lambda nome: self._variaveis[nome.casefold()][1]  # noqa: E731
+        ler = TIPOS_DE_VARIAVEL[self._variaveis[condicao["variavel"].casefold()][0]["tipo"]][3]
+        return OPERADORES[condicao["operador"]](valor(condicao["variavel"]), ler(condicao["valor"]) if "valor" in condicao else valor(condicao["outra"]))
+
+    def _condicao_texto(self, condicao):
+        """O OCR do Windows lê o texto procurado na tela inteira (ou na área marcada), sem diferenciar maiúsculas nem espaços extras?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        area = [condicao[k] for k in ("x", "y", "largura", "altura")] if condicao["onde"] == "area" else None
+        return sem_espacos_extras(condicao["texto"]) in sem_espacos_extras(dispositivo.ler_texto(area))
+
+    def _acao_clique(self, bloco, ex):
+        if bloco["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre um bloco e outro, como nas gravações
+            self._dispositivo.trocar_resolucao(*bloco["resolucao"])
+        x, y = bloco["x"], bloco["y"]
+        self._dispositivo.enviar({"tipo": "movimento", "x": x, "y": y})
+        for _ in range(2 if bloco["duplo"] else 1):
+            for pressionar in (True, False):
+                etapa = {"tipo": "botao", "botao": bloco["botao"], "pressionar": pressionar, "x": x, "y": y}
+                self._dispositivo.enviar(etapa)
+                if pressionar:  # o que ficar apertado por um erro no meio é solto no fim da execução
+                    ex.presas[identidade(etapa)] = etapa
+                    if self._registro:
+                        self._registro.clique(x, y)
+                else:
+                    ex.presas.pop(identidade(etapa), None)
+
+    def _acao_teclas(self, bloco, ex):
+        atalho = bloco["atalho"]
+        todas = [*(vk for m, vk in MODIFICADOR_DA_TECLA.items() if m in atalho["modificadores"]), atalho["vk"]]
+        for pressionar, vks in ((True, todas), (False, todas[::-1])):  # modificadores primeiro; a soltura, na ordem inversa
+            for vk in vks:
+                etapa = {"tipo": "tecla", "vk": vk, "scan": 0, "estendida": vk == atalho["vk"] and vk in TECLAS_ESTENDIDAS, "pressionar": pressionar}
+                self._dispositivo.enviar(etapa)
+                # o que ficar apertado por um erro no meio é solto no fim da execução, como numa gravação
+                if pressionar:
+                    ex.presas[identidade(etapa)] = etapa
+                else:
+                    ex.presas.pop(identidade(etapa), None)
+
+    def _com_valores(self, texto):
+        """O texto com cada `{nome}` trocado pelo valor que a variável tem agora."""
+        def valor(m):
+            v, atual = self._variaveis[m[1].casefold()]
+            return TIPOS_DE_VARIAVEL[v["tipo"]][1](atual)
+
+        return USO_DE_VARIAVEL.sub(valor, texto)
+
+    def _acao_proximo(self, bloco, ex):
+        estado = self._variaveis[bloco["variavel"].casefold()]
+        estado[1] = proximo_valor(*estado)
+
+    def _acao_texto(self, bloco, ex):
+        unidades = self._com_valores(bloco["texto"]).encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
+        for i in range(0, len(unidades), 2):
+            for pressionar in (True, False):
+                self._dispositivo.enviar({"tipo": "tecla", "vk": VK_PACKET, "scan": int.from_bytes(unidades[i : i + 2], "little"), "estendida": False, "pressionar": pressionar})
+
+    def _acao_rolar(self, bloco, ex):
+        for _ in range(bloco["cliques"]):
+            self._dispositivo.enviar({"tipo": "roda", "dy": 120 if bloco["direcao"] == "cima" else -120})
+
+    def _acao_print(self, bloco, ex):
+        pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, self._nome_em_execucao)
+        pasta.mkdir(parents=True, exist_ok=True)
+        # o valor de uma variável pode trazer / e : (data, hora) ou qualquer coisa (String): o nome preenchido é que vira arquivo
+        nome = (PROIBIDO_EM_ARQUIVO.sub("-", self._com_valores(bloco["nome"]))[:100].rstrip(". ") or "print") if "nome" in bloco else self._dispositivo.hora().strftime("%Y-%m-%d %H-%M-%S")
+        arquivo, n = pasta / f"{nome}.png", 1
+        while arquivo.exists():  # dois prints no mesmo segundo
+            n += 1
+            arquivo = pasta / f"{nome} ({n}).png"
+        self._dispositivo.guardar_print(arquivo)
+
+    def _gravacao(self, bloco, ex):
+        dados, velocidade, ciclos = bloco["dados"], bloco["velocidade"], bloco["ciclos"]
+        for _ in count() if ciclos is None else range(ciclos):
+            if ex.limite and self._dispositivo.agora() >= ex.limite:
+                return True
+            if dados["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre uma gravação e outra
+                self._dispositivo.trocar_resolucao(*dados["resolucao"])
+                ex.inicio = self._dispositivo.agora()  # a troca demora: o ciclo começa depois dela
+            ex.inicio = self._ciclo(dados, velocidade, ex.inicio, ex.interromper, ex.presas)
+            if not ex.interromper.is_set():
+                continue
+            ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            if ex.parar.is_set():
+                return True
+            ex.avancou = True  # o avançar encerra esta gravação
+            return False
+        return False
 
     def _ciclo(self, dados, velocidade, inicio, interromper, presas):
         """Uma passada pela gravação a partir de `inicio`. Devolve onde o próximo ciclo começa."""

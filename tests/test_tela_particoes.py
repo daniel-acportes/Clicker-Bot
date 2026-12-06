@@ -1,6 +1,7 @@
 import json
 
 from playwright.sync_api import expect
+from conftest import salvar
 
 
 def tile(pagina, nome, lista="#lista"):
@@ -24,15 +25,6 @@ def abrir_editar(pagina, nome):
     pagina.get_by_role("button", name=f"{nome} 1:12").click(button="right")
     pagina.get_by_role("menuitem", name="Editar gravação").click()
     modal = pagina.get_by_role("dialog", name="Editar gravação")
-    expect(modal).to_be_visible()
-    return modal
-
-
-def abrir_editar_fluxo(pagina, nome):
-    pagina.get_by_role("tab", name="Fluxos").click()
-    tile(pagina, nome, "#lista-fluxos").get_by_role("button", name=nome).click(button="right")
-    pagina.get_by_role("menuitem", name="Editar fluxo").click()
-    modal = pagina.get_by_role("dialog", name="Editar fluxo")
     expect(modal).to_be_visible()
     return modal
 
@@ -99,7 +91,7 @@ def test_as_particoes_de_gravacoes_e_de_fluxos_ficam_cada_uma_na_sua_aba(abrir_p
     criar("g")
     criar_fluxo("f", ["g"])
     app.renomear("g", "g", None, "Casa")
-    app.salvar_fluxo("f", [item()], "f", None, "Lazer")
+    salvar(app, "f", [item()], "f", None, "Lazer")
     pagina = abrir_parado()
     expect(pagina.locator("#lista .titulo-particao .texto")).to_have_text(["Casa"])
     expect(pagina.locator("#lista-fluxos .titulo-particao .texto")).to_have_text(["Lazer"])
@@ -127,7 +119,7 @@ def test_a_janela_oferece_nenhuma_as_existentes_e_criar_e_mostra_a_atual(abrir_p
     criar("b")
     app.renomear("a", "a", None, "Casa")
     app.renomear("b", "b", None, "Trabalho")
-    app.salvar_fluxo("f", [item("a")], None, None, "Só dos fluxos")
+    salvar(app, "f", [item("a")], None, None, "Só dos fluxos")
     pagina = abrir_parado()
     modal = abrir_editar(pagina, "a")
     expect(escolha(modal)).to_have_value("Casa")
@@ -220,56 +212,17 @@ def test_cancelar_nao_deixa_a_escolha_para_a_proxima_vez(abrir_parado, criar, ap
     assert organizacao(tmp_path)["gravacao"]["particoes"] == ["Casa"]
 
 
-def test_editar_fluxo_escolhe_cria_e_tira_a_particao(abrir_parado, criar, criar_fluxo, tmp_path):
+def test_a_escolha_cabe_no_modal_de_720px_sem_esconder_os_botoes(abrir_parado, criar, app):
     criar("g")
-    criar_fluxo("F", ["g"])
-    pagina = abrir_parado()
-    modal = abrir_editar_fluxo(pagina, "F")
-    escolha(modal).select_option(" nova")
-    modal.get_by_label("Título novo").fill("Rotinas")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(secao(pagina, "Rotinas", "#lista-fluxos").locator(".gravacao")).to_have_count(1)
-    assert organizacao(tmp_path)["fluxo"]["particoes"] == ["Rotinas"]
-    modal = abrir_editar_fluxo(pagina, "F")
-    expect(escolha(modal)).to_have_value("Rotinas")
-    escolha(modal).select_option("")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(pagina.locator("#lista-fluxos .particao .gravacao")).to_have_count(0)
-    expect(secao(pagina, "Rotinas", "#lista-fluxos")).to_have_class("particao vazia")
-
-
-def test_novo_fluxo_tambem_escolhe_a_particao(abrir_parado, criar, tmp_path):
-    criar("a")
-    pagina = abrir_parado()
-    pagina.get_by_role("tab", name="Fluxos").click()
-    pagina.get_by_role("button", name="Novo fluxo").click()
-    modal = pagina.get_by_role("dialog", name="Novo fluxo")
-    modal.get_by_label("Nome", exact=True).fill("F")
-    modal.get_by_role("button", name="Adicionar a", exact=True).click()
-    escolha(modal).select_option(" nova")
-    modal.get_by_label("Título novo").fill("Rotinas")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(secao(pagina, "Rotinas", "#lista-fluxos").locator(".gravacao .nome")).to_have_text(["F"])
-
-
-def test_a_escolha_cabe_nos_modais_de_720px_sem_esconder_os_botoes(abrir_parado, criar, criar_fluxo, app):
-    criar("g")
-    criar_fluxo("F", ["g"])
     app.renomear("g", "g", None, "Casa")
     pagina = abrir_parado(viewport={"width": 1000, "height": 720})
-    for modal in (abrir_editar(pagina, "g"), None):
-        if modal is None:
-            pagina.keyboard.press("Escape")
-            modal = abrir_editar_fluxo(pagina, "F")
-        expect(escolha(modal)).to_be_visible()
-        for nome in ("Salvar", "Cancelar"):
-            caixa = modal.get_by_role("button", name=nome).bounding_box()
-            assert 0 <= caixa["y"] and caixa["y"] + caixa["height"] <= 720
-        caixa = modal.bounding_box()
-        assert caixa["y"] >= 0 and caixa["y"] + caixa["height"] <= 720
+    modal = abrir_editar(pagina, "g")
+    expect(escolha(modal)).to_be_visible()
+    for nome in ("Salvar", "Cancelar"):
+        caixa = modal.get_by_role("button", name=nome).bounding_box()
+        assert 0 <= caixa["y"] and caixa["y"] + caixa["height"] <= 720
+    caixa = modal.bounding_box()
+    assert caixa["y"] >= 0 and caixa["y"] + caixa["height"] <= 720
 
 
 # --- renomear a partição ---
@@ -298,7 +251,7 @@ def test_clicar_no_titulo_renomeia_a_particao_para_todos_os_itens(abrir_parado, 
 def test_renomear_a_particao_de_um_fluxo(abrir_parado, criar, criar_fluxo, app):
     criar("g")
     criar_fluxo("F", ["g"])
-    app.salvar_fluxo("F", [item()], "F", None, "Rotinas")
+    salvar(app, "F", [item()], "F", None, "Rotinas")
     pagina = abrir_parado()
     pagina.get_by_role("tab", name="Fluxos").click()
     titulo(pagina, "Rotinas", "#lista-fluxos").click()
@@ -328,7 +281,7 @@ def test_o_mesmo_nome_em_outra_aba_nao_conta_como_repetido(abrir_parado, criar, 
     criar("g")
     criar_fluxo("F", ["g"])
     app.renomear("g", "g", None, "Casa")
-    app.salvar_fluxo("F", [item()], "F", None, "Lazer")
+    salvar(app, "F", [item()], "F", None, "Lazer")
     pagina = abrir_parado()
     titulo(pagina, "Casa").click()
     modal = pagina.get_by_role("dialog", name="Renomear partição")

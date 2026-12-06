@@ -19,7 +19,20 @@ def exigir_pc_livre(parado=15,limite=300):
 exigir_pc_livre()
 def titulo():
     b=ctypes.create_unicode_buffer(200); u.GetWindowTextW(u.GetForegroundWindow(),b,200); return b.value
-def mandar(i): u.SendInput(1,ctypes.byref(i),ctypes.sizeof(INPUT))
+NOSSAS={'Clicker-Bot','Editor de fluxos','Marcar na tela','ALVO-TESTE','OCR'}
+BANDEJA={'Shell_TrayWnd','NotifyIconOverflowWindow','TopLevelWindowForOverflowXamlIsland'}
+u.WindowFromPoint.restype=u.GetAncestor.restype=w.HWND
+def sob_o_mouse():
+    """Título e classe da janela de cima sob o cursor."""
+    p=w.POINT(); u.GetCursorPos(ctypes.byref(p)); h=u.GetAncestor(u.WindowFromPoint(p),2)
+    t=ctypes.create_unicode_buffer(200); c=ctypes.create_unicode_buffer(200)
+    u.GetWindowTextW(h,t,200); u.GetClassNameW(h,c,200); return t.value,c.value
+def mandar(i):
+    # trava: um clique de teste já caiu num jogo aberto na frente; só clica no app, no alvo ou na bandeja
+    if i.type==0 and i.value.mi.dwFlags&0x82A:
+        t,c=sob_o_mouse()
+        if t not in NOSSAS and c not in BANDEJA: raise SystemExit(f'ABORTADO: o clique cairia em "{t or c}", fora do app e do alvo')
+    u.SendInput(1,ctypes.byref(i),ctypes.sizeof(INPUT))
 def tecla(vk,desce):
     ext = 1 if vk in (0xA3,0xA5,0x23,0x24) else 0
     mandar(INPUT(type=1,value=INPUT_union(ki=KEYBDINPUT(wVk=vk,wScan=u.MapVirtualKeyW(vk,0),dwFlags=ext|(0 if desce else 2)))))

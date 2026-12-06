@@ -4,6 +4,7 @@ import re
 from playwright.sync_api import expect
 
 import clicker_bot.app as clicker_bot_app
+from conftest import salvar
 
 
 def tile(pagina, nome, lista="#lista"):
@@ -165,7 +166,7 @@ def test_arrastar_um_fluxo(abrir_parado, criar, criar_fluxo, app, tmp_path):
     criar("g")
     for n in ("f1", "f2", "f3"):
         criar_fluxo(n, ["g"])
-    app.salvar_fluxo("f3", [{"nome": "g", "velocidade": 1, "ciclos": 1}], "f3", None, "Rotinas")
+    salvar(app, "f3", [{"nome": "g", "velocidade": 1, "ciclos": 1}], "f3", None, "Rotinas")
     pagina = abrir_parado(viewport={"width": 1000, "height": 1600})
     pagina.get_by_role("tab", name="Fluxos").click()
     pegar(pagina, tile(pagina, "f2", "#lista-fluxos"))

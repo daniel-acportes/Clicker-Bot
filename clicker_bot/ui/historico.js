@@ -276,12 +276,27 @@ function faltamFotos(fotos, duracao) {
   return buraco || fotos[0].tempo > 2 || (duracao !== null && duracao - fotos.at(-1).tempo > 3); // shortcut: heurística, a lista não diz quantas sumiram
 }
 
+/** As decisões e os laços da execução, com o instante de cada um (ícone pelo ramo: ENTÃO, SENÃO ou laço). */
+function mostrarLinhas(linhas) {
+  const lista = modalExecucao.querySelector(".linhas-execucao");
+  lista.hidden = !linhas.length;
+  lista.replaceChildren(...linhas.map((l) => {
+    const item = document.createElement("li");
+    item.dataset.ramo = l.ramo ?? "laco";
+    item.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="tempo-linha"></span><span class="texto-linha"></span>';
+    item.querySelector(".icone").textContent = { entao: "check", senao: "close", laco: "repeat" }[item.dataset.ramo] ?? "repeat";
+    item.querySelector(".tempo-linha").textContent = duracaoTexto(l.tempo ?? 0);
+    item.querySelector(".texto-linha").textContent = l.texto;
+    return item;
+  }));
+}
+
 let abrindoExecucao = false;
 async function abrirExecucao(e) {
   if (abrindoExecucao) return;
   abrindoExecucao = true;
   try {
-    const fotos = await api().fotos_da_execucao(e.id);
+    const [fotos, linhas] = await Promise.all([api().fotos_da_execucao(e.id), api().linhas_da_execucao(e.id)]);
     video.id = e.id;
     video.fotos = fotos;
     video.i = 0;
@@ -300,6 +315,7 @@ async function abrirExecucao(e) {
     modalExecucao.querySelector(".sem-fotos").hidden = comFotos;
     modalExecucao.querySelector(".controle").hidden = !comFotos;
     modalExecucao.querySelector(".faltam-fotos").hidden = !faltamFotos(fotos, e.duracao);
+    mostrarLinhas(linhas);
     imagem.hidden = true;
     quadro.querySelector(".foto-falta").hidden = true;
     mostrarBotaoTocar();

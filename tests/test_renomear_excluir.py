@@ -3,6 +3,7 @@ import json
 import pytest
 
 import clicker_bot.app as clicker_bot_app
+from conftest import fila_de_gravacoes
 
 AJUSTES = {"velocidade": 2.5, "ciclos": 3}
 
@@ -136,7 +137,7 @@ def test_excluir_outra_mantem_a_selecao(app, criar):
 
 
 def fluxo_em(tmp_path, nome):
-    return json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8"))
+    return fila_de_gravacoes(json.loads((tmp_path / "fluxos" / f"{nome}.json").read_text(encoding="utf-8")))
 
 
 def item(nome, velocidade=1, ciclos=1):

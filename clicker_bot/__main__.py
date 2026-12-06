@@ -76,8 +76,8 @@ def bipe(frequencia):
         winsound.Beep(frequencia, 120)
 
 
-def alca():
-    return janela.native.Handle.ToInt32()
+def alca(j=None):
+    return (j or janela).native.Handle.ToInt32()
 
 
 def abrir():
@@ -93,7 +93,7 @@ def abrir():
 
 def mostrar(evento, dados):
     escondida = not user32.IsWindowVisible(alca())
-    if evento in ("atalho", "atualizacao"):  # só a página precisa saber: sem som e sem mexer na janela
+    if evento in ("atalho", "atualizacao", "tema", "fluxos"):  # só a página precisa saber: sem som e sem mexer na janela
         pass
     elif evento == "inicio":
         if not escondida:
@@ -117,7 +117,10 @@ def mostrar(evento, dados):
             abrir()
         elif aviso:
             notificar(aviso)
-    janela.run_js(f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})")
+    chamada = f"aoNotificar({json.dumps(evento)}, {json.dumps(dados)})"
+    janela.run_js(chamada)
+    if evento == "tema" and editor:  # o editor segue o tema e a cor de destaque
+        editor.run_js(chamada)
 
 
 def criar_icone():
@@ -174,12 +177,94 @@ def ao_fechar(_, evento):
     elif app.fechar():
         saindo = True
         icone.Dispose()
+        app.fechar_editor()
     else:
         evento.Cancel = True
 
 
+def gerir_editor(acao):
+    """O pedido do App à janela do editor. Fica fina: o que decide (um só aberto, o fluxo em edição) é do App."""
+    global editor
+    if acao == "abrir":
+        editor = webview.create_window(
+            "Editor de fluxos",
+            str(PACOTE / "ui" / "editor.html"),
+            js_api=app,
+            maximized=True,
+            background_color=cor_de_fundo(app.tema()["modo"]),
+        )
+        editor.events.closing += ao_fechar_editor
+        editor.events.closed += ao_fechado_editor
+    elif acao == "esconder" and editor:  # para marcar na tela: o print não pode pegar o editor
+        editor.hide()
+        time.sleep(0.4)  # a janela precisa ter saído da tela quando o App tirar o print
+    elif acao in ("trazer", "mostrar") and editor:
+        if not user32.IsWindowVisible(alca(editor)):
+            editor.show()
+        if user32.IsIconic(alca(editor)):
+            user32.SendMessageW(alca(editor), WM_SYSCOMMAND, SC_RESTORE, 0)
+        user32.SetForegroundWindow(alca(editor))
+    elif acao == "fechar" and editor:
+        with suppress(Exception):  # a janela pode já ter sido fechada pelo Windows
+            editor.destroy()
+
+
+def gerir_marcador(acao):
+    """O pedido do App à janela de marcar na tela: o print em tela cheia, por cima de tudo. Fica fina: o que decide é do App."""
+    global marcador
+    if acao == "abrir":
+        marcador = webview.create_window(
+            "Marcar na tela",
+            str(PACOTE / "ui" / "marcar.html"),
+            js_api=app,
+            fullscreen=True,
+            on_top=True,
+            background_color=cor_de_fundo(app.tema()["modo"]),
+        )
+        marcador.events.closed += ao_fechado_marcador
+        user32.SetForegroundWindow(alca(marcador))  # o Esc só chega com a janela em foco
+    elif acao == "fechar" and marcador:
+        janela_de_marcar, marcador = marcador, None
+        # o destroy espera pela janela, que pode estar numa chamada à ponte: de outra thread
+        Thread(target=destruir, args=(janela_de_marcar,), daemon=True).start()
+
+
+def destruir(janela_aberta):
+    with suppress(Exception):  # o Windows pode já a ter fechado
+        janela_aberta.destroy()
+
+
+def ao_fechado_marcador():
+    """Fechada por fora (Alt+F4, o Windows): vale como cancelar."""
+    global marcador
+    marcador = None
+    app.cancelar_marcacao()
+
+
+def ao_fechar_editor(window):
+    """O × do editor: a página decide se pergunta sobre as alterações e, quando for o caso, pede o fechamento ao App."""
+    if app.editor_aberto() and not saindo:
+        # o closing roda na thread da janela e o run_js espera por ela: chamado daqui, trava
+        Thread(target=window.run_js, args=("pedirFechar()",), daemon=True).start()
+        return False
+
+
+def ao_fechado_editor():
+    global editor
+    editor = None
+    app.fechar_editor()
+
+
 def sair():
     global saindo, instalador
+    app.cancelar_marcacao()  # o print em tela cheia não pode ficar na frente de quem quer sair
+    if app.editor_aberto() and editor:
+        if editor.evaluate_js("sujo()"):  # alterações não salvas: o editor pergunta antes, e quem quer sair pede de novo
+            gerir_editor("trazer")
+            editor.run_js("pedirFechar()")
+            instalador = None  # senão o próximo Sair instalaria sem ninguém pedir
+            return False
+        app.fechar_editor()
     if app.fechar():
         saindo = True
         icone.Dispose()  # sem isto o ícone fica lá até o mouse passar por cima
@@ -238,10 +323,10 @@ def mostrar_com_tema():
 
 
 pedido_de_abrir = unica_copia()
-saindo, icone, instalador, balao_de_agendamento = False, None, None, None
+saindo, icone, instalador, balao_de_agendamento, editor, marcador = False, None, None, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo)
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo, editor=gerir_editor, marcador=gerir_marcador)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),

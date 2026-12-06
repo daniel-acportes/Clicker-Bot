@@ -1,0 +1,53 @@
+/* marcar na tela: a janela de tela cheia com o print congelado. Tokens e vidro como no resto do app; nada aqui usa cor fixa. */
+@font-face { font-family: Rajdhani; font-weight: 500; src: url(fonts/rajdhani-500.woff2); }
+@font-face { font-family: Rajdhani; font-weight: 600; src: url(fonts/rajdhani-600.woff2); }
+@font-face { font-family: "Material Symbols Outlined"; font-display: block; src: url(fonts/material-symbols.woff2); }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--background-dark-color); color: var(--text-color); font: 500 18px Rajdhani, sans-serif; letter-spacing: .02em; }
+html:not([data-theme]) { visibility: hidden; } /* sem tema conhecido a página não pinta nada */
+.icone { font: 400 24px/1 "Material Symbols Outlined"; letter-spacing: normal; white-space: nowrap; font-feature-settings: "liga"; user-select: none; }
+
+/* a janela inteira é o print: o dialog ocupa a tela e nenhum clique passa dele */
+#marcar {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
+  background: var(--background-dark-color); color: inherit; cursor: crosshair; user-select: none; touch-action: none;
+}
+#tela { position: absolute; display: block; user-select: none; -webkit-user-drag: none; }
+/* a moldura avisa que isto é um print parado, não a tela de verdade */
+#moldura {
+  position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--primary-color), inset 0 0 70px -12px rgba(var(--glow-rgb), .6);
+}
+
+/* a área arrastada e a medida dela */
+#selecao { position: absolute; z-index: 2; pointer-events: none; border: 2px solid var(--primary-color); background: rgba(var(--ink-rgb), .14); box-shadow: var(--glow-soft); }
+.vidro, #lupa, .medida, #dica {
+  background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(var(--ink-rgb), .16); box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(var(--ink-rgb), .07);
+}
+.medida {
+  position: absolute; left: 0; top: 100%; margin-top: 10px; padding: 4px 14px; border-radius: 999px; font-size: 18px; font-weight: 600;
+  color: var(--text-color); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+#selecao[data-dentro] .medida { top: auto; bottom: 100%; margin: 0 0 10px; }
+
+/* a lupa: 15×15 pixels do print, ampliados 10×, perto do cursor; o pixel do meio é o que será marcado */
+#lupa { position: absolute; z-index: 3; left: 0; top: 0; width: 162px; padding: 6px; border-radius: 26px; pointer-events: none; border: 2px solid var(--primary-color); box-shadow: var(--glow-strong); animation: lupa-entra .4s var(--ease-spring); }
+#lupa canvas { display: block; width: 150px; height: 150px; border-radius: 20px; image-rendering: pixelated; background: var(--background-dark-color); }
+#lupa .mira { position: absolute; left: 76px; top: 76px; width: 10px; height: 10px; outline: 2px solid var(--primary-color); box-shadow: 0 0 0 4px rgba(0, 0, 0, .55); }
+#lupa output { display: block; margin-top: 6px; text-align: center; font-size: 20px; font-weight: 600; color: var(--text-color); font-variant-numeric: tabular-nums; }
+@keyframes lupa-entra { from { opacity: 0; transform: scale(.85); } }
+
+/* a explicação: some quando o cursor chega perto, para não cobrir o que se quer marcar (§2.6) */
+#dica {
+  position: absolute; z-index: 4; top: 24px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 24px 10px 16px;
+  border-radius: 999px; color: var(--secondary-color); pointer-events: none; white-space: nowrap;
+  animation: dica-entra .5s var(--ease-spring); transition: opacity .3s ease;
+}
+#dica.longe { opacity: .12; }
+#dica .icone { color: var(--primary-color); }
+#dica kbd { padding: 1px 9px; border-radius: 8px; border: 1px solid var(--border-medium); font: inherit; font-weight: 600; color: var(--text-color); }
+@keyframes dica-entra { from { opacity: 0; transform: translateY(-14px) scale(.92); } }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

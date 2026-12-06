@@ -5,7 +5,7 @@ import pytest
 
 import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
 
 SEXTA, SABADO, DOMINGO, SEGUNDA = 4, 5, 6, 7  # dias de dezembro de 2026
@@ -229,11 +229,22 @@ def liberar_sem_nome(app, dispositivo, esperar_fim):
     app.descartar()
 
 
+def bloquear_marcando(app, dispositivo, criar):
+    app.abrir_editor()
+    assert app.iniciar_marcacao() is None
+
+
+def liberar_marcando(app, dispositivo, esperar_fim):
+    app.cancelar_marcacao()
+    app.fechar_editor()
+
+
 IMPEDIMENTOS = [
     (bloquear_tela, liberar_tela, "a tela estava bloqueada"),
     (bloquear_gravando, liberar_gravando, "uma gravação estava em andamento"),
     (bloquear_executando, liberar_executando, "outra execução estava em andamento"),
     (bloquear_sem_nome, liberar_sem_nome, "uma gravação sem nome estava esperando"),
+    (bloquear_marcando, liberar_marcando, "estava marcando na tela"),
 ]
 
 
@@ -387,7 +398,7 @@ def test_renomear_e_excluir_o_fluxo_atualizam_os_agendamentos(app, agendar, cria
     criar_fluxo("f")
     agendar(tipo="fluxo", nome="f")
     agendar()
-    assert app.salvar_fluxo("f2", [{"nome": "g", "velocidade": 1, "ciclos": 1}], original="f") is None
+    assert salvar(app, "f2", [{"nome": "g", "velocidade": 1, "ciclos": 1}], original="f") is None
     assert [(a["tipo"], a["nome"]) for a in app.agendamentos()] == [("fluxo", "f2"), ("gravacao", "g")]
     assert app.excluir_fluxo("f2") is None
     assert [(a["tipo"], a["nome"]) for a in app.agendamentos()] == [("gravacao", "g")]
@@ -483,3 +494,17 @@ def test_arquivo_danificado_avisa_nao_impede_o_uso_e_fica_guardado(app, tmp_path
     assert len(app.agendamentos()) == 1
     guardados = [a for a in tmp_path.iterdir() if "agendamentos" in a.name and a.name != "agendamentos.json"]
     assert [a.read_text(encoding="utf-8") for a in guardados] == [conteudo]
+
+
+def test_fluxo_aberto_no_editor_nao_roda_agendado_e_roda_ao_fechar(app, agendar, criar, dispositivo, esperar_fim):
+    criar("g")
+    assert app.salvar_fluxo("f", [{"tipo": "gravacao", "nome": "g", "velocidade": 1, "ciclos": 1}]) is None
+    agendar(tipo="fluxo", nome="f")
+    app.abrir_editor("f")
+    em(dispositivo, SEXTA, 8)
+    app.conferir_agendamentos()
+    assert dispositivo.enviadas == []
+    app.fechar_editor()
+    em(dispositivo, SEXTA, 8, 1)
+    app.conferir_agendamentos()
+    assert esperar_fim()[-2:] == [["inicio", None], ["fim", {"agendado": True}]]

@@ -6,6 +6,7 @@ import pytest
 
 import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
+from conftest import fila_de_gravacoes, salvar
 
 PADRAO_GRAVACAO, PADRAO_FLUXO = "ads_click", "account_tree"
 
@@ -56,7 +57,7 @@ def test_gravacao_escolhida_guarda_o_icone_so_em_organizacao_json(app, criar, tm
 
 
 def test_fluxo_novo_com_icone_guarda_em_organizacao_json_e_nao_no_fluxo(app, tmp_path):
-    assert app.salvar_fluxo("f", [item()], None, "mail") is None
+    assert salvar(app, "f", [item()], None, "mail") is None
     assert icone_do_fluxo(app, "f") == "mail"
     assert organizacao(tmp_path) == {"fluxo": {"itens": {"f": {"icone": "mail"}}}}
     assert "icone" not in (tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8")
@@ -71,7 +72,7 @@ def test_icones_continuam_ao_reabrir_o_app(app, criar, dispositivo, tmp_path):
 
 def test_gravacao_e_fluxo_com_o_mesmo_nome_tem_icones_separados(app, criar, tmp_path):
     criar("x")
-    app.salvar_fluxo("x", [item("x")], None, "mail")
+    salvar(app, "x", [item("x")], None, "mail")
     app.renomear("x", "x", "home")
     assert icone_da_gravacao(app, "x") == "home"
     assert icone_do_fluxo(app, "x") == "mail"
@@ -111,19 +112,19 @@ def test_renomear_e_trocar_o_icone_de_uma_vez(app, criar):
 
 def test_editar_fluxo_sem_icone_mantem_o_dele_inclusive_ao_renomear(app, criar_fluxo):
     criar_fluxo("f")
-    app.salvar_fluxo("f", [item()], "f", "mail")
-    assert app.salvar_fluxo("f", [item("h")], "f") is None
+    salvar(app, "f", [item()], "f", "mail")
+    assert salvar(app, "f", [item("h")], "f") is None
     assert icone_do_fluxo(app, "f") == "mail"
-    assert app.salvar_fluxo("F", [item()], "f") is None  # só as maiúsculas
+    assert salvar(app, "F", [item()], "f") is None  # só as maiúsculas
     assert icone_do_fluxo(app, "F") == "mail"
-    assert app.salvar_fluxo("outro", [item()], "F") is None
+    assert salvar(app, "outro", [item()], "F") is None
     assert icone_do_fluxo(app, "outro") == "mail"
 
 
 def test_editar_fluxo_troca_o_icone(app, criar_fluxo):
     criar_fluxo("f")
-    assert app.salvar_fluxo("f", [item()], "f", "mail") is None
-    assert app.salvar_fluxo("f", [item()], "f", PADRAO_FLUXO) is None
+    assert salvar(app, "f", [item()], "f", "mail") is None
+    assert salvar(app, "f", [item()], "f", PADRAO_FLUXO) is None
     assert icone_do_fluxo(app, "f") == PADRAO_FLUXO
 
 
@@ -141,10 +142,10 @@ def test_icone_de_gravacao_excluida_nao_volta_em_outra_com_o_mesmo_nome(app, cri
 
 
 def test_icone_de_fluxo_excluido_nao_volta_em_outro_com_o_mesmo_nome(app, tmp_path):
-    app.salvar_fluxo("f", [item()], None, "mail")
+    salvar(app, "f", [item()], None, "mail")
     assert app.excluir_fluxo("f") is None
     assert "mail" not in json.dumps(organizacao(tmp_path))
-    app.salvar_fluxo("F", [item()])
+    salvar(app, "F", [item()])
     assert icone_do_fluxo(app, "F") == PADRAO_FLUXO
 
 
@@ -157,7 +158,7 @@ def test_sobra_de_icone_de_um_nome_que_sumiu_nao_vale_para_o_item_novo(app, disp
         encoding="utf-8",
     )  # fmt: skip
     gravar_e_salvar(app, dispositivo, "g")
-    app.salvar_fluxo("f", [item()])
+    salvar(app, "f", [item()])
     assert icone_da_gravacao(app, "g") == PADRAO_GRAVACAO
     assert icone_do_fluxo(app, "f") == PADRAO_FLUXO
 
@@ -179,8 +180,8 @@ def test_icone_inexistente_e_recusado_e_nada_muda(app, criar, criar_fluxo, tmp_p
     criar("g")
     criar_fluxo("f")
     assert isinstance(app.renomear("g", "novo", icone), str)
-    assert isinstance(app.salvar_fluxo("f", [item("h")], "f", icone), str)
-    assert isinstance(app.salvar_fluxo("outro", [item()], None, icone), str)
+    assert isinstance(salvar(app, "f", [item("h")], "f", icone), str)
+    assert isinstance(salvar(app, "outro", [item()], None, icone), str)
     assert organizacao(tmp_path) is None
     assert [g["nome"] for g in app.listar()["gravacoes"]] == ["g"]
     assert [f["nome"] for f in app.listar_fluxos()["fluxos"]] == ["f"]
@@ -199,9 +200,9 @@ def test_nome_recusado_nao_aplica_o_icone(app, criar, tmp_path):
 def test_fluxo_recusado_nao_aplica_o_icone(app, criar_fluxo, tmp_path):
     criar_fluxo("f")
     criar_fluxo("outro")
-    assert isinstance(app.salvar_fluxo("outro", [item()], "f", "mail"), str)  # nome repetido
-    assert isinstance(app.salvar_fluxo("f", [], "f", "mail"), str)  # sem gravações
-    assert isinstance(app.salvar_fluxo("f", [item()], "sumiu", "mail"), str)  # original inexistente
+    assert isinstance(salvar(app, "outro", [item()], "f", "mail"), str)  # nome repetido
+    assert isinstance(salvar(app, "f", [], "f", "mail"), str)  # sem gravações
+    assert isinstance(salvar(app, "f", [item()], "sumiu", "mail"), str)  # original inexistente
     assert organizacao(tmp_path) is None
 
 
@@ -215,15 +216,15 @@ def test_se_o_icone_nao_puder_ser_salvo_o_nome_tambem_nao_muda(app, criar, criar
     (tmp_path / "organizacao.json").mkdir()  # nada grava por cima de uma pasta
     assert isinstance(app.renomear("g", "novo", "home"), str)
     assert (tmp_path / "gravacoes" / "g.json").exists() and not (tmp_path / "gravacoes" / "novo.json").exists()
-    assert isinstance(app.salvar_fluxo("f", [item()], None, "mail"), str)
+    assert isinstance(salvar(app, "f", [item()], None, "mail"), str)
     assert not (tmp_path / "fluxos" / "f.json").exists()
 
 
 def test_se_o_icone_nao_puder_ser_salvo_a_edicao_do_fluxo_tambem_nao_vale(app, criar_fluxo, tmp_path):
     criar_fluxo("f", gravacoes=("a",))
     (tmp_path / "organizacao.json").mkdir()
-    assert isinstance(app.salvar_fluxo("novo", [item("b")], "f", "mail"), str)
-    antigo = json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))
+    assert isinstance(salvar(app, "novo", [item("b")], "f", "mail"), str)
+    antigo = fila_de_gravacoes(json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8")))
     assert antigo["gravacoes"] == [item("a")] and not (tmp_path / "fluxos" / "novo.json").exists()
 
 
@@ -263,7 +264,7 @@ def test_chaves_desconhecidas_sao_preservadas_ao_gravar(app, criar, criar_fluxo,
     }
     (tmp_path / "organizacao.json").write_text(json.dumps(original), encoding="utf-8")
     assert app.renomear("g", "h", "home") is None
-    assert app.salvar_fluxo("f", [item()], "f", "mail") is None
+    assert salvar(app, "f", [item()], "f", "mail") is None
     esperado = {
         "versao": 3,
         "gravacao": {"particoes": ["Casa"], "itens": {"h": {"particao": "Casa", "extra": [1], "icone": "home"}, "outra": {"icone": "mail"}}},
@@ -285,8 +286,8 @@ def test_nao_cria_organizacao_json_sem_necessidade(app, criar, tmp_path):
     criar("g")
     app.renomear("g", "h")
     app.excluir("h")
-    app.salvar_fluxo("f", [item()])
-    app.salvar_fluxo("f", [item()], "f")
+    salvar(app, "f", [item()])
+    salvar(app, "f", [item()], "f")
     app.excluir_fluxo("f")
     assert organizacao(tmp_path) is None
 
@@ -313,7 +314,7 @@ def test_arquivo_de_icones_danificado_nao_impede_o_app(dispositivo, criar, tmp_p
     assert app.icones() == {"nomes": [], "termos": {}}
     assert icone_da_gravacao(app, "g") == PADRAO_GRAVACAO
     assert app.renomear("g", "h") is None
-    assert app.salvar_fluxo("f", [item("h")]) is None
+    assert salvar(app, "f", [item("h")]) is None
 
 
 def test_organizacao_em_uso_por_outro_programa_nao_e_apagada(app, criar, tmp_path, monkeypatch):

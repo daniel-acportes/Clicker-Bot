@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from test_tela_agendamentos import abrir_agenda, abrir_edicao, abrir_novo, cartoes, dados, escolher  # noqa: F401 (fixture)
-from test_tela_fluxos import abrir_edicao as abrir_edicao_de_fluxo, abrir_fluxos, esperar_envios, popup, tile
+from test_tela_fluxos import abrir_fluxos, esperar_envios, popup, tile
 
 
 def campos(modal):
@@ -131,14 +131,15 @@ def test_popup_do_fluxo_tem_tempo_e_salva_na_repeticao(abrir_parado, criar, cria
         expect(campo).to_have_value(valor)
 
 
-def test_o_ciclo_de_cada_gravacao_do_fluxo_nao_ganha_a_opcao_de_tempo(abrir_parado, criar, criar_fluxo):
+def test_o_ciclo_de_cada_gravacao_do_fluxo_nao_ganha_a_opcao_de_tempo(abrir_editor, criar, criar_fluxo):
     criar("a")
     criar_fluxo("F", gravacoes=("a",))
-    pagina = abrir_fluxos(abrir_parado)
-    modal = abrir_edicao_de_fluxo(pagina, "F")
-    expect(modal).to_be_visible()
-    expect(modal.get_by_label("Tempo")).to_have_count(0)
-    expect(modal.get_by_text("Tempo", exact=False)).to_have_count(0)
+    pagina = abrir_editor("F")
+    pagina.locator("#fila .selecionar-bloco").click()
+    painel = pagina.get_by_role("complementary", name="Configurar o bloco")
+    expect(painel).to_be_visible()
+    expect(painel.get_by_label("Tempo")).to_have_count(0)
+    expect(painel.get_by_text("Tempo", exact=False)).to_have_count(0)
 
 
 # ---- agendamento ----

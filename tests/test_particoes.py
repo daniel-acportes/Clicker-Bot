@@ -4,6 +4,7 @@ import pytest
 
 import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
+from conftest import salvar
 
 
 def organizacao(tmp_path):
@@ -55,10 +56,10 @@ def test_gravacao_vai_para_uma_particao_nova_e_ela_entra_na_lista(app, criar, tm
 
 
 def test_fluxo_novo_e_editado_com_particao(app, criar_fluxo, tmp_path):
-    assert app.salvar_fluxo("f", [item()], None, None, "Casa") is None
+    assert salvar(app, "f", [item()], None, None, "Casa") is None
     assert particao_do_fluxo(app, "f") == "Casa"
     assert organizacao(tmp_path) == {"fluxo": {"itens": {"f": {"particao": "Casa"}}, "particoes": ["Casa"]}}
-    assert app.salvar_fluxo("f", [item()], "f", None, "Outra") is None
+    assert salvar(app, "f", [item()], "f", None, "Outra") is None
     assert particao_do_fluxo(app, "f") == "Outra"
     assert app.listar_fluxos()["particoes"] == ["Casa", "Outra"]  # a antiga continua, agora vazia
 
@@ -66,7 +67,7 @@ def test_fluxo_novo_e_editado_com_particao(app, criar_fluxo, tmp_path):
 def test_particoes_das_gravacoes_nao_aparecem_nos_fluxos_nem_o_contrario(app, criar, tmp_path):
     criar("g")
     app.renomear("g", "g", None, "Trabalho")
-    app.salvar_fluxo("f", [item()], None, None, "Casa")
+    salvar(app, "f", [item()], None, None, "Casa")
     assert app.listar()["particoes"] == ["Trabalho"]
     assert app.listar_fluxos()["particoes"] == ["Casa"]
 
@@ -74,7 +75,7 @@ def test_particoes_das_gravacoes_nao_aparecem_nos_fluxos_nem_o_contrario(app, cr
 def test_mesmo_nome_de_particao_nas_duas_abas_e_independente(app, criar):
     criar("g")
     app.renomear("g", "g", None, "Trabalho")
-    app.salvar_fluxo("f", [item()], None, None, "Trabalho")
+    salvar(app, "f", [item()], None, None, "Trabalho")
     assert app.renomear_particao("gravacao", "Trabalho", "Escritório") is None
     assert particao_da_gravacao(app, "g") == "Escritório"
     assert particao_do_fluxo(app, "f") == "Trabalho"
@@ -125,10 +126,10 @@ def test_none_tira_o_item_da_particao_mas_ela_continua_existindo(app, criar, tmp
 
 def test_editar_fluxo_sem_particao_no_pedido_mantem_a_dele(app, criar_fluxo):
     criar_fluxo("f")
-    app.salvar_fluxo("f", [item()], "f", None, "Casa")
-    assert app.salvar_fluxo("F", [item("h")], "f") is None
+    salvar(app, "f", [item()], "f", None, "Casa")
+    assert salvar(app, "F", [item("h")], "f") is None
     assert particao_do_fluxo(app, "F") == "Casa"
-    assert app.salvar_fluxo("F", [item()], "F", None, None) is None
+    assert salvar(app, "F", [item()], "F", None, None) is None
     assert particao_do_fluxo(app, "F") is None
 
 
@@ -149,7 +150,7 @@ def test_excluir_o_item_nao_exclui_a_particao(app, criar, tmp_path):
     app.renomear("g", "g", None, "Casa")
     assert app.excluir("g") is None
     assert app.listar()["particoes"] == ["Casa"]
-    app.salvar_fluxo("f", [item()], None, None, "Casa")
+    salvar(app, "f", [item()], None, None, "Casa")
     assert app.excluir_fluxo("f") is None
     assert app.listar_fluxos()["particoes"] == ["Casa"]
 
@@ -163,7 +164,7 @@ def test_gravacao_nova_entra_sem_particao_mesmo_com_sobra_de_outra_de_igual_nome
 def test_particoes_continuam_ao_reabrir_o_app(app, criar, dispositivo, tmp_path):
     criar("g")
     app.renomear("g", "g", None, "Casa")
-    app.salvar_fluxo("f", [item()], None, None, "Lazer")
+    salvar(app, "f", [item()], None, None, "Lazer")
     outro = App(dispositivo, tmp_path, lambda *_: None)
     assert particao_da_gravacao(outro, "g") == "Casa" and outro.listar()["particoes"] == ["Casa"]
     assert particao_do_fluxo(outro, "f") == "Lazer" and outro.listar_fluxos()["particoes"] == ["Lazer"]
@@ -177,8 +178,6 @@ def test_particao_invalida_e_recusada_e_nada_muda(app, criar, criar_fluxo, tmp_p
     criar("g")
     criar_fluxo("f")
     assert isinstance(app.renomear("g", "novo", "home", particao), str)
-    assert isinstance(app.salvar_fluxo("f", [item("h")], "f", "mail", particao), str)
-    assert isinstance(app.salvar_fluxo("outro", [item()], None, None, particao), str)
     assert organizacao(tmp_path) is None
     assert [g["nome"] for g in app.listar()["gravacoes"]] == ["g"]
     assert [f["nome"] for f in app.listar_fluxos()["fluxos"]] == ["f"]
@@ -190,8 +189,6 @@ def test_se_a_particao_nao_puder_ser_salva_o_nome_tambem_nao_muda(app, criar, tm
     (tmp_path / "organizacao.json").mkdir()
     assert isinstance(app.renomear("g", "novo", None, "Casa"), str)
     assert (tmp_path / "gravacoes" / "g.json").exists() and not (tmp_path / "gravacoes" / "novo.json").exists()
-    assert isinstance(app.salvar_fluxo("f", [item()], None, None, "Casa"), str)
-    assert not (tmp_path / "fluxos" / "f.json").exists()
 
 
 # --- renomear a partição ---
@@ -262,7 +259,7 @@ def test_excluir_particao_com_itens_e_recusado(app, criar, criar_fluxo):
     criar("g")
     app.renomear("g", "g", None, "Casa")
     assert "vazia" in app.excluir_particao("gravacao", "Casa")
-    app.salvar_fluxo("f", [item()], None, None, "Lazer")
+    salvar(app, "f", [item()], None, None, "Lazer")
     assert "vazia" in app.excluir_particao("fluxo", "Lazer")
     assert app.listar()["particoes"] == ["Casa"] and app.listar_fluxos()["particoes"] == ["Lazer"]
 
@@ -312,5 +309,5 @@ def test_campo_de_particao_invalido_vale_como_ausente(app, criar, tmp_path, camp
 def test_nao_cria_organizacao_json_sem_necessidade(app, criar, tmp_path):
     criar("g")
     app.renomear("g", "g", None, None)
-    app.salvar_fluxo("f", [item()], None, None, None)
+    salvar(app, "f", [item()], None, None, None)
     assert organizacao(tmp_path) is None

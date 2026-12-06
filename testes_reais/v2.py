@@ -28,6 +28,14 @@ def teste():
         clicar('[data-aba=fluxos][role=tab]')
         confere('salvou',[g['nome'] for g in json.loads((pasta/'fluxos'/'f.json').read_text(encoding='utf8'))['blocos']]==['um','dois'])
         clicar('#lista-fluxos .selecionar'); confere('selecionou',app.listar_fluxos()['selecionado']=='f')
+        app.abrir_editor('f'); time.sleep(4); ed=webview.windows[-1] if len(webview.windows)>1 else None
+        confere('o editor abre numa segunda janela maximizada',ed is not None and bool(lib.u.IsZoomed(ed.native.Handle.ToInt32())))
+        confere('o editor mostra os blocos do fluxo',ed is not None and ed.evaluate_js("document.querySelectorAll('.cartao').length")==2)
+        app.abrir_editor(); time.sleep(1); confere('pedir outro editor não abre outra janela',len(webview.windows)==2)
+        if ed:
+            r=lib.w.RECT(); lib.u.GetWindowRect(ed.native.Handle.ToInt32(),ctypes.byref(r)); lib.clique(r.right-25,r.top+22); time.sleep(2)
+        confere('o × fecha o editor sem alterações',len(webview.windows)==1 and not app.editor_aberto())
+        lib.focar(h)
         arq=lib.SAIDA+'/alvo.txt'; alvo=lib.abrir_alvo(arq); lib.toque(F9); time.sleep(2.5); t=lib.ler(arq)[0]; alvo.kill(); confere('F9 executa o fluxo em ordem',t=='ab',repr(t))
         time.sleep(1); clicar('[data-aba=gravacoes][role=tab]'); x,y=ponto('#lista .selecionar',1); lib.u.SetCursorPos(x,y); time.sleep(.1); mouse(8); mouse(16); time.sleep(1)
         clicar('[data-acao=editar]'); clicar('#editar .regravar'); time.sleep(.7); confere('regravar minimiza e grava',bool(lib.u.IsIconic(h)) and app._etapas is not None)

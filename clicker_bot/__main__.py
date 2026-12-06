@@ -209,7 +209,8 @@ def gerir_editor(acao):
 def ao_fechar_editor(window):
     """O × do editor: a página decide se pergunta sobre as alterações e, quando for o caso, pede o fechamento ao App."""
     if app.editor_aberto() and not saindo:
-        window.run_js("pedirFechar()")
+        # o closing roda na thread da janela e o run_js espera por ela: chamado daqui, trava
+        Thread(target=window.run_js, args=("pedirFechar()",), daemon=True).start()
         return False
 
 

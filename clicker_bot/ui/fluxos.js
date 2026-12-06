@@ -224,16 +224,10 @@ listaItens.addEventListener("keydown", (evento) => {
 
 /* gravações oferecidas: busca por nome e filtro de partição só escondem opções, nunca mexem no fluxo */
 const buscaSalvas = $("#busca-salvas input"), filtroSalvas = $("#busca-salvas select");
-const SEM_PARTICAO = " sem"; // nenhum nome de partição começa com espaço
 let ofertas = []; // [{ opcao, nome (sem acento), particao }]
 
 function filtrarSalvas() {
-  const q = semAcento(buscaSalvas.value.trim()), p = filtroSalvas.value;
-  let achou = false;
-  for (const o of ofertas) {
-    o.opcao.hidden = !(o.nome.includes(q) && (!p || (p === SEM_PARTICAO ? !o.particao : o.particao === p)));
-    achou ||= !o.opcao.hidden;
-  }
+  const achou = filtrarOfertas(ofertas, buscaSalvas.value, filtroSalvas.value);
   $("#sem-resultado").hidden = achou || !ofertas.length;
 }
 

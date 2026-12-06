@@ -3,6 +3,7 @@ import math
 import os
 import re
 import shutil
+import zipfile
 from contextlib import suppress
 from copy import deepcopy
 from datetime import timedelta
@@ -43,6 +44,8 @@ AVISO_FINAL = timedelta(seconds=30)  # o segundo aviso, e quanto um atrasado esp
 TOLERANCIA = timedelta(seconds=5)  # atraso do próprio relógio de 1 s: não é atraso
 MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
+VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
+EXTENSAO = ".clicker"
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}
 
@@ -324,11 +327,11 @@ class App:
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False.
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen):
-        self._instalar, self._abrir_url = instalar, abrir_url
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None):
+        self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
         self._versao_nova, self._baixando, self._fechando = None, False, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
@@ -1038,6 +1041,54 @@ class App:
             if self._selecao == ("fluxo", nome):
                 self._selecao = None
             return erro
+
+    def exportar(self, nome, gravacoes, fluxos):
+        """Salva num `.clicker` (zip) as gravações e os fluxos marcados, mais as gravações dos fluxos. Devolve {"erro"}, {"salvo": nome do
+        arquivo} ou {} se o usuário cancelou a janela de salvar. Formato: exportacao.json ({"versao", "nome"}), gravacoes/<nome>.json e fluxos/<nome>.json."""
+        nome = nome.strip() if isinstance(nome, str) else ""
+        if motivo := motivo_do_nome(nome, "a exportação"):
+            return {"erro": motivo}
+        if not all(isinstance(lista, list) and all(isinstance(n, str) for n in lista) for lista in (gravacoes, fluxos)):
+            return {"erro": "Marque ao menos uma gravação ou um fluxo."}
+        if not gravacoes and not fluxos:
+            return {"erro": "Marque ao menos uma gravação ou um fluxo."}
+        dados_dos_fluxos, dados_das_gravacoes, escolhidas = {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome
+        lendo = None
+        try:
+            for n in fluxos:
+                lendo = n
+                arquivo = self._arquivo(n, self._fluxos)
+                dados_dos_fluxos[n] = arquivo.read_bytes()
+                for item in ler_fluxo(arquivo)["gravacoes"]:
+                    escolhidas.setdefault(item["nome"].casefold(), item["nome"])
+            for n in gravacoes:
+                escolhidas.setdefault(n.casefold(), n)
+            for n in escolhidas.values():
+                lendo = n
+                arquivo = self._arquivo(n)
+                ler(arquivo)
+                dados_das_gravacoes[n] = arquivo.read_bytes()
+        except (AttributeError, *ERROS_DE_LEITURA):  # AttributeError: nome que não serve para arquivo
+            return {"erro": f"Não foi possível ler {lendo} para exportar."}
+        caminho = self._escolher_arquivo("salvar", f"{nome}{EXTENSAO}")
+        if not caminho:
+            return {}
+        caminho = Path(caminho)
+        if caminho.suffix.lower() != EXTENSAO:
+            caminho = caminho.with_name(caminho.name + EXTENSAO)
+        temporario = caminho.with_name(caminho.name + ".tmp")
+        try:
+            with zipfile.ZipFile(temporario, "w", zipfile.ZIP_DEFLATED) as zip:
+                zip.writestr("exportacao.json", json.dumps({"versao": VERSAO_DA_EXPORTACAO, "nome": nome}, indent=1))
+                for pasta, itens in (("gravacoes", dados_das_gravacoes), ("fluxos", dados_dos_fluxos)):
+                    for n, dados in itens.items():
+                        zip.writestr(f"{pasta}/{n}.json", dados)
+            os.replace(temporario, caminho)
+        except OSError:
+            with suppress(OSError):
+                temporario.unlink()
+            return {"erro": "Não foi possível salvar o arquivo. Escolha outro lugar."}
+        return {"salvo": caminho.name}
 
     def criar_particao(self, tipo, nome):
         """Cria uma partição vazia no fim das partições de `tipo`. Devolve o motivo, se for recusado."""

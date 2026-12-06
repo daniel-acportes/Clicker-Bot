@@ -44,6 +44,19 @@ const LOTE = 84; // múltiplo das 7 colunas
 let catalogo = null; // { ordem: nomes (os mais comuns primeiro), termos: nome -> palavras em português sem acento }
 const semAcento = (texto) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/* busca por nome e filtro de partição das listas de opções (montador de fluxo e exportação): só escondem opções */
+const SEM_PARTICAO = " sem"; // nenhum nome de partição começa com espaço
+/** Mostra só as `ofertas` ({ opcao, nome (sem acento), particao }) que servem à busca e à partição; devolve se sobrou alguma. */
+function filtrarOfertas(ofertas, busca, particao) {
+  const q = semAcento(busca.trim());
+  let achou = false;
+  for (const o of ofertas) {
+    o.opcao.hidden = !(o.nome.includes(q) && (!particao || (particao === SEM_PARTICAO ? !o.particao : o.particao === particao)));
+    achou ||= !o.opcao.hidden;
+  }
+  return achou;
+}
+
 async function catalogoDeIcones() {
   if (!catalogo) {
     const { nomes, termos } = await api().icones();

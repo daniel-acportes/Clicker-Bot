@@ -35,7 +35,28 @@ for (const botao of modalAtalhos.querySelectorAll(".escolha")) {
     }
   };
 }
-$("#abrir-atalhos").onclick = () => abrir(modalAtalhos);
+/* gravar em outra resolução */
+const campoGravarEm = modalAtalhos.querySelector("[name=gravar-em]");
+const valorDoModo = (modo) => modo.join("x");
+
+async function mostrarGravarEm() {
+  const { escolha, modos } = await api().gravar_em();
+  campoGravarEm.replaceChildren(new Option("Resolução atual", ""), ...modos.map((m) => new Option(`${m[0]}×${m[1]}`, valorDoModo(m))));
+  campoGravarEm.value = escolha ? valorDoModo(escolha) : "";
+  campoGravarEm.disabled = !modos.length;
+}
+
+campoGravarEm.onchange = async () => {
+  const modo = campoGravarEm.value ? campoGravarEm.value.split("x").map(Number) : null;
+  const motivo = await api().salvar_gravar_em(modo);
+  if (motivo) recusar(modalAtalhos, motivo);
+  mostrarGravarEm();
+};
+
+$("#abrir-atalhos").onclick = async () => {
+  await mostrarGravarEm(); // os modos podem ter mudado desde a última vez
+  abrir(modalAtalhos);
+};
 modalAtalhos.addEventListener("close", cancelarEscolha);
 addEventListener("blur", cancelarEscolha);
 
@@ -227,6 +248,7 @@ function aoNotificar(evento, dados) {
   if (evento === "agendamento") mostrarAviso(dados);
   if (evento === "inicio" && $("#ajustes").open) $("#ajustes").close(""); // a seleção pode mudar
   if (evento === "aviso") avisar(dados);
+  if (evento === "ponto") perguntarPonto(dados);
   if (evento === "fim" && dados.aviso) avisar(dados.aviso);
   if (evento === "fim" && abaAtual === "historico") carregarHistorico(posicoes(listaHistorico));
   if (evento === "fim" && dados.agendado) carregarAgendamentos(posicoes($("#lista-agendamentos")));

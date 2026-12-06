@@ -44,6 +44,19 @@ const LOTE = 84; // múltiplo das 7 colunas
 let catalogo = null; // { ordem: nomes (os mais comuns primeiro), termos: nome -> palavras em português sem acento }
 const semAcento = (texto) => texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/* busca por nome e filtro de partição das listas de opções (montador de fluxo e exportação): só escondem opções */
+const SEM_PARTICAO = " sem"; // nenhum nome de partição começa com espaço
+/** Mostra só as `ofertas` ({ opcao, nome (sem acento), particao }) que servem à busca e à partição; devolve se sobrou alguma. */
+function filtrarOfertas(ofertas, busca, particao) {
+  const q = semAcento(busca.trim());
+  let achou = false;
+  for (const o of ofertas) {
+    o.opcao.hidden = !(o.nome.includes(q) && (!particao || (particao === SEM_PARTICAO ? !o.particao : o.particao === particao)));
+    achou ||= !o.opcao.hidden;
+  }
+  return achou;
+}
+
 async function catalogoDeIcones() {
   if (!catalogo) {
     const { nomes, termos } = await api().icones();
@@ -287,6 +300,17 @@ document.addEventListener("pointerdown", (evento) => {
 }, true);
 addEventListener("resize", () => fecharMenu());
 
+/** Tempo de execução: os campos horas, minutos e segundos de `form` em segundos. Vazio, quebrado ou fora do limite vira 0, que o App recusa. */
+function tempoDe({ horas, minutos, segundos }) {
+  const [h, m, s] = [horas, minutos, segundos].map((campo) => (campo.value === "" ? NaN : Number(campo.value)));
+  const dentro = (n, maximo) => Number.isInteger(n) && n >= 0 && n <= maximo;
+  return dentro(h, 23) && dentro(m, 59) && dentro(s, 59) ? h * 3600 + m * 60 + s : 0;
+}
+
+function mostrarTempo({ horas, minutos, segundos }, total) {
+  [horas.value, minutos.value, segundos.value] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+}
+
 function formatarDuracao(segundos) {
   const total = Math.round(segundos);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -359,8 +383,10 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
     item.querySelector(".detalhes").textContent = detalhes;
     if (antes?.has(nome)) item.style.animation = "none";
     prepararMenu(item);
+    prepararArrasto(item, item.querySelector(".selecionar"), tipo, "item");
     item.querySelector(".selecionar").onclick = () => {
       if (pressaoLonga) return void (pressaoLonga = false);
+      if (arrastouAgora()) return;
       return aoSelecionar(item);
     };
     return item;
@@ -369,9 +395,12 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
   const avulsos = dentro("");
   const ordem = [...particoes.filter((p) => dentro(p).length), ...particoes.filter((p) => !dentro(p).length)];
   const secoes = ordem.map((nome) => criarSecao(tipo, nome, dentro(nome)));
-  const partes = avulsos.length || !particoes.length ? [Object.assign(document.createElement("div"), { className: "itens" })] : [];
+  // com partições, a zona dos sem partição existe mesmo vazia: é onde se solta um item para tirá-lo de uma partição
+  const partes = [Object.assign(document.createElement("div"), { className: "itens sem-particao" })];
   partes[0]?.append(...avulsos);
   lista.replaceChildren(...partes, ...secoes);
+  const mais = lista.nextElementSibling; // uma partição em criação some com a lista remontada: o "+" volta
+  if (mais?.classList.contains("mais-particao")) mais.hidden = false;
   montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
   if (antes) deslizar(lista, antes);
 }
@@ -383,7 +412,8 @@ function criarSecao(tipo, nome, tiles) {
   secao.classList.toggle("vazia", !tiles.length);
   secao.querySelector(".texto").textContent = nome;
   renomear.setAttribute("aria-label", `Renomear partição ${nome}`);
-  renomear.onclick = () => renomearParticao(tipo, nome);
+  renomear.onclick = () => arrastouAgora() || renomearParticao(tipo, nome);
+  prepararArrasto(secao, renomear, tipo, "particao");
   if (tiles.length) {
     secao.querySelector(".itens").append(...tiles);
     secao.querySelector(".convite-particao").remove();
@@ -488,6 +518,62 @@ async function renomearParticao(tipo, nome) {
   const lista = tipo === "gravacao" ? "#lista" : "#lista-fluxos";
   await (tipo === "gravacao" ? carregar : carregarFluxos)(posicoes($(lista)));
   $(`${lista} .particao[data-particao="${CSS.escape(modalParticao.dataset.novo)}"] .renomear-particao`)?.focus({ preventScroll: true });
+}
+
+/** O "+" das abas: uma partição aberta logo abaixo das outras, com o nome em edição. Sem nome, é descartada. */
+for (const botao of document.querySelectorAll(".mais-particao")) botao.onclick = () => novaParticao(botao);
+
+function novaParticao(botao) {
+  const tipo = botao.dataset.tipo, lista = botao.previousElementSibling;
+  const secao = Object.assign(document.createElement("section"), { className: "particao criando" });
+  secao.innerHTML = `<h2 class="titulo-particao"><input class="nome-particao" maxlength="40" autocomplete="off"
+    aria-label="Nome da nova partição" placeholder="Nome da partição"></h2><p class="erro" role="alert" hidden></p>`;
+  const campo = secao.querySelector("input"), erro = secao.querySelector(".erro");
+  let ocupado = false;
+  const fechar = async (focar) => {
+    botao.hidden = false;
+    await sumir(secao);
+    if (focar) botao.focus({ preventScroll: true });
+  };
+  const confirmar = async () => {
+    if (ocupado || !secao.isConnected) return;
+    const nome = campo.value.trim();
+    if (!nome) return fechar(document.activeElement === campo);
+    ocupado = true;
+    const motivo = await api().criar_particao(tipo, nome);
+    ocupado = false;
+    if (motivo) {
+      erro.textContent = motivo;
+      erro.hidden = false;
+      secao.animate({ translate: ["0", "-9px", "8px", "-5px", "3px", "0"] }, { duration: semMovimento.matches ? 0 : 400 });
+      campo.focus();
+      campo.select();
+      secao.scrollIntoView({ block: "center" });
+      return;
+    }
+    secao.remove();
+    botao.hidden = false;
+    await (tipo === "gravacao" ? carregar : carregarFluxos)(posicoes(lista));
+    lista.querySelector(`.particao[data-particao="${CSS.escape(nome)}"] .renomear-particao`)?.focus({ preventScroll: true });
+  };
+  campo.onkeydown = (evento) => {
+    if (evento.key === "Enter") { evento.preventDefault(); confirmar(); }
+    else if (evento.key === "Escape") { evento.preventDefault(); campo.value = ""; fechar(true); }
+  };
+  campo.oninput = () => (erro.hidden = true);
+  campo.onblur = () => setTimeout(() => { if (document.activeElement !== campo) confirmar(); });
+  botao.hidden = true;
+  lista.append(secao);
+  campo.focus();
+  secao.scrollIntoView({ block: "center" });
+}
+
+/** Anima a saída de um elemento antes de tirá-lo (DESIGN.md §2: tudo que entra anima a saída). */
+async function sumir(elemento) {
+  if (!semMovimento.matches) {
+    await elemento.animate({ opacity: [1, 0], transform: ["none", "translateY(10px) scale(.96)"] }, { duration: 220, easing: "ease-in" }).finished.catch(() => {});
+  }
+  elemento.remove();
 }
 
 formParticao.onsubmit = async (evento) => {

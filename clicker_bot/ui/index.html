@@ -20,12 +20,14 @@
       <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
       <nav class="trilha" id="trilha-gravacoes" aria-label="Partições das gravações" hidden></nav>
       <div id="lista" data-itens=".gravacao"></div>
+      <button type="button" class="mais-particao" data-tipo="gravacao" aria-label="Nova partição"><span class="icone" aria-hidden="true">add</span><span class="rotulo" aria-hidden="true">Nova partição</span></button>
     </section>
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
       <div id="lista-fluxos" data-itens=".gravacao"></div>
+      <button type="button" class="mais-particao" data-tipo="fluxo" aria-label="Nova partição"><span class="icone" aria-hidden="true">add</span><span class="rotulo" aria-hidden="true">Nova partição</span></button>
     </section>
     <section id="aba-agendamentos" role="tabpanel" aria-labelledby="botao-agendamentos" hidden>
       <h1>Agendamentos</h1>
@@ -66,6 +68,8 @@
   </dialog>
   <div id="opcoes"> <!-- depois da lista: o Tab chega primeiro nas gravações -->
     <button type="button" id="abrir-atualizacao" class="redondo icone" aria-label="Atualizar o app" aria-haspopup="dialog" hidden>system_update_alt</button>
+    <button type="button" id="abrir-importar" class="redondo icone" aria-label="Importar">file_open</button>
+    <button type="button" id="abrir-exportar" class="redondo icone" aria-label="Exportar" aria-haspopup="dialog">ios_share</button>
     <button type="button" id="abrir-temas" class="redondo icone" aria-label="Temas" aria-haspopup="dialog">palette</button>
     <button type="button" id="abrir-atalhos" class="redondo icone" aria-label="Atalhos" aria-haspopup="dialog">keyboard</button>
   </div>
@@ -87,7 +91,7 @@
     <button id="executar" class="flutuante" aria-label="Executar" aria-describedby="sobre-executar">
       <span class="rotulo" id="sobre-executar">
         <strong>Executar <span class="tecla"></span></strong>
-        Escolha a velocidade e os ciclos da gravação selecionada, ou a repetição do fluxo, antes de começar.
+        Escolha a velocidade e os ciclos ou o tempo da gravação selecionada, ou a repetição ou o tempo do fluxo, antes de começar.
       </span>
       <span class="face"><span class="icone" aria-hidden="true">play_arrow</span></span>
     </button>
@@ -158,8 +162,19 @@
             <span class="icone" aria-hidden="true">all_inclusive</span>Até parar</label>
           <label><input type="radio" name="modo" value="numero">
             <span class="icone" aria-hidden="true">tag</span>Quantidade</label>
+          <label><input type="radio" name="modo" value="tempo">
+            <span class="icone" aria-hidden="true">timer</span>Tempo</label>
         </div>
       </fieldset>
+      <div class="limite" inert>
+        <div>
+          <div class="hms">
+            <label>Horas<input type="number" name="horas" min="0" max="23" step="1" inputmode="numeric"></label>
+            <label>Minutos<input type="number" name="minutos" min="0" max="59" step="1" inputmode="numeric"></label>
+            <label>Segundos<input type="number" name="segundos" min="0" max="59" step="1" inputmode="numeric"></label>
+          </div>
+        </div>
+      </div>
       <div class="ciclos" inert>
         <div>
           <label><span class="rotulo-ciclos">Quantidade de ciclos</span><input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
@@ -199,6 +214,23 @@
       <p>A gravação <strong class="alvo"></strong> será substituída pela que você acabou de fazer e não poderá ser recuperada.</p>
       <p class="dica">O nome, a velocidade e os ciclos continuam os mesmos.</p>
       <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar" autofocus>Cancelar</button>
+        <button class="botao principal">Substituir</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="substituir-importacao" class="perigo" aria-labelledby="titulo-substituir-importacao">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">file_open</span>
+        <h2 id="titulo-substituir-importacao">Substituir ao importar</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Estes itens já existem e serão substituídos pelos do arquivo. Os antigos não poderão ser recuperados.</p>
+      <ul class="conflitos"></ul>
+      <p class="dica">Fluxos e agendamentos que usavam esses nomes passam a usar os importados. O histórico fica.</p>
       <footer>
         <button type="button" class="botao cancelar" autofocus>Cancelar</button>
         <button class="botao principal">Substituir</button>
@@ -306,6 +338,42 @@
     </form>
   </dialog>
 
+  <dialog id="exportar" aria-labelledby="titulo-exportar">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">ios_share</span>
+        <h2 id="titulo-exportar">Exportar</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel">
+        <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Rotinas da loja"></label>
+        <div class="busca-salvas" hidden>
+          <input type="search" name="busca" aria-label="Buscar" placeholder="Buscar…" autocomplete="off" spellcheck="false">
+          <span class="escolha-particao" hidden><select name="filtro" aria-label="Filtrar por partição"></select></span>
+        </div>
+        <fieldset class="grupo-gravacoes">
+          <legend>Gravações</legend>
+          <div class="salvas rolavel" data-tipo="gravacao"></div>
+        </fieldset>
+        <fieldset class="grupo-fluxos">
+          <legend>Fluxos</legend>
+          <div class="salvas rolavel" data-tipo="fluxo"></div>
+        </fieldset>
+        <div class="sem-resultado" hidden>
+          <p class="dica">Nada encontrado.</p>
+          <button type="button" class="botao limpar-busca">Limpar busca</button>
+        </div>
+        <p class="dica sem-itens" hidden>Nenhuma gravação nem fluxo salvo ainda. Grave a primeira na aba Gravações e volte aqui.</p>
+        <p class="dica">Um fluxo leva junto as gravações dele.</p>
+      </div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Exportar</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="agendamento" aria-labelledby="titulo-agendamento">
     <form method="dialog" novalidate>
       <header>
@@ -352,17 +420,46 @@
           <div class="salvas rolavel alvos" role="group" aria-label="O que executar"></div>
           <p class="dica sem-alvos" hidden></p>
         </fieldset>
+        <fieldset>
+          <legend>Repetição</legend>
+          <div class="segmentado">
+            <label><input type="radio" name="medida" value="quantidade" checked>
+              <span class="icone" aria-hidden="true">tag</span>Quantidade</label>
+            <label><input type="radio" name="medida" value="tempo">
+              <span class="icone" aria-hidden="true">timer</span>Tempo</label>
+          </div>
+        </fieldset>
+        <div class="hms tempo-agenda" hidden>
+          <label>Horas<input type="number" name="horas" min="0" max="23" step="1" inputmode="numeric"></label>
+          <label>Minutos<input type="number" name="minutos" min="0" max="59" step="1" inputmode="numeric"></label>
+          <label>Segundos<input type="number" name="segundos" min="0" max="59" step="1" inputmode="numeric"></label>
+        </div>
         <div class="duas">
-          <label>Repetições<input type="number" name="repeticoes" min="1" max="99" step="1" inputmode="numeric"></label>
+          <label class="quantidade">Repetições<input type="number" name="repeticoes" min="1" max="99" step="1" inputmode="numeric"></label>
           <label>Aviso (min antes)<input type="number" name="antecedencia" min="0" max="60" step="1" inputmode="numeric"></label>
         </div>
-        <p class="dica">As repetições valem no lugar dos ciclos da gravação ou da repetição do fluxo. Com aviso 0, nada é avisado antes.</p>
+        <p class="dica">As repetições ou o tempo valem no lugar dos ciclos da gravação ou da repetição do fluxo. Com aviso 0, nada é avisado antes.</p>
       </div>
       <p class="erro" role="alert" hidden></p>
       <footer>
         <button type="button" class="botao excluir-agendamento"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
         <button type="button" class="botao cancelar">Cancelar</button>
         <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="parada" aria-labelledby="titulo-parada">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">history</span>
+        <h2 id="titulo-parada">Fluxo interrompido</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="pergunta"></p>
+      <footer>
+        <button class="botao" value="comeco">Do começo</button>
+        <button class="botao principal continuar" value="continuar" autofocus></button>
       </footer>
     </form>
   </dialog>
@@ -475,6 +572,12 @@
       </div>
       <p id="dica-avancar" class="dica">Avançar vale durante um fluxo: encerra a gravação atual e segue para a próxima.</p>
       <p class="dica">Clique em um atalho e aperte a nova combinação. Teclas de texto precisam de Ctrl ou Alt.</p>
+      <div class="seletor-particao gravar-em">
+        <label>Gravar em
+          <span class="escolha-particao"><select name="gravar-em"></select></span>
+        </label>
+        <p class="dica">Para montar gravações para um PC de outra tela. A tela muda enquanto grava e volta ao terminar. Só com um monitor.</p>
+      </div>
       <p class="erro" role="alert" hidden></p>
       <footer>
         <button type="button" class="botao principal cancelar">Fechar</button>
@@ -569,7 +672,7 @@
         <button type="button" class="renomear-particao"><span class="texto"></span><span class="icone" aria-hidden="true">edit</span></button>
       </h2>
       <div class="itens"></div>
-      <p class="dica convite-particao">Nada aqui. Escolha esta partição ao editar um item.</p>
+      <p class="dica convite-particao">Nada aqui. Arraste um item para cá.</p>
       <button type="button" class="excluir-particao icone">delete</button>
     </section>
   </template>
@@ -643,8 +746,11 @@
   </template>
   <!-- um escopo só: o comum.js vem antes e o app.js, que junta as abas, por último -->
   <script src="comum.js"></script>
+  <script src="arrastar.js"></script>
   <script src="gravacoes.js"></script>
   <script src="fluxos.js"></script>
+  <script src="exportar.js"></script>
+  <script src="importar.js"></script>
   <script src="agendamentos.js"></script>
   <script src="historico.js"></script>
   <script src="temas.js"></script>

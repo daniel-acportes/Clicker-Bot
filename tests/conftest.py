@@ -29,6 +29,12 @@ class DispositivoFalso:
     def __init__(self):
         self.relogio = 100.0
         self.tela = [1920, 1080]
+        self.aceitos = None  # modos que o monitor aceita; None: só a resolução atual
+        self.monitores_ligados = 1
+        self.escala_atual = 100  # a escala do Windows, em %
+        self.trocas = []  # (resolução ou "restaurar", quantas etapas já tinham sido enviadas)
+        self.original = None  # a resolução de antes da primeira troca
+        self.falhar_na_troca = False
         self.ao_capturar = None
         self.enviadas = []  # (instante, etapa)
         self.travar_a_partir_de = None  # instante em que a espera só acaba quando mandam parar
@@ -56,6 +62,26 @@ class DispositivoFalso:
 
     def resolucao(self):
         return self.tela
+
+    def modos(self):
+        return self.aceitos if self.aceitos is not None else [self.tela]
+
+    def monitores(self):
+        return self.monitores_ligados
+
+    def escala(self):
+        return self.escala_atual
+
+    def trocar_resolucao(self, largura, altura):
+        if self.falhar_na_troca:
+            raise OSError("o Windows não trocou a resolução")
+        self.original = self.original or self.tela
+        self.tela = [largura, altura]
+        self.trocas.append(([largura, altura], len(self.enviadas)))
+
+    def restaurar_resolucao(self):
+        self.tela, self.original = self.original or self.tela, None
+        self.trocas.append(("restaurar", len(self.enviadas)))
 
     def fotografar(self, arquivo):
         self.fotos.append(arquivo)
@@ -139,9 +165,26 @@ def notificacoes():
     return SimpleQueue()
 
 
+class EscolhaDeArquivo:
+    """Faz o papel da janela de salvar/abrir do Windows: `caminho` é o que o usuário escolheria (None: cancelou)."""
+
+    def __init__(self):
+        self.caminho = None
+        self.pedidos = []  # (modo, nome sugerido)
+
+    def __call__(self, modo, sugestao):
+        self.pedidos.append((modo, sugestao))
+        return self.caminho
+
+
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes):
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]))
+def escolha():
+    return EscolhaDeArquivo()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha):
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha)
 
 
 @pytest.fixture

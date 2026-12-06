@@ -4,6 +4,7 @@ import ctypes
 import math
 import time
 from contextlib import contextmanager
+from ctypes import wintypes
 from datetime import datetime
 from threading import Thread
 
@@ -40,6 +41,46 @@ RODAS = {0x020A: "dy", 0x020E: "dx"}
 ENVIO_BOTOES = {"left": (0x2, 0x4, 0), "right": (0x8, 0x10, 0), "middle": (0x20, 0x40, 0), "x1": (0x80, 0x100, 1), "x2": (0x80, 0x100, 2)}
 MOVER, RODA, RODA_H, VIRTUAL, ABSOLUTO = 0x1, 0x800, 0x1000, 0x4000, 0x8000
 TECLA_ESTENDIDA, TECLA_SOLTA, TECLA_UNICODE = 0x1, 0x2, 0x4
+
+
+SM_CMONITORS, MONITOR_PRINCIPAL = 80, 1
+DM_BITSPERPEL, DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY = 0x40000, 0x80000, 0x100000, 0x400000
+CDS_FULLSCREEN = 0x4  # temporária: não vai para o registro
+ESPERA_DA_TROCA = 3  # segundos
+
+
+class DEVMODEW(ctypes.Structure):
+    """O DEVMODEW na forma de tela (a união com a de impressora tem o mesmo tamanho)."""
+
+    _fields_ = [
+        ("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD), ("dmDriverVersion", wintypes.WORD),
+        ("dmSize", wintypes.WORD), ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD),
+        ("dmPosition", wintypes.POINTL), ("dmDisplayOrientation", wintypes.DWORD), ("dmDisplayFixedOutput", wintypes.DWORD),
+        ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short), ("dmYResolution", ctypes.c_short),
+        ("dmTTOption", ctypes.c_short), ("dmCollate", ctypes.c_short), ("dmFormName", wintypes.WCHAR * 32),
+        ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD), ("dmPelsWidth", wintypes.DWORD),
+        ("dmPelsHeight", wintypes.DWORD), ("dmDisplayFlags", wintypes.DWORD), ("dmDisplayFrequency", wintypes.DWORD),
+        ("dmICMMethod", wintypes.DWORD), ("dmICMIntent", wintypes.DWORD), ("dmMediaType", wintypes.DWORD),
+        ("dmDitherType", wintypes.DWORD), ("dmReserved1", wintypes.DWORD), ("dmReserved2", wintypes.DWORD),
+        ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD),
+    ]  # fmt: skip
+
+
+user32.ChangeDisplaySettingsExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(DEVMODEW), wintypes.HWND, wintypes.DWORD, ctypes.c_void_p]
+user32.EnumDisplaySettingsW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(DEVMODEW)]
+user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+user32.MonitorFromPoint.restype = wintypes.HMONITOR
+
+
+def _modos():
+    """Todos os modos do monitor principal, como o Windows os lista."""
+    modos, i = [], 0
+    while True:
+        modo = DEVMODEW(dmSize=ctypes.sizeof(DEVMODEW))
+        if not user32.EnumDisplaySettingsW(None, i, ctypes.byref(modo)):
+            return modos
+        modos.append(modo)
+        i += 1
 
 
 @contextmanager
@@ -137,6 +178,37 @@ class Dispositivo:
         """Tamanho da área de trabalho inteira, com todos os monitores."""
         with pixels_fisicos():
             return [user32.GetSystemMetrics(78), user32.GetSystemMetrics(79)]
+
+    def modos(self):
+        """As resoluções [largura, altura] que o monitor principal aceita."""
+        return [list(t) for t in sorted({(m.dmPelsWidth, m.dmPelsHeight) for m in _modos()}, reverse=True)]
+
+    def monitores(self):
+        return user32.GetSystemMetrics(SM_CMONITORS)
+
+    def escala(self):
+        """A escala do Windows no monitor principal, em %."""
+        with pixels_fisicos():
+            monitor = user32.MonitorFromPoint(wintypes.POINT(0, 0), MONITOR_PRINCIPAL)
+            dpi_x, dpi_y = ctypes.c_uint(), ctypes.c_uint()
+            if ctypes.windll.shcore.GetDpiForMonitor(monitor, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y)):
+                return 100
+        return round(dpi_x.value * 100 / 96)
+
+    def trocar_resolucao(self, largura, altura):
+        """Troca a resolução sem gravar no registro: o Windows a desfaz se o app morrer (ADR 0003)."""
+        candidatos = [m for m in _modos() if (m.dmPelsWidth, m.dmPelsHeight) == (largura, altura)]
+        if not candidatos:
+            raise OSError(f"o monitor não aceita {largura}×{altura}")
+        modo = max(candidatos, key=lambda m: (m.dmBitsPerPel, m.dmDisplayFrequency))
+        modo.dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
+        if codigo := user32.ChangeDisplaySettingsExW(None, ctypes.byref(modo), None, CDS_FULLSCREEN, None):
+            raise OSError(f"o Windows não trocou a resolução para {largura}×{altura} (código {codigo})")
+        time.sleep(ESPERA_DA_TROCA)  # o monitor fica preto enquanto se ajusta
+
+    def restaurar_resolucao(self):
+        """Volta à resolução guardada no registro, a de antes da troca."""
+        user32.ChangeDisplaySettingsExW(None, None, None, 0, None)
 
     def fotografar(self, arquivo):
         """Salva a tela inteira em JPEG, na metade da resolução. Devolve a área fotografada: [x, y, largura, altura]."""

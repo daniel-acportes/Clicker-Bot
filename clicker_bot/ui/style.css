@@ -377,15 +377,18 @@ dialog .segmentado input { position: absolute; inset: 0; width: 100%; height: 10
 .segmentado label:hover { color: var(--text-color); transform: translateY(-1px); }
 .segmentado label:has(:checked) { background: var(--face-color); color: var(--on-face-color); box-shadow: var(--glow-soft); }
 .segmentado label:has(:focus-visible) { outline: 2px solid rgba(var(--ink-rgb), .7); outline-offset: 3px; }
-.ciclos {
+.ciclos, .limite {
   display: grid; grid-template-rows: 1fr; opacity: 1;
   transition: grid-template-rows .5s var(--ease-spring), opacity .4s var(--ease-out);
 }
-.ciclos[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
-.ciclos > div { min-height: 0; overflow: hidden; padding: 4px 4px 0; margin: -4px -4px 0; }
-.ciclos label { margin-bottom: 0; }
-.ciclos input { -moz-appearance: textfield; appearance: textfield; }
-.ciclos input::-webkit-inner-spin-button { opacity: .7; }
+.ciclos[inert], .limite[inert] { grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .25s var(--ease-in-out), opacity .2s ease; }
+.ciclos > div, .limite > div { min-height: 0; overflow: hidden; padding: 4px 4px 0; margin: -4px -4px 0; }
+:is(.ciclos, .limite) label { margin-bottom: 0; }
+:is(.ciclos, .limite) input { -moz-appearance: textfield; appearance: textfield; }
+:is(.ciclos, .limite) input::-webkit-inner-spin-button { opacity: .7; }
+.hms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.hms label { margin: 0; }
+#agendamento .hms { margin-top: 14px; }
 dialog .erro { margin-top: 16px; }
 dialog footer :is(.restaurar, .regravar) { margin-right: auto; padding: 0 12px 0 10px; display: flex; align-items: center; gap: 6px; color: var(--secondary-color); }
 :is(.restaurar, .regravar) .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
@@ -472,25 +475,25 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 @keyframes entrar { from { opacity: 0; transform: translateY(14px) scale(.92); } }
 
 /* janela do fluxo */
-:is(#fluxo, #editar, #agendamento) { max-height: calc(100dvh - 32px); overflow: hidden; }
-:is(#fluxo, #editar, #agendamento) form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }
-:is(#fluxo, #editar, #agendamento) header { margin: 0; padding: 24px 28px 14px; }
+:is(#fluxo, #editar, #agendamento, #exportar) { max-height: calc(100dvh - 32px); overflow: hidden; }
+:is(#fluxo, #editar, #agendamento, #exportar) form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }
+:is(#fluxo, #editar, #agendamento, #exportar) header { margin: 0; padding: 24px 28px 14px; }
 .rolavel { overflow-y: auto; scrollbar-width: none; }
 .corpo { flex: 1 1 auto; min-height: 0; padding: 12px 28px; }
 .corpo, .salvas {
   mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 1) 12px, rgba(0, 0, 0, 1) calc(100% - 12px), transparent);
 }
-:is(#fluxo, #editar, #agendamento) .erro { margin: 8px 28px 0; }
-:is(#fluxo, #editar, #agendamento) footer { margin-top: 14px; padding: 0 28px 24px; }
-#fluxo fieldset { margin-bottom: 20px; }
-#fluxo fieldset:last-child { margin-bottom: 0; }
-#fluxo .dica { margin: 0; }
+:is(#fluxo, #editar, #agendamento, #exportar) .erro { margin: 8px 28px 0; }
+:is(#fluxo, #editar, #agendamento, #exportar) footer { margin-top: 14px; padding: 0 28px 24px; }
+#fluxo fieldset, #exportar fieldset { margin-bottom: 20px; }
+:is(#fluxo, #exportar) fieldset:last-child { margin-bottom: 0; }
+:is(#fluxo, #exportar) .dica { margin: 0; }
 .contagem { letter-spacing: .02em; }
 .so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 420px) {
-  :is(#fluxo, #editar, #agendamento) header, .corpo, :is(#fluxo, #editar, #agendamento) footer { padding-inline: 18px; }
-  :is(#fluxo, #editar, #agendamento) .erro { margin-inline: 18px; }
-  :is(#fluxo, #editar, #agendamento) h2 { font-size: 24px; }
+  :is(#fluxo, #editar, #agendamento, #exportar) header, .corpo, :is(#fluxo, #editar, #agendamento, #exportar) footer { padding-inline: 18px; }
+  :is(#fluxo, #editar, #agendamento, #exportar) .erro { margin-inline: 18px; }
+  :is(#fluxo, #editar, #agendamento, #exportar) h2 { font-size: 24px; }
 }
 
 .salvas { display: flex; flex-wrap: wrap; gap: 8px; max-height: 112px; padding: 12px 4px; margin: -12px -4px; }
@@ -516,6 +519,7 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 .busca-salvas .escolha-particao { flex: 0 1 190px; min-width: 0; }
 .busca-salvas select { height: 40px; margin-top: 0; font-size: 17px; }
 .busca-salvas .escolha-particao::after { right: 12px; }
+#exportar .busca-salvas { margin: 16px 0 14px; }
 .sem-resultado { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 0; }
 .sem-resultado[hidden] { display: none; }
 .sem-resultado:not([hidden]) { animation: entrar .4s var(--ease-spring); }
@@ -598,7 +602,8 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 
 /* partições: seções com título em pílula (como o h1, menor), e a trilha que leva até elas */
 .particao { margin-top: 56px; scroll-margin-top: 96px; }
-.particao:first-child { margin-top: 0; }
+.particao:first-child, .sem-particao:empty + .particao { margin-top: 0; }
+.particao { transition: margin-top .35s var(--ease-out); }
 .titulo-particao { display: flex; justify-content: center; min-width: 0; margin: 0 0 28px; font-size: inherit; }
 .renomear-particao {
   display: flex; align-items: center; max-width: 100%; padding: 8px 30px; border-radius: 999px;
@@ -626,6 +631,28 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 .particao.vazia .renomear-particao .icone { font-size: 20px; }
 .particao.vazia .renomear-particao:is(:hover, :focus-visible) .icone { width: 20px; }
 .convite-particao { order: 3; flex-basis: 100%; margin: 0; text-align: center; }
+/* o "+" das abas: cria uma partição; o rótulo só aparece no hover e no foco (§2.6) */
+.mais-particao {
+  display: flex; align-items: center; margin: 40px auto 0; padding: 6px 10px; border-radius: 999px;
+  border: 2px dashed var(--border-medium); color: var(--secondary-color); font-size: 18px; font-weight: 600;
+  transition: transform .5s var(--ease-spring), box-shadow .45s var(--ease-out), border-color .3s ease, color .3s ease, padding .4s var(--ease-out);
+}
+.mais-particao[hidden] { display: none; }
+.mais-particao .icone { font-size: 24px; }
+.mais-particao .rotulo { max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width .4s var(--ease-out), margin .4s var(--ease-out), opacity .3s ease; }
+.mais-particao:is(:hover, :focus-visible) { transform: translateY(-2px); border-color: var(--primary-color); color: var(--primary-color); box-shadow: var(--glow-soft); padding-right: 18px; }
+.mais-particao:is(:hover, :focus-visible) .rotulo { max-width: 160px; margin-left: 6px; opacity: 1; }
+.mais-particao:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
+.particao.criando { animation: entrar .35s var(--ease-out) both; }
+.particao.criando .titulo-particao { margin-bottom: 12px; }
+.nome-particao {
+  width: min(420px, 100%); padding: 8px 30px; border-radius: 999px; text-align: center;
+  border: 2px solid var(--primary-color); background: var(--primary-dark-opacity-color); box-shadow: var(--glow-soft);
+  font: inherit; font-size: 30px; font-weight: 600; line-height: 1.2; color: var(--text-color); outline: none;
+}
+.nome-particao::placeholder { color: var(--placeholder-color); }
+.particao.criando .erro { width: fit-content; max-width: 100%; margin: 0 auto; }
+@media (prefers-reduced-motion: reduce) { .particao.criando { animation: none; } }
 .excluir-particao {
   display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; border: 1px solid transparent;
   font-size: 21px; color: var(--secondary-color);
@@ -636,6 +663,39 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
   box-shadow: 0 0 14px 1px color-mix(in srgb, var(--danger-color) 35%, transparent);
 }
 .excluir-particao:active { transform: scale(.94); transition-duration: .18s; }
+
+/* arrastar itens e partições (§2.14): o item sobe com o glow do destaque, o marcador mostra onde cai, os alvos ficam tracejados */
+.em-arraste { user-select: none; }
+.em-arraste :is(.particao, .sem-particao) {
+  border-radius: 28px; outline: 2px dashed rgba(var(--ink-rgb), .22); outline-offset: 12px;
+  transition: outline-color .25s ease, opacity .3s ease, height .35s var(--ease-out), margin-top .35s var(--ease-out);
+}
+.em-arraste .alvo-queda { outline-color: rgba(var(--ink-rgb), .75); }
+.em-arraste .particao.vazia.alvo-queda { opacity: 1; }
+.sem-particao:empty { height: 0; overflow: hidden; transition: height .35s var(--ease-out); }
+.em-arraste .sem-particao:empty { height: 96px; overflow: visible; }
+.em-arraste .sem-particao:empty::before {
+  content: "Sem partição"; display: grid; place-items: center; height: 100%; color: var(--terciary-color); font-size: 20px;
+}
+.em-arraste .sem-particao:empty + .particao { margin-top: 56px; }
+.gravacao.arrastando { z-index: 30; animation: none; }
+.gravacao.arrastando :is(.engrenagem, .gota) { visibility: hidden; }
+.gravacao.arrastando .tile {
+  border-color: var(--primary-color); transform: translateY(-6px) scale(1.06); transition: none;
+  box-shadow: 0 18px 34px -10px rgba(0, 0, 0, .75), var(--glow-strong);
+}
+.particao.arrastando .renomear-particao { position: relative; z-index: 30; transform: translateY(-4px) scale(1.04); transition: none; box-shadow: var(--glow-strong); }
+.renomear-particao { touch-action: manipulation; user-select: none; }
+#marcador-queda {
+  position: fixed; z-index: 40; pointer-events: none; border-radius: 999px;
+  background: var(--primary-color); box-shadow: var(--glow-strong);
+  opacity: 0; visibility: hidden;
+  transition: opacity .25s var(--ease-in-out), visibility 0s .25s, left .2s var(--ease-out), top .2s var(--ease-out), width .2s var(--ease-out), height .2s var(--ease-out);
+}
+#marcador-queda.visivel {
+  opacity: 1; visibility: visible;
+  transition: opacity .3s var(--ease-out), visibility 0s, left .2s var(--ease-out), top .2s var(--ease-out), width .2s var(--ease-out), height .2s var(--ease-out);
+}
 
 .trilha {
   position: sticky; top: 14px; z-index: 3; width: fit-content; max-width: min(100%, 720px); margin: 0 auto 32px;
@@ -841,7 +901,7 @@ dialog .dias-semana input { position: absolute; inset: 0; width: 100%; height: 1
 .dia:not(:disabled):active { transform: scale(.95); transition-duration: .18s; }
 .dia:disabled { opacity: .25; cursor: default; }
 .dia[aria-pressed="true"] { background: var(--face-color); color: var(--on-face-color); border-color: transparent; box-shadow: var(--glow-soft); }
-.opcao[aria-pressed="true"] { background: var(--face-color); color: var(--on-face-color); border-color: transparent; box-shadow: var(--glow-soft); }
+.opcao:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--face-color); color: var(--on-face-color); border-color: transparent; box-shadow: var(--glow-soft); }
 #agendamento .alvos { margin: 2px -4px -12px; }
 #agendamento .segmentado + .alvos { margin-top: 2px; }
 #agendamento .sem-alvos { margin: 12px 0 0; }
@@ -854,7 +914,9 @@ dialog footer .excluir-agendamento {
 }
 .excluir-agendamento .icone { font-size: 20px; }
 .botao.excluir-agendamento:hover { border-color: var(--danger-color); box-shadow: 0 0 18px 1px color-mix(in srgb, var(--danger-color) 35%, transparent); }
-#desligar .pergunta, #aviso-agendamento .pergunta { font-size: 22px; font-weight: 600; line-height: 1.25; color: var(--text-color); }
+#desligar .pergunta, #aviso-agendamento .pergunta, #parada .pergunta { font-size: 22px; font-weight: 600; line-height: 1.25; color: var(--text-color); }
+#parada footer { flex-wrap: wrap; }
+#parada .botao { white-space: nowrap; }
 
 /* histórico: o painel das fotos, os cartões das execuções e o botão de apagar, em tom de perigo */
 .painel-fotos {
@@ -977,3 +1039,7 @@ dialog footer .excluir-agendamento {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+@media (max-width: 420px) { #ajustes .segmentado { grid-auto-columns: minmax(0, 1fr); } #ajustes .segmentado label { gap: 4px; font-size: 16px; } #ajustes .segmentado .icone { display: none; } }
+
+/* importar: a lista dos nomes que o aviso vai substituir */
+.conflitos { margin: 0 0 12px; padding-left: 20px; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; }

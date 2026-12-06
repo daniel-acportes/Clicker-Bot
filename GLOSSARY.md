@@ -27,12 +27,20 @@ _Avoid_: Playback, replay
 Uma passagem completa por todas as etapas de uma gravação.
 _Avoid_: Loop, repetição
 
+**Tempo de execução**:
+Por quanto tempo uma execução continua começando ciclos novos, como alternativa a um número de ciclos ou a rodar até parar.
+_Avoid_: Duração (é o tamanho de uma gravação), timer
+
 **Fluxo**:
 Uma sequência ordenada de gravações já salvas, executadas uma após a outra.
 
 **Avançar**:
 Encerrar a gravação atual de um fluxo e seguir para a próxima.
 _Avoid_: Pular
+
+**Ponto de parada**:
+A gravação e a repetição em que um fluxo interrompido parou, de onde ele pode continuar na próxima execução manual.
+_Avoid_: Checkpoint, progresso, save
 
 **Atalho**:
 A tecla ou combinação, escolhida pelo usuário, que inicia e interrompe a gravação ou a execução, ou avança um fluxo.
@@ -45,6 +53,10 @@ _Avoid_: Alarme, despertador, tarefa
 **Partição**:
 Um grupo com nome que organiza gravações ou fluxos. Cada item fica em no máximo uma, e as das gravações são separadas das dos fluxos.
 _Avoid_: Pasta, categoria, seção
+
+**Exportação**:
+Um arquivo com nome que leva gravações e fluxos para outro PC; ao importar, eles entram numa partição com esse nome.
+_Avoid_: Pacote, backup
 
 **Histórico**:
 As execuções passadas, cada uma com a data, o resultado e as fotos da tela.

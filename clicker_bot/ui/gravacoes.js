@@ -88,18 +88,24 @@ function mostrarVelocidade() {
 
 const formulario = $("#ajustes form");
 
-function preencher({ velocidade, ciclos }) {
+function mostrarRepeticao() {
+  $("#ajustes .ciclos").inert = formulario.modo.value !== "numero";
+  $("#ajustes .limite").inert = formulario.modo.value !== "tempo";
+}
+
+function preencher({ velocidade, ciclos, tempo = null }) {
   formulario.velocidade.value = velocidade ?? 1;
   formulario.ciclos.value = ciclos ?? "";
-  formulario.modo.value = ciclos === null ? "parar" : "numero";
+  formulario.modo.value = tempo !== null ? "tempo" : ciclos === null ? "parar" : "numero";
+  mostrarTempo(formulario, tempo ?? 60);
   mostrarVelocidade();
-  $("#ajustes .ciclos").inert = ciclos === null;
+  mostrarRepeticao();
 }
 
 $("#velocidade").oninput = mostrarVelocidade;
 for (const radio of formulario.modo) {
   radio.onchange = () => {
-    $("#ajustes .ciclos").inert = radio.value === "parar";
+    mostrarRepeticao();
     if (!formulario.ciclos.value) formulario.ciclos.value = 1;
   };
 }
@@ -108,8 +114,9 @@ $("#ajustes .restaurar").onclick = () => preencher(repeticaoDeFluxo ? { ciclos: 
 formulario.onsubmit = async (evento) => {
   evento.preventDefault();
   const modal = $("#ajustes");
-  const ciclos = formulario.modo.value === "parar" ? null : Number(formulario.ciclos.value);
-  const motivo = await (repeticaoDeFluxo ? api().salvar_repeticao(ciclos) : api().salvar_ajustes(Number(formulario.velocidade.value), ciclos));
+  const ciclos = formulario.modo.value === "numero" ? Number(formulario.ciclos.value) : null;
+  const tempo = formulario.modo.value === "tempo" ? tempoDe(formulario) : null;
+  const motivo = await (repeticaoDeFluxo ? api().salvar_repeticao(ciclos, tempo) : api().salvar_ajustes(Number(formulario.velocidade.value), ciclos, tempo));
   if (motivo) recusar(modal, motivo);
   else modal.close("ok");
 };
@@ -124,8 +131,18 @@ async function executar() {
   Object.assign(modal.querySelector(".alvo-titulo"), { textContent: ajustes.nome, title: ajustes.nome }); // a reticência esconde o resto
   modal.querySelector(".rotulo-ciclos").textContent = repeticaoDeFluxo ? "Quantidade de repetições" : "Quantidade de ciclos";
   modal.querySelector(".linha").hidden = $("#velocidade").hidden = repeticaoDeFluxo;
-  preencher(repeticaoDeFluxo ? { ciclos: ajustes.repeticao } : ajustes);
+  preencher(repeticaoDeFluxo ? { ciclos: ajustes.repeticao, tempo: ajustes.tempo } : ajustes);
   if (await abrir($("#ajustes")) === "ok") api().executar();
+}
+
+/** O fluxo parou no meio da última vez: Esc, × e clique fora fecham sem executar. */
+async function perguntarPonto({ nome, gravacao, total }) {
+  const modal = $("#parada");
+  if (modal.open) return;
+  modal.querySelector(".pergunta").textContent = `O fluxo "${nome}" parou na gravação ${gravacao} de ${total}.`;
+  modal.querySelector(".continuar").textContent = `Continuar da gravação ${gravacao} de ${total}`;
+  const escolha = await abrir(modal);
+  if (escolha) api().executar(escolha === "continuar");
 }
 
 $("#executar").onclick = executar;

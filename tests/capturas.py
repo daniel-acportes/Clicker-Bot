@@ -18,6 +18,23 @@ AVISO = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 PARTICIONADA = "#lista .particao .selecionar"
 
+
+def segurar(seletor, destino, titulo=False):
+    """Pega o item (ou o título da partição) e o leva até `destino` ((seletor, "antes" | "centro")) sem soltar."""
+
+    def passo(pagina):
+        origem = pagina.locator(seletor).first.bounding_box()
+        x, y = origem["x"] + origem["width"] / 2, origem["y"] + origem["height"] / 2
+        pagina.mouse.move(x, y)
+        pagina.mouse.down()
+        pagina.mouse.move(x + 14, y + 14, steps=3)
+        alvo = pagina.locator(destino[0]).first.bounding_box()
+        ax = alvo["x"] + (12 if destino[1] == "antes" else alvo["width"] / 2)
+        pagina.mouse.move(ax, alvo["y"] + alvo["height"] / 2, steps=10)
+
+    return passo
+
+
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
 TELAS = {
     "gravacoes": [GRAVACAO],
@@ -27,11 +44,14 @@ TELAS = {
     "editar-fluxo": [FLUXOS, "#lista-fluxos .selecionar", "#lista-fluxos .engrenagem", "[data-acao=editar]"],
     "excluir": [GRAVACAO, "#lista .engrenagem", "[data-acao=excluir]"],
     "executar": [GRAVACAO, "#executar"],
+    "fluxo-parada": [lambda pagina: pagina.evaluate("aoNotificar('ponto', { nome: 'Fechamento do dia', gravacao: 2, total: 5 })")],
+    "executar-tempo": [GRAVACAO, "#executar", "#ajustes label:has-text('Tempo')"],
     "nomear": [lambda pagina: pagina.evaluate("() => { nomear(); }")],
     "descartar": [lambda pagina: pagina.evaluate("() => { nomear(); }"), lambda pagina: pagina.keyboard.press("Escape")],
     "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
+    "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
     "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
     "novo-fluxo": [FLUXOS, "#novo-fluxo", ".opcao", ".opcao", "#itens-fluxo .ajustar"],
@@ -45,11 +65,19 @@ TELAS = {
     "editar-particao": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]"],
     "editar-particao-nova": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]", ("#editar select", "select", " nova"), ("#editar .nova-particao", "Estudos 2")],
     "editar-fluxo-particao": [FLUXOS, "#lista-fluxos .particao .selecionar", "#lista-fluxos .particao .engrenagem", "[data-acao=editar]"],
+    # arrastando (ver `particionar`): o item levantado, o marcador e a partição de destino tracejada; depois, o título de uma partição
+    "particoes-arrastar": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .gravacao[data-nome='Relatório']", "antes"))],
+    "particoes-arrastar-vazia": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .particao.vazia", "centro"))],
+    "particoes-arrastar-titulo": [segurar("#lista .particao[data-particao='Casa'] .renomear-particao", ("#lista .particao[data-particao='Trabalho'] .renomear-particao", "centro"))],
     "renomear-particao": ["#lista .particao:not(.vazia) .renomear-particao"],
     "excluir-particao": ["#lista .particao.vazia .excluir-particao"],
+    # o "+" das abas: a partição nova com o nome em edição e, depois, recusada por nome repetido
+    "particao-nova": ["#aba-gravacoes .mais-particao", ("#lista .nome-particao", "Clientes")],
+    "particao-nova-repetida": ["#aba-gravacoes .mais-particao", ("#lista .nome-particao", "Casa"), lambda pagina: pagina.keyboard.press("Enter")],
     # com agendamentos (ver `agendar`): um ligado, um de data, um pausado só desta vez e um desligado
     "agendamentos": [AGENDA],
     "agendamento-novo": [AGENDA, NOVO, "#agendamento .dias-semana label:has-text('Seg')", "#agendamento .alvos .opcao"],
+    "agendamento-tempo": [AGENDA, NOVO, "#agendamento label:has-text('Tempo')", "#agendamento .alvos .opcao"],
     "agendamento-data": [AGENDA, NOVO, "#agendamento label:has-text('Data única')", "#agendamento .dia[data-data='2026-12-12']"],
     "agendamento-desligar": [AGENDA, ".agendamento:has(.hora:text('07:30')) .chave"],
     "agendamento-aviso": [AVISO],
@@ -59,6 +87,9 @@ TELAS = {
     "historico-vazio": [HISTORICO],
     "historico-execucao": [HISTORICO, ".execucao:has-text('Fechamento do dia')"],
     "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
+    "exportar": ["#abrir-exportar", "#exportar .opcao", "#exportar .opcao >> nth=4", ("#exportar input[name=nome]", "Rotinas da loja")],
+    "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
+    "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
 }
 # Cada janela (<dialog>) do index.html e a tela acima que a mostra.
@@ -73,17 +104,23 @@ JANELAS = {
     "excluir": "excluir",
     "fluxo": "novo-fluxo",
     "agendamento": "agendamento-novo",
+    "parada": "fluxo-parada",
     "desligar": "agendamento-desligar",
     "aviso-agendamento": "agendamento-aviso",
     "ver-execucao": "historico-execucao",
     "apagar": "historico-apagar",
     "atalhos": "atalhos",
     "temas": "temas",
+    "exportar": "exportar",
+    "substituir-importacao": "importar-aviso",
 }
-COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
+COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
 COM_HISTORICO = {t for t in TELAS if t.startswith("historico") and t != "historico-vazio"}
-ESTREITAS = {"particoes-trilha": {"width": 560, "height": 720}}  # a trilha estoura e ganha as setas
+ESTREITAS = {  # a trilha estoura e ganha as setas; arrastando, a janela é alta para caber tudo sem rolar
+    "particoes-trilha": {"width": 560, "height": 720},
+    **{t: {"width": 1000, "height": 1300} for t in TELAS if t.startswith("particoes-arrastar")},
+}
 
 
 def particionar(app, tela):
@@ -110,7 +147,7 @@ def agendar(app):
         {"hora": "07:30", "dias": [0, 1, 2, 3, 4], "tipo": "gravacao", "nome": "Abrir planilha"},
         {"hora": "09:00", "dias": None, "data": "2026-12-11", "tipo": "gravacao", "nome": "Relatório", "repeticoes": 3},
         {"hora": "18:30", "dias": [0, 2, 4], "tipo": "fluxo", "nome": "Fechamento do dia"},
-        {"hora": "22:00", "dias": [5, 6], "tipo": "gravacao", "nome": "Baixar notas"},
+        {"hora": "22:00", "dias": [5, 6], "tipo": "gravacao", "nome": "Baixar notas", "repeticoes": None, "tempo": 5400},
     ):
         assert app.salvar_agendamento(base | dados) is None
     ids = [a["id"] for a in app.agendamentos()]
@@ -142,12 +179,15 @@ def historiar(criar_execucao, jpegs, navegador):
 
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
-def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, tela, modo):
+def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
     if tela in COM_PARTICOES:
         particionar(app, tela)
+    if tela == "atalhos-gravar-em":
+        dispositivo.aceitos = [[1920, 1080], [1600, 900]]
+        app.salvar_gravar_em([1600, 900])
     if tela in COM_AGENDAMENTOS:
         agendar(app)
     if tela in COM_HISTORICO:

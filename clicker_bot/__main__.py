@@ -14,7 +14,7 @@ from threading import Thread
 import webview
 
 import clicker_bot
-from clicker_bot.app import App
+from clicker_bot.app import FILTRO, App
 from clicker_bot.dispositivo import Dispositivo
 
 PACOTE = Path(clicker_bot.__file__).parent
@@ -101,6 +101,8 @@ def mostrar(evento, dados):
             na_frente = user32.GetForegroundWindow() == alca()
             user32.ShowWindow(alca(), SW_MINIMIZE if na_frente else SW_SHOWMINNOACTIVE)
         bipe(880)
+        if dados:  # a tela vai mudar de resolução ou a escala é outra: a janela já saiu da frente
+            notificar(dados["aviso"])
     elif evento == "notificacao":  # um aviso ou um cancelamento de agendamento: a página só sabe se o usuário clicar
         notificar(dados["texto"], dados if "agendamento" in dados else None)
         return
@@ -194,6 +196,19 @@ def instalar(arquivo):
     return sair()
 
 
+def escolher_arquivo(modo, sugestao):
+    """A janela de salvar ou abrir do Windows; devolve o caminho ou None se o usuário cancelou."""
+    salvar = modo == "salvar"
+    escolhido = webview.windows[0].create_file_dialog(
+        webview.SAVE_DIALOG if salvar else webview.OPEN_DIALOG,
+        save_filename=sugestao,
+        file_types=(FILTRO,),
+    )
+    if isinstance(escolhido, (list, tuple)):
+        escolhido = escolhido[0] if escolhido else None
+    return escolhido or None
+
+
 def procurar_atualizacoes():
     while True:
         app.procurar_atualizacao()
@@ -226,7 +241,7 @@ pedido_de_abrir = unica_copia()
 saindo, icone, instalador, balao_de_agendamento = False, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar)
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),

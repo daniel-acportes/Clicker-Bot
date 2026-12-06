@@ -268,16 +268,16 @@ def todos(blocos):
                 yield from todos(bloco[fila])
 
 
-def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resolucao=None):
+def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resolucao=None, variaveis=None):
     """Salva um fluxo como o editor faria, com `itens` ({"nome", "velocidade", "ciclos"}) viram blocos de gravação. As gravações
-    que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados."""
+    que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados; `variaveis`: as do fluxo."""
     blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
     for bloco in todos(blocos) if isinstance(blocos, list) else ():
         arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
         if arquivo and not arquivo.exists():
             arquivo.parent.mkdir(exist_ok=True)
             arquivo.write_text(json.dumps({"resolucao": [1920, 1080], "duracao": 1, "ajustes": {"velocidade": 1, "ciclos": None}, "etapas": ETAPAS}), encoding="utf-8")
-    motivo = app.salvar_fluxo(nome, blocos, original, icone, resolucao)
+    motivo = app.salvar_fluxo(nome, blocos, original, icone, resolucao, variaveis)
     if motivo is None and particao is not MANTER:
         app._organizar("fluxo", lambda itens, ps: mudar_item(itens, ps, nome.strip(), nome.strip(), None, "account_tree", particao))
     return motivo

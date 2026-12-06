@@ -68,7 +68,7 @@
     <div data-tipo="texto" hidden>
       <label class="rotulo-campo" for="texto">Texto</label>
       <input type="text" id="texto" class="campo" maxlength="1000" autocomplete="off" spellcheck="false">
-      <p class="dica">Qualquer caractere, com acentos, independente do teclado.</p>
+      <p class="dica">Qualquer caractere, com acentos, independente do teclado. Use {nome} para pôr o valor de uma variável.</p>
     </div>
     <div data-tipo="esperar" hidden>
       <label class="rotulo-campo" for="segundos">Segundos</label>
@@ -92,6 +92,7 @@
       <button type="button" id="adicionar-condicao-cor" class="botao escolher-teclas"><span class="icone" aria-hidden="true">palette</span>Condição de cor</button>
       <button type="button" id="adicionar-condicao-imagem" class="botao escolher-teclas"><span class="icone" aria-hidden="true">image</span>Condição de imagem</button>
       <button type="button" id="adicionar-condicao-texto" class="botao escolher-teclas"><span class="icone" aria-hidden="true">text_fields</span>Condição de texto</button>
+      <button type="button" id="adicionar-condicao-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">data_object</span>Condição de variável</button>
       <span class="rotulo-campo">Juntar as condições</span>
       <div class="campo-ciclos">
         <label class="chip"><input type="radio" name="juncao" value="e">E</label>
@@ -115,8 +116,51 @@
       <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
     </div>
     <div data-tipo="print" hidden>
-      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta.</p>
+      <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
+      <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
+      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
     </div>
+    <div data-tipo="proximo" hidden>
+      <p id="dica-proximo" class="dica"></p>
+    </div>
+  </aside>
+
+  <aside id="painel-variaveis" class="painel" aria-label="Variáveis do fluxo" inert>
+    <header>
+      <span class="caixa icone" aria-hidden="true">data_object</span>
+      <h2><span class="tipo">Fluxo</span><span class="alvo-titulo">Variáveis</span></h2>
+      <button type="button" class="fechar icone" aria-label="Fechar o painel">close</button>
+    </header>
+    <div id="lista-variaveis" class="variaveis"></div>
+    <div id="recusa-variavel" class="erro recusa-variavel" role="alert" hidden>
+      <p></p>
+      <ul></ul>
+    </div>
+    <p id="sem-variaveis" class="dica">Nenhuma variável ainda. Use “Nova variável” para criar a primeira.</p>
+    <button type="button" id="nova-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Nova variável</button>
+    <form id="form-variavel" class="condicao" novalidate hidden>
+      <label class="rotulo-campo">Nome da variável<input type="text" id="variavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (2 casas)</option></select></label>
+      <span class="rotulo-campo">Regra</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="regra-variavel" value="fixo">Fixa</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="progressivo">Progressiva</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="regressivo">Regressiva</label>
+        <label class="chip"><input type="radio" name="regra-variavel" value="aleatorio">Aleatória</label>
+      </div>
+      <label class="rotulo-campo" data-regras="fixo">Valor<input type="text" id="v-valor" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Valor inicial<input type="text" id="v-inicial" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Passo<input type="text" id="v-passo" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="progressivo regressivo">Limite (opcional)<input type="text" id="v-limite" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Mínimo<input type="text" id="v-minimo" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <label class="rotulo-campo" data-regras="aleatorio">Máximo<input type="text" id="v-maximo" class="campo" inputmode="decimal" autocomplete="off"></label>
+      <p id="dica-regra" class="dica"></p>
+      <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
+      <div class="acoes-condicao">
+        <button type="button" class="botao cancelar-variavel">Cancelar</button>
+        <button type="submit" class="botao principal">Salvar variável</button>
+      </div>
+    </form>
   </aside>
 
   <div id="flutuantes">
@@ -132,7 +176,7 @@
   <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
     <div class="categorias">
       <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" disabled style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
       <hr>

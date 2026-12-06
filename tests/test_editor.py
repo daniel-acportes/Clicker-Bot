@@ -25,7 +25,7 @@ def test_o_mais_abre_o_editor_vazio_e_o_editar_abre_o_fluxo(app, editor, criar_f
     assert app.dados_do_editor() is None
     assert app.abrir_editor() is None
     assert editor.pedidos == ["abrir"]
-    assert app.dados_do_editor() == {"original": None, "nome": "", "icone": "account_tree", "blocos": []}
+    assert app.dados_do_editor() == {"original": None, "nome": "", "icone": "account_tree", "blocos": [], "variaveis": []}
     app.fechar_editor()
     assert app.abrir_editor("f") is None
     dados = app.dados_do_editor()

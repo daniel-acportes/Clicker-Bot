@@ -1,11 +1,11 @@
 /* editor de fluxos (janela própria). Fala com o mesmo App da janela principal; base.js e aparencia.js são os mesmos dela. */
 const campoNome = $("#nome-fluxo"), fila = $("#fila"), painel = $("#painel"), area = $("#area"), mundo = $("#mundo"), marcador = $("#marcador-bloco");
-const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu");
+const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu"), painelVariaveis = $("#painel-variaveis");
 const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -24,6 +24,7 @@ const LACOS = {
 const TITULO_DO_LACO = { repetir: "Repetir", repetir_ate: "Repetir até" };
 const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
 // As condições, por tipo: como aparecem no cartão, os campos do painel, como se ligam a eles e a condição nova (o App recusa a incompleta ao salvar e ao testar).
+const OPERADORES = ["=", "≠", "<", ">", "≤", "≥"];
 const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
 let proximaCondicao = 1; // dá a cada condição de cor o seu grupo de botões "Ponto marcado" / "cursor"
 const CONDICOES = {
@@ -114,6 +115,57 @@ const CONDICOES = {
       semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
     },
   },
+  variavel: {
+    descricao: (c) => (c.variavel ? `${c.negar ? "não " : ""}${c.variavel} ${c.operador} ${c.outra ?? (c.valor === null ? "?" : numero(c.valor))}` : "Escolha a variável"),
+    titulo: "Variável", icone: "data_object", nova: () => ({ tipo: "variavel", variavel: null, operador: "=", valor: 0, negar: false }),
+    html: () => {
+      const grupo = `com-${proximaCondicao++}`;
+      return `<label class="rotulo-campo">Variável<select class="campo var-nome" aria-label="Variável"></select></label>
+        <label class="rotulo-campo">Operador<select class="campo var-operador" aria-label="Operador">${OPERADORES.map((o) => `<option>${o}</option>`).join("")}</select></label>
+        <div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="${grupo}" value="valor">Comparar com um valor</label>
+          <label class="chip"><input type="radio" name="${grupo}" value="outra">Comparar com outra variável</label>
+        </div>
+        <label class="rotulo-campo var-valor-rotulo">Valor<input type="text" class="campo var-valor" inputmode="decimal" autocomplete="off"></label>
+        <label class="rotulo-campo var-outra-rotulo">Outra variável<select class="campo var-outra" aria-label="Outra variável"></select></label>`;
+    },
+    ligar(div, c, mudou) {
+      const [nome, outra] = [".var-nome", ".var-outra"].map((q) => div.querySelector(q)), operador = div.querySelector(".var-operador"), valor = div.querySelector(".var-valor");
+      const escolher = (campo, escolhida) => {
+        campo.replaceChildren(new Option("Escolha a variável", ""), ...estado.variaveis.map((v) => new Option(v.nome, v.nome)));
+        campo.value = escolhida ?? "";
+      };
+      const mostrar = () => {
+        div.querySelector(".var-valor-rotulo").hidden = "outra" in c;
+        div.querySelector(".var-outra-rotulo").hidden = !("outra" in c);
+      };
+      escolher(nome, c.variavel);
+      escolher(outra, c.outra);
+      operador.value = c.operador;
+      valor.value = c.valor ?? "";
+      nome.onchange = () => { c.variavel = nome.value || null; mudou(); };
+      outra.onchange = () => { c.outra = outra.value || null; mudou(); };
+      operador.onchange = () => { c.operador = operador.value; mudou(); };
+      valor.oninput = () => {
+        const n = valor.value.trim() === "" ? NaN : Number(valor.value.trim().replace(",", "."));
+        c.valor = Number.isFinite(n) ? n : null;
+        mudou();
+      };
+      for (const r of div.querySelectorAll("[type=radio]")) {
+        r.checked = r.value === ("outra" in c ? "outra" : "valor");
+        r.onchange = () => {
+          if (r.value === "outra") Object.assign(c, { outra: null }), delete c.valor;
+          else Object.assign(c, { valor: 0 }), delete c.outra;
+          valor.value = c.valor ?? "";
+          escolher(outra, c.outra);
+          mostrar();
+          mudou();
+        };
+      }
+      mostrar();
+      div.querySelector(".testar-condicao").hidden = true; // o valor da variável só existe durante a execução
+    },
+  },
   texto: {
     descricao: (c) => `texto ${c.negar ? "não " : ""}"${c.texto ?? "?"}" ` + (c.onde === "tela" ? "na tela" : c.x === null ? "(marque a área)" : `na área em ${c.x}, ${c.y}`),
     titulo: "Texto na tela", icone: "text_fields", nova: () => ({ tipo: "texto", texto: null, onde: "tela", negar: false }),
@@ -155,11 +207,11 @@ const CONDICOES = {
     },
   },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
+const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
-let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
+let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [] }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
 let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
@@ -180,6 +232,7 @@ const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
 const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
+  variaveis: estado.variaveis,
 });
 const sujo = () => serializar() !== nenhumaAlteracao;
 /** O bloco, a fila em que ele está e a posição dele nela, em qualquer profundidade. */
@@ -204,7 +257,8 @@ const RESUMOS = {
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
   esperar: ({ segundos }) => `Esperar ${numero(segundos)} s`,
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
-  print: () => "Print guardado",
+  print: ({ nome }) => (nome ? `Print guardado '${nome}'` : "Print guardado"),
+  proximo: ({ variavel }) => `de ${variavel}`,
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -378,8 +432,9 @@ function selecionar(id, { abrirPainel = true } = {}) {
   }
   const b = id === null ? null : bloco(id);
   const aberto = Boolean(b) && abrirPainel;
-  document.body.toggleAttribute("data-painel", aberto);
+  if (aberto) painelVariaveis.inert = true;
   painel.inert = !aberto;
+  marcarPaineis();
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
   painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço" }[b.tipo] ?? "Ação";
@@ -393,6 +448,8 @@ function selecionar(id, { abrirPainel = true } = {}) {
   $("#duplo").checked = b.duplo === true;
   mostrarPonto(b);
   $("#texto").value = b.texto ?? "";
+  $("#nome-print").value = b.nome ?? "";
+  $("#dica-proximo").textContent = b.tipo === "proximo" ? `Avança ${b.variavel} para o próximo valor da regra dela. Só este bloco muda a variável.` : "";
   $("#segundos").value = b.segundos ?? "";
   $("#cliques").value = b.cliques ?? "";
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
@@ -450,6 +507,13 @@ painel.querySelector(".fechar").onclick = () => selecionar(null);
 
 /* os campos das ações: o que não é um valor aceito não vale, e fica o último bom */
 $("#texto").oninput = () => ajustar({ texto: $("#texto").value });
+$("#nome-print").oninput = () => {
+  const b = bloco(selecionado);
+  if (!b) return;
+  if ($("#nome-print").value === "") delete b.nome; // sem nome, vale a data e a hora
+  else b.nome = $("#nome-print").value;
+  atualizarCartao(cartaoDe(b.id), b);
+};
 $("#segundos").oninput = () => {
   const n = Math.round(Number($("#segundos").value) * 10) / 10;
   if ($("#segundos").value !== "" && n >= 0.1 && n <= 3600) ajustar({ segundos: n });
@@ -528,7 +592,7 @@ $("#adicionar-condicao").onclick = async () => {
   mostrarDecisao(b);
   atualizarCartao(cartaoDe(b.id), b);
 };
-for (const tipo of ["cor", "imagem", "texto"]) {
+for (const tipo of ["cor", "imagem", "texto", "variavel"]) {
   $(`#adicionar-condicao-${tipo}`).onclick = () => {
     const b = bloco(selecionado);
     if (!b?.condicoes) return;
@@ -567,6 +631,142 @@ $("#limite-valor").oninput = () => {
   if (tipo && Number.isInteger(n) && n >= 1 && n <= LIMITES[tipo].max) ajustar({ limite: { [tipo]: n } });
 };
 $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrarLimite(b); };
+
+/* o painel de variáveis do fluxo: a lista, o formulário (criar e editar), o "Próximo valor", apagar e renomear */
+const formVariavel = $("#form-variavel"), erroVariavel = $("#erro-variavel"), recusaVariavel = $("#recusa-variavel");
+const CAMPOS_DA_REGRA = { fixo: ["valor"], progressivo: ["inicial", "passo", "limite"], regressivo: ["inicial", "passo", "limite"], aleatorio: ["minimo", "maximo"] };
+const PADRAO_DOS_CAMPOS = { valor: 0, inicial: 1, passo: 1, limite: null, minimo: 1, maximo: 10 };
+const DICA_DA_REGRA = {
+  fixo: "O valor não muda.",
+  progressivo: "Cada “Próximo valor” soma o passo. Passou do limite, volta ao valor inicial.",
+  regressivo: "Cada “Próximo valor” subtrai o passo. Passou do limite, volta ao valor inicial.",
+  aleatorio: "Cada “Próximo valor” sorteia um número entre o mínimo e o máximo, incluídos. Em double, com 2 casas.",
+};
+const limiteDa = (v) => (v.limite === null ? "" : `, até ${numero(v.limite)}`);
+const RESUMO_DA_REGRA = {
+  fixo: (v) => `fixa em ${numero(v.valor)}`,
+  progressivo: (v) => `progressiva de ${numero(v.inicial)}, +${numero(v.passo)}${limiteDa(v)}`,
+  regressivo: (v) => `regressiva de ${numero(v.inicial)}, -${numero(v.passo)}${limiteDa(v)}`,
+  aleatorio: (v) => `aleatória de ${numero(v.minimo)} a ${numero(v.maximo)}`,
+};
+let emEdicao; // undefined: sem formulário; null: variável nova; número: o índice da que está sendo editada
+
+const marcarPaineis = () => document.body.toggleAttribute("data-painel", !painel.inert || !painelVariaveis.inert);
+
+function abrirVariaveis() {
+  cancelarEscolhaDeTeclas();
+  painel.inert = true; // o painel do bloco fecha, mas o bloco segue selecionado: o "Próximo valor" entra abaixo dele
+  painelVariaveis.inert = false;
+  fecharFormulario();
+  mostrarVariaveis();
+  marcarPaineis();
+}
+
+function fecharVariaveis() {
+  painelVariaveis.inert = true;
+  fecharFormulario();
+  marcarPaineis();
+}
+
+function mostrarVariaveis() {
+  recusaVariavel.hidden = true;
+  $("#sem-variaveis").hidden = estado.variaveis.length > 0;
+  $("#lista-variaveis").replaceChildren(...estado.variaveis.map((v, i) => {
+    const item = document.createElement("div");
+    item.className = "variavel";
+    item.innerHTML = `<span class="tipo-bloco" aria-hidden="true"><span class="icone">data_object</span></span>
+      <span class="textos-bloco"><span class="titulo-bloco"></span><span class="resumo-bloco"></span></span>
+      <button type="button" class="acao-variavel proximo-da-variavel icone">skip_next</button>
+      <button type="button" class="acao-variavel editar-variavel icone">edit</button>
+      <button type="button" class="acao-variavel apagar-variavel icone">delete</button>`;
+    item.querySelector(".titulo-bloco").textContent = v.nome;
+    item.querySelector(".resumo-bloco").textContent = `${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+    const proximo = item.querySelector(".proximo-da-variavel");
+    proximo.hidden = v.regra === "fixo"; // a fixa não muda: não tem "Próximo valor"
+    proximo.setAttribute("aria-label", `Adicionar Próximo valor de ${v.nome}`);
+    proximo.onclick = () => adicionar({ tipo: "proximo", variavel: v.nome });
+    item.querySelector(".editar-variavel").setAttribute("aria-label", `Editar ${v.nome}`);
+    item.querySelector(".editar-variavel").onclick = () => abrirFormulario(i);
+    item.querySelector(".apagar-variavel").setAttribute("aria-label", `Apagar ${v.nome}`);
+    item.querySelector(".apagar-variavel").onclick = () => apagarVariavel(i);
+    return item;
+  }));
+}
+
+function mostrarCamposDaRegra() {
+  const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
+  for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra);
+  $("#dica-regra").textContent = DICA_DA_REGRA[regra];
+}
+
+function abrirFormulario(indice) {
+  emEdicao = indice;
+  const v = indice === null ? { nome: "", tipo: "int", regra: "fixo", ...PADRAO_DOS_CAMPOS } : estado.variaveis[indice];
+  $("#variavel-nome").value = v.nome;
+  $("#variavel-tipo").value = v.tipo;
+  for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.checked = r.value === v.regra;
+  for (const [campo, padrao] of Object.entries(PADRAO_DOS_CAMPOS)) $(`#v-${campo}`).value = numero((campo in v ? v[campo] : padrao) ?? "");
+  erroVariavel.textContent = "";
+  mostrarCamposDaRegra();
+  formVariavel.hidden = false;
+  $("#nova-variavel").hidden = true;
+  $("#variavel-nome").focus();
+}
+
+function fecharFormulario() {
+  emEdicao = undefined;
+  formVariavel.hidden = true;
+  $("#nova-variavel").hidden = false;
+}
+
+const lerNumero = (campo) => {
+  const t = $(`#v-${campo}`).value.trim().replace(",", ".");
+  return t === "" ? null : Number(t);
+};
+
+formVariavel.onsubmit = async (evento) => {
+  evento.preventDefault();
+  const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
+  const v = { nome: $("#variavel-nome").value.trim(), tipo: $("#variavel-tipo").value, regra, ...Object.fromEntries(CAMPOS_DA_REGRA[regra].map((c) => [c, lerNumero(c)])) };
+  const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao).map((o) => o.nome));
+  if (motivo) {
+    erroVariavel.textContent = motivo;
+    return balancar(formVariavel);
+  }
+  if (emEdicao === null) estado.variaveis.push(v);
+  else {
+    const antigo = estado.variaveis[emEdicao];
+    estado.variaveis[emEdicao] = v;
+    if (antigo.nome !== v.nome) {
+      estado.blocos = await api().renomear_variavel(estado.blocos, antigo.nome, v.nome); // blocos, textos e condições
+      desenhar();
+    }
+  }
+  fecharFormulario();
+  mostrarVariaveis();
+  $("#nova-variavel").focus();
+};
+for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.onchange = mostrarCamposDaRegra;
+formVariavel.querySelector(".cancelar-variavel").onclick = () => { fecharFormulario(); $("#nova-variavel").focus(); };
+$("#nova-variavel").onclick = () => abrirFormulario(null);
+painelVariaveis.querySelector(".fechar").onclick = fecharVariaveis;
+
+/** Apagar pede confirmação; uma variável em uso é recusada, dizendo onde. */
+async function apagarVariavel(indice) {
+  const { nome } = estado.variaveis[indice];
+  const usos = await api().usos_da_variavel(estado.blocos, nome);
+  if (usos.length) {
+    recusaVariavel.querySelector("p").textContent = `Não dá para apagar “${nome}”: ela é usada em`;
+    recusaVariavel.querySelector("ul").replaceChildren(...usos.map((u) => Object.assign(document.createElement("li"), { textContent: u })));
+    recusaVariavel.hidden = false;
+    return balancar(recusaVariavel);
+  }
+  modalApagarDecisao.querySelector("h2").textContent = "Apagar a variável";
+  modalApagarDecisao.querySelector("p").textContent = `A variável ${nome} será apagada do fluxo.`;
+  if (await abrir(modalApagarDecisao) !== "ok") return;
+  estado.variaveis.splice(indice, 1);
+  mostrarVariaveis();
+}
 
 /* marcar na tela: o App esconde o editor e abre o print; a página busca o resultado a cada 100 ms, como na escolha de teclas */
 let buscaDaMarcacao = null;
@@ -979,7 +1179,7 @@ $("#abrir-menu").onclick = (evento) => abrirMenu(evento.currentTarget, [
   { icone: "delete_sweep", titulo: "Descartar", acao: descartar, destrutiva: true },
 ]);
 
-/* a torre de blocos: só Variáveis ainda está desativada */
+/* a torre de blocos */
 let versaoDaTorre = 0;
 
 function abrirTorre() {
@@ -1043,6 +1243,11 @@ const ofertasDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo 
 $("#lista-acoes").replaceChildren(...ofertasDe(ACOES));
 $("#lista-decisoes").replaceChildren(...ofertasDe(DECISOES));
 $("#lista-lacos").replaceChildren(...ofertasDe(LACOS));
+torre.querySelector("[data-categoria=variaveis]").onclick = () => {
+  fecharTorre();
+  abrirVariaveis();
+  $("#nova-variavel").focus();
+};
 for (const categoria of ["decisoes", "lacos", "acoes"]) {
   torre.querySelector(`[data-categoria=${categoria}]`).onclick = () => {
     torre.querySelector(".categorias").hidden = true;
@@ -1124,8 +1329,8 @@ function balancar(elemento) {
 
 /** Salva o fluxo. Devolve se salvou; senão o motivo aparece num aviso e, se é de um bloco, o cartão é destacado. */
 async function salvar() {
-  const { nome, icone, blocos, resolucao } = JSON.parse(serializar());
-  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao);
+  const { nome, icone, blocos, resolucao, variaveis } = JSON.parse(serializar());
+  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis);
   if (recusa) {
     const { motivo, caminho } = typeof recusa === "string" ? { motivo: recusa } : recusa;
     avisar(motivo, true);
@@ -1176,6 +1381,7 @@ addEventListener("keydown", (evento) => {
     if (cancelarEscolhaDeTeclas()) mostrarTeclas(bloco(selecionado));
     else if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
+    else if (!painelVariaveis.inert) fecharVariaveis();
     else if (selecionado !== null || ramoSelecionado) selecionar(null);
   } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {
     apagar(selecionado);
@@ -1184,7 +1390,7 @@ addEventListener("keydown", (evento) => {
 document.addEventListener("pointerdown", (evento) => {
   if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
-  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
+  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));
@@ -1198,7 +1404,7 @@ async function iniciar() {
   try { aplicar(await api().tema()); } catch { /* fica o padrão */ }
   const dados = await api().dados_do_editor();
   if (!dados) return; // aberta sem o App ter pedido: nada a editar
-  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null };
+  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [] };
   campoNome.value = dados.nome;
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); });

@@ -81,6 +81,9 @@ EDITOR = {
     "editor-torre-lacos": None,
     "editor-laco": "Fechamento do dia",
     "editor-laco-ate": "Fechamento do dia",
+    "editor-variaveis": "Fechamento do dia",
+    "editor-variavel-nova": "Fechamento do dia",
+    "editor-variavel-condicao": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -117,6 +120,17 @@ COM_LACO = lambda pagina: pagina.evaluate(  # noqa: E731
         comId({ tipo: "repetir", vezes: 5, blocos: [] }));
       desenhar(); centralizar({ animar: false }); }"""
 )
+COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.variaveis = [
+        { nome: "contador", tipo: "int", regra: "progressivo", inicial: 1, passo: 1, limite: 9 },
+        { nome: "preco", tipo: "double", regra: "aleatorio", minimo: 1.5, maximo: 9.99 },
+        { nome: "limite", tipo: "int", regra: "fixo", valor: 5 }];
+      estado.blocos.splice(1, 0, comId({ tipo: "texto", texto: "Item {contador}" }), comId({ tipo: "proximo", variavel: "contador" }),
+        comId({ tipo: "decisao", juncao: "e", condicoes: [{ tipo: "variavel", variavel: "contador", operador: "≥", outra: "limite", negar: false }], entao: [], senao: [] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+PAINEL_DE_VARIAVEIS = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="Variáveis").click())  # noqa: E731
+NOVA_VARIAVEL = lambda pagina: (PAINEL_DE_VARIAVEIS(pagina), pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Progressiva").check())  # noqa: E731
 LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
 RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
 DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
@@ -135,6 +149,9 @@ EDITOR_TELAS = {
     "editor-torre-lacos": [MAIS, LACOS_DA_TORRE],
     "editor-laco": [COM_LACO],
     "editor-laco-ate": [COM_LACO, card("Repetir até")],
+    "editor-variaveis": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS],
+    "editor-variavel-nova": [COM_VARIAVEIS, NOVA_VARIAVEL, ("#variavel-nome", "contador"), lambda pagina: pagina.get_by_role("button", name="Salvar variável").click()],
+    "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],

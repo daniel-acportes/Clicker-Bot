@@ -238,3 +238,43 @@ def test_falha_no_meio_desfaz_tudo(app, com_conflito, tmp_path, monkeypatch):
     assert len(chamadas) == 3
     assert estado(tmp_path, app) == antes
     assert not (tmp_path / "gravacoes" / "Nova.json").exists()
+
+
+def test_sim_num_conflito_so_de_maiusculas_apaga_o_antigo_e_troca_as_referencias(app, pacote, criar, criar_fluxo, tmp_path):
+    criar("abrir")
+    criar_fluxo("rotina", ["abrir"])
+    app.salvar_agendamento({"hora": "07:30", "dias": [0], "data": None, "tipo": "gravacao", "nome": "abrir", "repeticoes": 1, "antecedencia": 5})
+    app.salvar_agendamento({"hora": "08:30", "dias": [0], "data": None, "tipo": "fluxo", "nome": "rotina", "repeticoes": 1, "antecedencia": 5})
+    ponto = tmp_path / "pontos_de_parada"
+    ponto.mkdir()
+    (ponto / "rotina.json").write_text('{"gravacao": 0, "repeticao": 0}')
+    pacote(gravacoes={"Abrir": gravacao()}, fluxos={"Rotina": fluxo("Abrir")})
+    assert len(app.importar()["conflitos"]) == 2
+    app.confirmar_importacao()
+    assert [g["nome"] for g in app.listar()["gravacoes"]] == ["Abrir"]
+    assert [(f["nome"], f["particao"]) for f in app.listar_fluxos()["fluxos"]] == [("Rotina", "Da mãe")]
+    assert app.listar()["gravacoes"][0]["particao"] == "Da mãe"
+    assert [a.name for a in (tmp_path / "gravacoes").iterdir()] == ["Abrir.json"]
+    assert [a.name for a in (tmp_path / "fluxos").iterdir()] == ["Rotina.json"]
+    assert not (ponto / "rotina.json").exists()
+    assert {(a["tipo"], a["nome"]) for a in app.agendamentos()} == {("gravacao", "Abrir"), ("fluxo", "Rotina")}
+
+
+def test_falha_apos_apagar_o_antigo_de_outra_caixa_devolve_o_antigo(app, pacote, criar, tmp_path, monkeypatch):
+    criar("abrir")
+    pacote(gravacoes={"Abrir": gravacao(9.0), "Nova": gravacao()})
+    antes = estado(tmp_path, app)
+    real, chamadas = modulo_app.escrever_json, []
+
+    def falha_na_segunda(arquivo, dados, novo=False):
+        chamadas.append(arquivo)
+        if len(chamadas) == 2:
+            raise OSError("disco cheio")
+        return real(arquivo, dados, novo)
+
+    app.importar()
+    monkeypatch.setattr(modulo_app, "escrever_json", falha_na_segunda)
+    assert "erro" in app.confirmar_importacao()
+    monkeypatch.undo()
+    assert estado(tmp_path, app) == antes
+    assert [a.name for a in (tmp_path / "gravacoes").iterdir()] == ["abrir.json"]

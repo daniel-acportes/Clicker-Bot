@@ -1173,10 +1173,16 @@ class App:
         """Grava tudo ou nada: o que falhar desfaz o que já foi escrito."""
         particao = pacote["nome"][:MAX_PARTICAO].rstrip()
         escritos, antes = [], []  # (arquivo, bytes de antes ou None); o organizacao.json de antes
+        trocados = []  # (tipo, nome antigo) dos que o "sim" apagou com outras maiúsculas: as referências passam ao nome novo
         try:
-            for pasta, itens in ((self._gravacoes, pacote["gravacoes"]), (self._fluxos, pacote["fluxos"])):
+            for tipo, pasta, itens in (("gravacao", self._gravacoes, pacote["gravacoes"]), ("fluxo", self._fluxos, pacote["fluxos"])):
                 pasta.mkdir(exist_ok=True)
                 for nome, dados in itens.items():
+                    for antigo in [a for a in pasta.glob("*.json") if a.stem.casefold() == nome.casefold()]:  # apaga o item com o nome exato dele
+                        escritos.append((antigo, antigo.read_bytes()))
+                        antigo.unlink()
+                        if antigo.stem != nome:
+                            trocados.append((tipo, antigo.stem, nome))
                     arquivo = pasta / f"{nome}.json"
                     escritos.append((arquivo, arquivo.read_bytes() if arquivo.exists() else None))
                     escrever_json(arquivo, dados)
@@ -1194,6 +1200,12 @@ class App:
                 with suppress(OSError):
                     arquivo.unlink() if bytes_antigos is None else arquivo.write_bytes(bytes_antigos)
             return {"erro": "Não foi possível importar. Nada foi alterado."}
+        for tipo, antigo, nome in trocados:
+            if tipo == "gravacao":
+                self._atualizar_fluxos(antigo, nome)
+            else:
+                self._apagar_ponto(antigo)
+            self._renomear_agendamentos(tipo, antigo, nome)
         for nome in pacote["fluxos"]:
             self._apagar_ponto(nome)
         return {"importado": {"particao": particao, "gravacoes": len(pacote["gravacoes"]), "fluxos": len(pacote["fluxos"])}}

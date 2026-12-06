@@ -17,8 +17,72 @@ const ACOES = {
 };
 // As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
 const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
-// As condições, por tipo: como aparecem no cartão e a condição nova (o App recusa a incompleta ao salvar e ao testar).
-const CONDICOES = { app: { descricao: (c) => (c.app ? `${c.app} ${c.negar ? "não " : ""}aberto` : "Escolha o app"), titulo: "App aberto", icone: "apps", nova: () => ({ tipo: "app", app: null, negar: false }) } };
+// As condições, por tipo: como aparecem no cartão, os campos do painel, como se ligam a eles e a condição nova (o App recusa a incompleta ao salvar e ao testar).
+const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
+let proximaCondicao = 1; // dá a cada condição de cor o seu grupo de botões "Ponto marcado" / "cursor"
+const CONDICOES = {
+  app: {
+    descricao: (c) => (c.app ? `${c.app} ${c.negar ? "não " : ""}aberto` : "Escolha o app"),
+    titulo: "App aberto", icone: "apps", nova: () => ({ tipo: "app", app: null, negar: false }),
+    html: () => `<label class="rotulo-campo">App<select class="campo"></select></label>`,
+    ligar(div, c, mudou) {
+      const campo = div.querySelector("select");
+      preencherApps(campo, c);
+      campo.onchange = () => { c.app = campo.value || null; mudou(); };
+    },
+  },
+  cor: {
+    descricao: (c) => {
+      const onde = c.onde === "cursor" ? "sob o cursor" : c.x === null ? "(marque o ponto)" : `em ${c.x}, ${c.y}`;
+      return `cor ${c.negar ? "não " : ""}${c.cor ?? "?"} ±${c.tolerancia ?? "?"} ${onde}`;
+    },
+    titulo: "Cor", icone: "palette", nova: () => ({ tipo: "cor", onde: "ponto", x: null, y: null, cor: null, tolerancia: 10, negar: false }),
+    html: () => {
+      const grupo = `onde-${proximaCondicao++}`;
+      return `<div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="${grupo}" value="ponto"><span class="icone" aria-hidden="true">my_location</span>Ponto marcado</label>
+          <label class="chip"><input type="radio" name="${grupo}" value="cursor"><span class="icone" aria-hidden="true">mouse</span>Onde o cursor estiver</label>
+        </div>
+        <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+          <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">my_location</span>Marcar na tela</button></div>
+        <label class="rotulo-campo">Cor<input type="text" class="campo cor-hex" maxlength="7" placeholder="#RRGGBB" spellcheck="false" autocomplete="off"></label>
+        <label class="rotulo-campo">Tolerância<input type="number" class="campo tolerancia" min="0" max="50" step="1" inputmode="numeric"></label>`;
+    },
+    ligar(div, c, mudou, b) {
+      const hex = div.querySelector(".cor-hex"), tolerancia = div.querySelector(".tolerancia");
+      for (const r of div.querySelectorAll("[type=radio]")) {
+        r.checked = r.value === c.onde;
+        r.onchange = () => {
+          if (c.onde === r.value) return;
+          c.onde = r.value;
+          if (c.onde === "ponto") Object.assign(c, { x: null, y: null });
+          else delete c.x, delete c.y;
+          mudou();
+          mostrarDecisao(b);
+        };
+      }
+      div.querySelector(".ponto-da-cor").hidden = c.onde !== "ponto";
+      div.querySelector(".ponto-cor").textContent = c.x === null || c.x === undefined ? "Nenhum ponto marcado" : `X ${c.x} · Y ${c.y}`;
+      div.querySelector(".marcar-cor").onclick = () => marcarNaTela(true, (marcado) => {
+        const alvo = bloco(b.id);
+        if (!alvo?.condicoes.includes(c)) return;
+        [c.x, c.y] = marcado.ponto;
+        c.cor = marcado.cor ?? c.cor;
+        atualizarCartao(cartaoDe(alvo.id), alvo);
+        if (selecionado === alvo.id) mostrarDecisao(alvo);
+      });
+      hex.value = c.cor ?? "";
+      tolerancia.value = c.tolerancia ?? "";
+      hex.oninput = () => {
+        const valor = hex.value.trim();
+        c.cor = valor === "" ? null : valor.toUpperCase();
+        hex.setAttribute("aria-invalid", String(!HEX_DE_COR.test(valor)));
+        mudou();
+      };
+      tolerancia.oninput = () => { c.tolerancia = tolerancia.value === "" ? null : Number(tolerancia.value); mudou(); };
+    },
+  },
+};
 const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : ACOES[b.tipo].titulo);
 
 let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
@@ -39,7 +103,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique");
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "cor" && c.onde === "ponto"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
 });
@@ -302,20 +366,19 @@ function criarCondicao(b, c, i) {
   div.className = "condicao";
   div.innerHTML = `<div class="cabeca-condicao"><span class="tipo-condicao"><span class="icone" aria-hidden="true"></span><span class="titulo"></span></span>
       <button type="button" class="remover-condicao icone" aria-label="Remover condição">close</button></div>
-    <label class="rotulo-campo">App<select class="campo"></select></label>
+    ${modelo.html()}
     <div class="acoes-condicao"><label class="chip"><input type="checkbox">Negar</label>
       <button type="button" class="botao testar-condicao"><span class="icone" aria-hidden="true">play_arrow</span>Testar agora</button></div>
     <output class="resultado-teste" aria-live="polite"></output>`;
   div.querySelector(".tipo-condicao .icone").textContent = modelo.icone;
   div.querySelector(".tipo-condicao .titulo").textContent = modelo.titulo;
-  const campo = div.querySelector("select"), negar = div.querySelector("input"), resultado = div.querySelector(".resultado-teste");
-  preencherApps(campo, c);
+  const negar = div.querySelector(".acoes-condicao input"), resultado = div.querySelector(".resultado-teste");
   negar.checked = c.negar;
   const mudou = () => {
     resultado.textContent = ""; // o resultado de antes era de outra condição
     atualizarCartao(cartaoDe(b.id), b);
   };
-  campo.onchange = () => { c.app = campo.value || null; mudou(); };
+  modelo.ligar(div, c, mudou, b);
   negar.onchange = () => { c.negar = negar.checked; mudou(); };
   div.querySelector(".remover-condicao").onclick = () => {
     b.condicoes.splice(i, 1);
@@ -336,7 +399,7 @@ function mostrarDecisao(b) {
   $("#condicoes").replaceChildren(...b.condicoes.map((c, i) => criarCondicao(b, c, i)));
   lerAbertos().then(() => {
     if (selecionado !== b.id) return;
-    [...$("#condicoes").children].forEach((div, i) => b.condicoes[i] && preencherApps(div.querySelector("select"), b.condicoes[i]));
+    [...$("#condicoes").children].forEach((div, i) => b.condicoes[i]?.tipo === "app" && preencherApps(div.querySelector("select"), b.condicoes[i]));
   });
 }
 
@@ -345,6 +408,13 @@ $("#adicionar-condicao").onclick = async () => {
   if (b?.tipo !== "decisao") return;
   await lerAbertos();
   b.condicoes.push(CONDICOES.app.nova());
+  mostrarDecisao(b);
+  atualizarCartao(cartaoDe(b.id), b);
+};
+$("#adicionar-condicao-cor").onclick = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "decisao") return;
+  b.condicoes.push(CONDICOES.cor.nova());
   mostrarDecisao(b);
   atualizarCartao(cartaoDe(b.id), b);
 };
@@ -357,10 +427,10 @@ function mostrarPonto(b) {
   $("#ponto-clique").textContent = b.x === null || b.x === undefined ? "Nenhum ponto marcado" : `X ${b.x} · Y ${b.y}`;
 }
 
-$("#marcar-na-tela").onclick = async () => {
-  const b = bloco(selecionado);
-  if (!b || buscaDaMarcacao !== null) return;
-  const motivo = await api().iniciar_marcacao(estado.resolucao);
+/** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto). */
+async function marcarNaTela(cor, aoMarcar) {
+  if (buscaDaMarcacao !== null) return;
+  const motivo = await api().iniciar_marcacao(estado.resolucao, cor);
   if (motivo) return avisar(motivo, true);
   buscaDaMarcacao = setInterval(async () => {
     const marcado = await api().marcacao();
@@ -369,13 +439,20 @@ $("#marcar-na-tela").onclick = async () => {
     buscaDaMarcacao = null;
     if (marcado.cancelada) return;
     estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo
+    aoMarcar(marcado);
+  }, 100);
+}
+
+$("#marcar-na-tela").onclick = () => {
+  const b = bloco(selecionado);
+  if (b) marcarNaTela(false, (marcado) => {
     const [x, y] = marcado.ponto ?? [marcado.area[0] + Math.floor(marcado.area[2] / 2), marcado.area[1] + Math.floor(marcado.area[3] / 2)];
     const alvo = bloco(b.id);
     if (!alvo) return;
     Object.assign(alvo, { x, y });
     atualizarCartao(cartaoDe(alvo.id), alvo);
     if (selecionado === alvo.id) mostrarPonto(alvo);
-  }, 100);
+  });
 };
 
 /* a combinação de teclas: o App espera o aperto e a página o busca a cada 100 ms; Esc cancela */

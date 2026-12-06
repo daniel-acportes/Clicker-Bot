@@ -298,4 +298,8 @@ body[data-painel] #torre { right: 392px; }
 .resultado-teste { display: block; margin-top: 10px; font-size: 18px; font-weight: 600; letter-spacing: .04em; color: var(--secondary-color); }
 .resultado-teste:empty { display: none; }
 .resultado-teste[data-valor="true"] { color: var(--primary-color); }
-#adicionar-condicao { margin-bottom: 22px; }
+#adicionar-condicao { margin-bottom: 14px; }
+#adicionar-condicao-cor { margin-bottom: 22px; }
+.condicao .campo-ciclos { flex-wrap: wrap; }
+.condicao .campo[aria-invalid="true"] { border-color: var(--danger-color); }
+.cor-hex { text-transform: uppercase; }

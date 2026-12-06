@@ -56,6 +56,9 @@ class DispositivoFalso:
         self.imagem = b"png"  # o que `guardar_print` grava: a tela de agora, para marcar
         self.abertos = []  # nomes dos executáveis com janela aberta agora (minimizada ou não)
         self.falhar_ao_listar = False
+        self.cursor = (0, 0)  # onde o cursor está agora
+        self.cores = {}  # (x, y) -> (r, g, b) do pixel da tela; o que não está aqui é preto
+        self.falhar_na_cor = False
 
     def agora(self):
         return self.relogio
@@ -107,6 +110,14 @@ class DispositivoFalso:
         if self.falhar_ao_listar:
             raise OSError("o Windows não listou as janelas")
         return list(self.abertos)
+
+    def posicao_do_cursor(self):
+        return self.cursor
+
+    def cor_do_pixel(self, x, y):
+        if self.falhar_na_cor:
+            raise OSError("o Windows não leu o pixel")
+        return self.cores.get((x, y), (0, 0, 0))
 
     def definir_atalhos(self, atalhos, ao_atalho):
         self.atalhos, self.ao_atalho = atalhos, ao_atalho

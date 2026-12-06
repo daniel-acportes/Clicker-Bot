@@ -72,6 +72,10 @@ user32.ChangeDisplaySettingsExW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(DEV
 user32.EnumDisplaySettingsW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(DEVMODEW)]
 user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
 user32.MonitorFromPoint.restype = wintypes.HMONITOR
+user32.GetDC.restype = wintypes.HDC
+user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+ctypes.windll.gdi32.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+ctypes.windll.gdi32.GetPixel.restype = wintypes.DWORD
 
 
 def _modos():
@@ -262,6 +266,25 @@ class Dispositivo:
             finally:
                 tela.Dispose()
         return [x, y, largura, altura]
+
+    def posicao_do_cursor(self):
+        """Onde o cursor está, em pixels da tela: (x, y)."""
+        ponto = wintypes.POINT()
+        with pixels_fisicos():
+            if not user32.GetCursorPos(ctypes.byref(ponto)):
+                raise OSError("o Windows não deu a posição do cursor")
+        return ponto.x, ponto.y
+
+    def cor_do_pixel(self, x, y):
+        """A cor (r, g, b) do pixel da tela em (x, y)."""
+        gdi32, contexto = ctypes.windll.gdi32, user32.GetDC(None)
+        try:
+            cor = gdi32.GetPixel(contexto, x, y)
+        finally:
+            user32.ReleaseDC(None, contexto)
+        if cor == 0xFFFFFFFF:  # CLR_INVALID: fora da tela
+            raise OSError(f"o Windows não leu o pixel {x}, {y}")
+        return cor & 0xFF, cor >> 8 & 0xFF, cor >> 16 & 0xFF
 
     def executaveis_abertos(self):
         """Os nomes (só o arquivo, como "notepad.exe") dos executáveis que têm janela visível, mesmo minimizada."""

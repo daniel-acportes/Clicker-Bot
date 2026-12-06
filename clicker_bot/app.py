@@ -217,6 +217,21 @@ ACOES = {
 }
 
 
+HEX_DE_COR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def cor_valida(r):
+    """Os campos de uma condição de cor: onde olhar (ponto marcado ou cursor), o hexadecimal e a tolerância por canal (0 a 50)."""
+    com_ponto = r.get("onde") == "ponto"
+    return (
+        r.keys() == {"onde", "cor", "tolerancia"} | ({"x", "y"} if com_ponto else set())
+        and r["onde"] in ("ponto", "cursor")
+        and (not com_ponto or coordenada(r["x"]) and coordenada(r["y"]))
+        and type(r["cor"]) is str and HEX_DE_COR.fullmatch(r["cor"]) is not None
+        and type(r["tolerancia"]) is int and 0 <= r["tolerancia"] <= 50
+    )
+
+
 # tipo da condição -> (confere os campos que sobram sem "tipo" e "negar", o que dizer quando está incompleta, como ela se descreve no histórico).
 # Uma condição nova entra aqui e ganha o `_condicao_<tipo>` que a avalia, no App.
 CONDICOES = {
@@ -225,8 +240,14 @@ CONDICOES = {
         "Escolha o app da condição.",
         lambda c: f"{c['app']} {'não ' if c['negar'] else ''}aberto",
     ),
+    "cor": (
+        cor_valida,
+        "Marque o ponto da cor e informe a cor em #RRGGBB, com tolerância de 0 a 50.",
+        lambda c: f"cor {'não ' if c['negar'] else ''}{c['cor']} ±{c['tolerancia']} " + ("no ponto" if c["onde"] == "ponto" else "sob o cursor"),
+    ),
 }
 JUNCOES = {"e": all, "ou": any}
+ESPERA_DO_EDITOR = 0.3  # segundos para a janela do editor sumir antes de "Testar agora" ler a tela
 
 
 def condicao_valida(condicao):
@@ -289,9 +310,17 @@ def gravacoes_de(blocos):
     return blocos_de(blocos, "gravacao")
 
 
+def com_ponto_de(blocos):
+    """Os cliques e as condições de cor com ponto marcado da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
+    for b in blocos_de(blocos, "clique"):
+        yield b
+    for d in blocos_de(blocos, "decisao"):
+        yield from (c for c in d["condicoes"] if c["tipo"] == "cor" and c["onde"] == "ponto")
+
+
 def tem_pontos(blocos):
-    """O fluxo tem algum ponto marcado na tela (por ora, só o dos cliques)?"""
-    return next(blocos_de(blocos, "clique"), None) is not None
+    """O fluxo tem algum ponto marcado na tela (o dos cliques e o das condições de cor)?"""
+    return next(com_ponto_de(blocos), None) is not None
 
 
 def trocar_gravacao(blocos, nome, novo):
@@ -304,11 +333,12 @@ def trocar_gravacao(blocos, nome, novo):
 
 
 def com_dados(blocos, lidas, resolucao=None):
-    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida, e cada clique, em "resolucao", a do fluxo."""
+    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida, e cada clique e cada cor de ponto marcado, em "resolucao", a do fluxo."""
+    ponto = lambda c: c | {"resolucao": resolucao} if c["tipo"] == "cor" and c["onde"] == "ponto" else c  # noqa: E731
     return [
         b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
         else b | {"resolucao": resolucao} if b["tipo"] == "clique"
-        else b | {f: com_dados(b[f], lidas, resolucao) for f in FILAS if f in b}
+        else b | {f: com_dados(b[f], lidas, resolucao) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] == "decisao" else {})
         for b in blocos
     ]
 
@@ -973,7 +1003,7 @@ class App:
         """O que avisar ao começar: a resolução para a qual a tela vai mudar e a escala do Windows diferente da gravada."""
         atual, escala = self._dispositivo.resolucao(), self._dispositivo.escala()
         lidas = [b["dados"] for b in gravacoes_de(passos)]
-        resolucoes = [d["resolucao"] for d in lidas] + [b["resolucao"] for b in blocos_de(passos, "clique")]
+        resolucoes = [d["resolucao"] for d in lidas] + [b["resolucao"] for b in com_ponto_de(passos)]
         trocas = list(dict.fromkeys(f"{r[0]}×{r[1]}" for r in resolucoes if r != atual))
         gravada = next((d["escala"] for d in lidas if d.get("escala") not in (None, escala)), None)
         partes = []
@@ -1199,6 +1229,8 @@ class App:
                 return {"motivo": "Não dá para testar durante uma gravação, execução ou marcação."}
             self._editor("esconder")
             try:
+                if condicao["tipo"] == "cor":  # a janela do editor precisa sumir antes de a tela ser lida
+                    self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
                 return {"resultado": self._avaliar(condicao)}
             except Exception:
                 return {"motivo": "Não foi possível testar a condição."}
@@ -1331,9 +1363,9 @@ class App:
             if self._selecao == ("fluxo", original):
                 self._selecao = ("fluxo", nome)
 
-    def iniciar_marcacao(self, resolucao=None):
+    def iniciar_marcacao(self, resolucao=None, cor=False):
         """Esconde o editor, tira o print da tela e abre a janela de marcar. `resolucao`: a dos pontos que o fluxo já tem ([L, A]); sem ela,
-        vale a escolha de "Gravar em". A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
+        vale a escolha de "Gravar em". `cor`: a janela devolve também a cor do pixel marcado (só de um ponto). A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
         Devolve o motivo, se não começou."""
         with self._trava:
             if not self._editando:
@@ -1367,17 +1399,17 @@ class App:
                         dispositivo.restaurar_resolucao()
                 self._editor("mostrar")
                 return "Não foi possível tirar o print da tela."
-            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar}
+            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor)}
             self._marcado = None
             self._marcador("abrir")
 
     def imagem_para_marcar(self):
         """O que a janela de marcar mostra: {"imagem" (data URL), "area" ([x, y, largura, altura] da tela nela)}; None se ninguém pediu."""
         marcando = self._marcando
-        return {"imagem": marcando["imagem"], "area": marcando["area"]} if marcando else None
+        return {"imagem": marcando["imagem"], "area": marcando["area"]} | ({"cor": True} if marcando["cor"] else {}) if marcando else None
 
     def marcado(self, resultado):
-        """A janela de marcar entrega o que o usuário marcou, em pixels da tela: {"ponto": [x, y]} ou {"area": [x, y, largura, altura]}.
+        """A janela de marcar entrega o que o usuário marcou, em pixels da tela: {"ponto": [x, y]} (com "cor": "#RRGGBB", se a janela a pediu) ou {"area": [x, y, largura, altura]}.
         Devolve o motivo, se não está no formato (a janela segue aberta)."""
         def inteiros(valor, n):
             return isinstance(valor, list) and len(valor) == n and all(coordenada(i) for i in valor)
@@ -1385,8 +1417,10 @@ class App:
         with self._trava:
             if not self._marcando:
                 return
-            if isinstance(resultado, dict) and resultado.keys() == {"ponto"} and inteiros(resultado["ponto"], 2):
-                marcado = {"ponto": resultado["ponto"]}
+            if isinstance(resultado, dict) and resultado.keys() in ({"ponto"}, {"ponto", "cor"}) and inteiros(resultado["ponto"], 2) and (
+                "cor" not in resultado or type(resultado["cor"]) is str and HEX_DE_COR.fullmatch(resultado["cor"])
+            ):
+                marcado = {"ponto": resultado["ponto"]} | ({"cor": resultado["cor"]} if "cor" in resultado else {})
             elif isinstance(resultado, dict) and resultado.keys() == {"area"} and inteiros(resultado["area"], 4) and min(resultado["area"][2:]) > 0:
                 marcado = {"area": resultado["area"]}
             else:
@@ -2175,6 +2209,15 @@ class App:
     def _condicao_app(self, condicao):
         """O executável está aberto (com janela, mesmo minimizada), sem diferenciar maiúsculas?"""
         return condicao["app"].casefold() in {n.casefold() for n in self._dispositivo.executaveis_abertos()}
+
+    def _condicao_cor(self, condicao):
+        """A cor do ponto marcado (ou de onde o cursor está) difere do hexadecimal no máximo pela tolerância em cada canal?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        x, y = (condicao["x"], condicao["y"]) if condicao["onde"] == "ponto" else dispositivo.posicao_do_cursor()
+        esperada = bytes.fromhex(condicao["cor"][1:])
+        return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
 
     def _acao_clique(self, bloco, ex):
         if bloco["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre um bloco e outro, como nas gravações

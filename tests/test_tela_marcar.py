@@ -162,3 +162,19 @@ def test_depois_de_marcar_nada_mais_e_aceito(abrir_marcar, app):
 def test_segue_o_tema_do_app(abrir_marcar):
     pagina = pronta(abrir_marcar(color_scheme="light"))
     assert pagina.evaluate("document.documentElement.dataset.theme") == "light"
+
+
+def test_pedindo_a_cor_o_ponto_volta_com_o_hexadecimal_do_pixel(abrir_editor, abrir_marcar, app):
+    assert app.abrir_editor() is None
+    assert app.iniciar_marcacao(None, True) is None
+    pagina = pronta(abrir_marcar(iniciar=False))
+    pagina.mouse.click(101, 61)
+    assert resultado(app, pagina) == {"ponto": [50, 30], "cor": "#E00000", "resolucao": [640, 360]}
+
+
+def test_pedindo_a_cor_arrastar_tambem_marca_um_ponto(abrir_marcar, app):
+    assert app.abrir_editor() is None
+    assert app.iniciar_marcacao(None, True) is None
+    pagina = pronta(abrir_marcar(iniciar=False))
+    arrastar(pagina, (100, 100), (300, 200))
+    assert resultado(app, pagina)["ponto"] == [50, 50]  # onde o botão foi apertado; sem área, a cor não teria um pixel só

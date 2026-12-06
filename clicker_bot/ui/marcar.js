@@ -6,6 +6,7 @@ const canvas = lupa.querySelector("canvas"), contexto = canvas.getContext("2d");
 const LADO = 15, AMPLIACAO = 10; // a lupa mostra LADO×LADO pixels, cada um com AMPLIACAO px
 const ARRASTO_MINIMO = 4; // abaixo disto o arrasto vale como clique
 let area = null; // [x, y, largura, altura] da tela que o print cobre
+let comCor = false; // o App pediu a cor do pixel marcado: só vale um ponto
 let inicio = null; // onde o botão foi apertado: { x, y } em px da janela
 let arrastando = false;
 let concluido = false;
@@ -53,6 +54,16 @@ function areaArrastada(cx, cy) {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), largura: Math.max(1, Math.abs(b.x - a.x)), altura: Math.max(1, Math.abs(b.y - a.y)) };
 }
 
+/** O hexadecimal do pixel do print que fica na fração (u, v) dele. */
+function corDoPixel(u, v) {
+  const [x, y] = [Math.floor(u * tela.naturalWidth), Math.floor(v * tela.naturalHeight)];
+  const pixel = document.createElement("canvas");
+  pixel.width = pixel.height = 1;
+  const desenho = pixel.getContext("2d", { willReadFrequently: true });
+  desenho.drawImage(tela, x, y, 1, 1, 0, 0, 1, 1);
+  return `#${[...desenho.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((n) => n.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
 async function entregar(resultado) {
   concluido = true;
   lupa.hidden = selecao.hidden = true;
@@ -84,10 +95,10 @@ raiz.addEventListener("pointerdown", (evento) => {
 raiz.addEventListener("pointerup", (evento) => {
   if (evento.button !== 0 || !inicio || concluido) return;
   const { x, y, largura, altura } = areaArrastada(evento.clientX, evento.clientY), ponto = naTela(inicio.x, inicio.y);
-  const foi = arrastando;
+  const foi = arrastando && !comCor;
   inicio = null;
   arrastando = false;
-  entregar(foi ? { area: [x, y, largura, altura] } : { ponto: [ponto.x, ponto.y] });
+  entregar(foi ? { area: [x, y, largura, altura] } : { ponto: [ponto.x, ponto.y], ...(comCor && { cor: corDoPixel(ponto.u, ponto.v) }) });
 });
 raiz.addEventListener("contextmenu", (evento) => evento.preventDefault()); // o botão direito não abre menu sobre o print
 addEventListener("keydown", (evento) => {
@@ -102,6 +113,7 @@ async function iniciar() {
   const dados = await api().imagem_para_marcar();
   if (!dados) return; // aberta sem o App ter pedido: nada a marcar
   area = dados.area;
+  comCor = dados.cor === true;
   tela.src = dados.imagem;
   await tela.decode();
   encaixar();

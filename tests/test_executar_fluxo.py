@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_executar import A, BAIXO, INICIO, TECLA_A, ate, esperar_fim, teclas_e_botoes  # noqa: F401 (fixture)
 from conftest import fila_de_gravacoes
 
@@ -61,7 +61,7 @@ def test_renomear_e_excluir_fluxo_nao_mexem_na_selecao_da_gravacao_de_mesmo_nome
     criar("X")
     criar_fluxo("X")
     app.selecionar("X")
-    assert app.salvar_fluxo("Z", [item("a")], original="X") is None
+    assert salvar(app, "Z", [item("a")], original="X") is None
     assert app.listar()["selecionada"] == "X"
     assert app.excluir_fluxo("Z") is None
     assert app.listar()["selecionada"] == "X"
@@ -70,7 +70,7 @@ def test_renomear_e_excluir_fluxo_nao_mexem_na_selecao_da_gravacao_de_mesmo_nome
 def test_renomear_o_fluxo_selecionado_mantem_a_selecao_e_excluir_limpa(app, criar_fluxo):
     criar_fluxo("velho")
     app.selecionar_fluxo("velho")
-    assert app.salvar_fluxo("novo", [item("a")], original="velho") is None
+    assert salvar(app, "novo", [item("a")], original="velho") is None
     assert app.listar_fluxos()["selecionado"] == "novo"
     assert app.excluir_fluxo("novo") is None
     assert app.listar_fluxos()["selecionado"] is None

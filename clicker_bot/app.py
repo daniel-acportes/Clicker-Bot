@@ -378,12 +378,14 @@ class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
-    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
+    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer") ou fecha ("fechar") a janela do editor de fluxos. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None):
         self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
+        self._editor = editor or (lambda acao: None)
+        self._editando = None  # {"original": nome do fluxo ou None} enquanto o editor está aberto
         self._versao_nova, self._baixando, self._fechando = None, False, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
@@ -603,6 +605,7 @@ class App:
             except OSError:
                 return "Não foi possível salvar o tema."
             self._tema = novo
+        self._notificar("tema", dict(novo))
 
     def escolher_atalho(self, qual):
         """Espera o usuário apertar o novo atalho de `qual`; o resultado chega em "atalho".
@@ -718,6 +721,8 @@ class App:
             if self._etapas is not None:
                 return
             aviso = f"{self._pendencia()} antes de executar." if self._sem_nome else None
+            if not aviso and self._em_edicao(*self._selecao or ()):
+                aviso = "Feche o editor antes de executar este fluxo."
             passos = repeticao = tempo = None
             if not aviso:
                 passos, repeticao, tempo, aviso = self._preparar(*self._selecao or (None, None))
@@ -854,8 +859,8 @@ class App:
         """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
         Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}. Com tempo de execução, ele vem em "tempo"."""
         with self._trava:
-            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao:
-                return None
+            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao or self._em_edicao(*self._selecao):
+                return None  # em edição, `executar` explica
             tipo, nome = self._selecao
             try:
                 if tipo == "fluxo":
@@ -1010,23 +1015,83 @@ class App:
                 self._selecao = None
             return erro
 
-    def salvar_fluxo(self, nome, gravacoes, original=None, icone=None, particao=MANTER):
-        """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo. Sem `icone`, o fluxo novo fica com o padrão
-        e o editado mantém o dele; a `particao` funciona como em `renomear` (o novo, sem ela, fica sem partição). `gravacoes`: lista de {"nome", "velocidade", "ciclos"}. Devolve o motivo, se for recusado."""
+    def _em_edicao(self, tipo=None, nome=None):
+        """O fluxo `nome` está aberto no editor?"""
+        edicao = self._editando
+        return bool(edicao and tipo == "fluxo" and isinstance(nome, str) and (edicao["original"] or "").casefold() == nome.casefold())
+
+    def abrir_editor(self, nome=None):
+        """Abre o editor de fluxos, vazio ou com o fluxo `nome`. Só um fica aberto: pedir outro traz o aberto para a frente.
+        Devolve o motivo, se o fluxo não pode ser editado."""
+        with self._trava:
+            if not self._editando:
+                if nome is not None:
+                    arquivo = self._arquivo(nome, self._fluxos)
+                    if not arquivo or not arquivo.is_file():
+                        return "Esse fluxo não existe mais."
+                    try:
+                        ler_fluxo(arquivo)
+                    except ERROS_DE_LEITURA:
+                        return "Não foi possível ler esse fluxo."
+                self._editando = {"original": nome}
+                acao = "abrir"
+            else:
+                acao = "trazer"
+        self._editor(acao)
+
+    def editor_aberto(self):
+        return self._editando is not None
+
+    def dados_do_editor(self):
+        """O que a página do editor mostra ao abrir: {"original", "nome", "icone", "blocos"}; None se não há editor aberto."""
+        with self._trava:
+            if not self._editando:
+                return None
+            original = self._editando["original"]
+        fluxo = next((f for f in self.listar_fluxos()["fluxos"] if f["nome"] == original), None)
+        if fluxo is None:  # fluxo novo (ou apagado por fora): começa vazio
+            return {"original": None, "nome": "", "icone": ICONES_PADRAO["fluxo"], "blocos": []}
+        return {"original": original, "nome": original, "icone": fluxo["icone"], "blocos": fluxo["blocos"]}
+
+    def fechar_editor(self):
+        """Fecha o editor (a página já perguntou o que fazer com as alterações). Vale chamar mais de uma vez."""
+        with self._trava:
+            if not self._editando:
+                return
+            self._editando = None
+        self._editor("fechar")
+
+    def salvar_fluxo(self, nome, blocos, original=None, icone=None):
+        """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo (a partição fica como está; o novo não tem). Sem
+        `icone`, o fluxo novo fica com o padrão e o editado mantém o dele. `blocos`: a árvore do editor. Devolve o motivo, se for
+        recusado: um texto, ou {"motivo", "caminho"} se o problema é de um bloco (`caminho`: índice na fila, e, dentro de um
+        bloco, o nome da fila e o índice, como [2, "entao", 0])."""
+        motivo = self._salvar_fluxo(nome, blocos, original, icone)
+        if motivo is None:
+            with self._trava:
+                if self._editando and self._editando["original"] == original:
+                    self._editando["original"] = nome.strip()
+            self._notificar("fluxos", None)
+        return motivo
+
+    def _salvar_fluxo(self, nome, blocos, original, icone):
         if not isinstance(nome, str):
             return motivo_do_nome("", "o fluxo")
         nome = nome.strip()
         if motivo := motivo_do_nome(nome, "o fluxo"):
             return motivo
-        if motivo := self._motivo_do_icone(icone) or motivo_da_escolha(particao):
+        if motivo := self._motivo_do_icone(icone):
             return motivo
-        if not isinstance(gravacoes, list) or not gravacoes:
+        if not isinstance(blocos, list) or not blocos:
             return "Adicione ao menos uma gravação ao fluxo."
-        for item in gravacoes:
-            if not item_com_nome(item):
-                return "Uma das gravações do fluxo não está no formato esperado."
-            if not item_valido(item):
-                return f"{item['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99."
+        for i, bloco in enumerate(blocos):
+            if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
+                return "Um dos blocos do fluxo não está no formato esperado."
+            if not bloco_valido(bloco):
+                return {"motivo": f"{bloco['nome']}: a velocidade vai de 0,2× a 4×, e os ciclos de 1 a 99.", "caminho": [i]}
+            arquivo = self._arquivo(bloco["nome"])
+            if not arquivo or not arquivo.is_file():
+                return {"motivo": f"A gravação {bloco['nome']} não existe mais.", "caminho": [i]}
         with self._trava:
             repeticao, tempo = 1, None
             if original is not None:
@@ -1036,7 +1101,7 @@ class App:
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
-            blocos = [{"tipo": "gravacao"} | i | {"velocidade": round(i["velocidade"], 1)} for i in gravacoes]
+            blocos = [b | {"velocidade": round(b["velocidade"], 1)} for b in blocos]
             dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
@@ -1048,7 +1113,7 @@ class App:
                 except OSError:
                     return "Não foi possível salvar o fluxo. Tente um nome mais curto."
                 try:
-                    self._organizar("fluxo", lambda itens, ps: item_novo(itens, ps, nome, icone, ICONES_PADRAO["fluxo"], particao))
+                    self._organizar("fluxo", lambda itens, ps: item_novo(itens, ps, nome, icone, ICONES_PADRAO["fluxo"]))
                 except OSError:
                     with suppress(OSError):
                         destino.unlink()
@@ -1065,7 +1130,7 @@ class App:
             try:
                 antes = self._organizar(
                     "fluxo",
-                    lambda itens, ps: mudar_item(itens, ps, original, nome, icone, ICONES_PADRAO["fluxo"], particao),
+                    lambda itens, ps: mudar_item(itens, ps, original, nome, icone, ICONES_PADRAO["fluxo"]),
                 )
             except OSError:
                 if trocou:
@@ -1094,6 +1159,8 @@ class App:
             arquivo = self._arquivo(nome, self._fluxos)
             if not arquivo:
                 return "Esse fluxo não existe mais."
+            if self._em_edicao("fluxo", nome):
+                return "Feche o editor antes de excluir este fluxo."
             try:
                 arquivo.unlink()
             except FileNotFoundError:

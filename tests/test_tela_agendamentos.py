@@ -6,6 +6,7 @@ from datetime import datetime
 
 import pytest
 from playwright.sync_api import expect
+from conftest import salvar
 
 AGORA = datetime(2026, 12, 4, 7, 0)
 CAMPOS = ("hora", "dias", "data", "tipo", "nome", "repeticoes", "antecedencia")
@@ -125,7 +126,7 @@ def test_texto_dos_dias_ou_da_data(abrir_agenda, agendar, campos, texto):
 
 def test_cartao_de_um_fluxo_usa_o_icone_do_fluxo(abrir_agenda, app, criar):
     criar("g")
-    assert app.salvar_fluxo("f", [{"nome": "g", "velocidade": 1, "ciclos": 1}], None, "bolt", None) is None
+    assert salvar(app, "f", [{"nome": "g", "velocidade": 1, "ciclos": 1}], None, "bolt", None) is None
     assert app.salvar_agendamento(dados(tipo="fluxo", nome="f")) is None
     pagina = abrir_agenda()
     expect(cartoes(pagina).locator(".alvo-nome")).to_have_text("f")

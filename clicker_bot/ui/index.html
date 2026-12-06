@@ -295,49 +295,6 @@
     </form>
   </dialog>
 
-  <dialog id="fluxo" aria-labelledby="titulo-fluxo">
-    <form method="dialog" novalidate>
-      <header>
-        <span class="caixa icone" aria-hidden="true">account_tree</span>
-        <h2 id="titulo-fluxo">Novo fluxo</h2>
-        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
-      </header>
-      <div class="corpo rolavel">
-        <label>Nome<input name="nome" autofocus autocomplete="off" placeholder="Ex.: Abrir o caixa e conferir"></label>
-        <fieldset>
-          <legend>Adicionar gravação</legend>
-          <div id="busca-salvas" class="busca-salvas" hidden>
-            <input type="search" name="busca-salvas" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
-            <span class="escolha-particao" hidden><select name="filtro-salvas" aria-label="Filtrar por partição"></select></span>
-          </div>
-          <div id="gravacoes-salvas" class="salvas rolavel"></div>
-          <div id="sem-resultado" class="sem-resultado" hidden>
-            <p class="dica">Nenhuma gravação encontrada.</p>
-            <button type="button" class="botao limpar-busca">Limpar busca</button>
-          </div>
-          <p id="sem-salvas" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na aba Gravações e volte aqui.</p>
-        </fieldset>
-        <fieldset>
-          <legend>Gravações do fluxo <span class="contagem"></span></legend>
-          <div class="pista">
-            <ol id="itens-fluxo"></ol>
-            <div class="lugar" aria-hidden="true"></div>
-          </div>
-          <p id="vazio-itens" class="dica">Nenhuma gravação no fluxo. Escolha acima as que ele vai executar, na ordem.</p>
-        </fieldset>
-        <div data-seletor-particao></div>
-        <div data-seletor-icone></div>
-      </div>
-      <p class="erro" role="alert" hidden></p>
-      <footer>
-        <button type="button" class="botao cancelar">Cancelar</button>
-        <button class="botao principal">Salvar</button>
-      </footer>
-      <span id="anuncio-fluxo" class="so-leitor" role="status"></span>
-      <span id="dica-mover" hidden>Use as setas para cima e para baixo para mudar a posição.</span>
-    </form>
-  </dialog>
-
   <dialog id="exportar" aria-labelledby="titulo-exportar">
     <form method="dialog" novalidate>
       <header>
@@ -647,17 +604,6 @@
     </button>
   </div>
 
-  <template id="modelo-seletor-icone">
-    <fieldset class="seletor-icone">
-      <legend>Ícone</legend>
-      <div class="busca">
-        <span class="previa" aria-hidden="true"><span class="icone"></span></span>
-        <input type="search" aria-label="Buscar ícone" placeholder="Buscar ícone: casa, planilha…" autocomplete="off" spellcheck="false">
-      </div>
-      <div class="grade rolavel" role="group" aria-label="Ícones"></div>
-      <p class="dica sem-icones" hidden>Nenhum ícone com esse nome.</p>
-    </fieldset>
-  </template>
   <template id="modelo-seletor-particao">
     <div class="seletor-particao">
       <label>Partição
@@ -722,29 +668,8 @@
       <span class="resultado"><span class="icone" aria-hidden="true"></span><span class="texto"></span></span>
     </button>
   </template>
-  <template id="modelo-item-fluxo">
-    <li class="item-fluxo">
-      <div class="linha-item">
-        <button type="button" class="alca icone" aria-describedby="dica-mover">drag_indicator</button>
-        <span class="posicao" aria-hidden="true"></span>
-        <span class="bloco-nome">
-          <span class="nome-item"></span>
-          <span class="resumo" hidden></span>
-          <span class="ausente-nota"><span class="icone" aria-hidden="true">warning</span>Essa gravação não existe mais ou está danificada.</span>
-        </span>
-        <button type="button" class="ajustar icone" aria-expanded="false">tune</button>
-        <button type="button" class="tirar icone">delete</button>
-      </div>
-      <div class="ajustes-item" inert>
-        <div><div class="campos">
-          <label>Velocidade<input type="number" name="velocidade" min="0.2" max="4" step="0.1" inputmode="decimal"></label>
-          <label>Ciclos<input type="number" name="ciclos" min="1" max="99" step="1" inputmode="numeric"></label>
-          <label class="chip"><input type="checkbox" name="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
-        </div></div>
-      </div>
-    </li>
-  </template>
   <!-- um escopo só: o comum.js vem antes e o app.js, que junta as abas, por último -->
+  <script src="base.js"></script>
   <script src="comum.js"></script>
   <script src="arrastar.js"></script>
   <script src="gravacoes.js"></script>
@@ -753,6 +678,7 @@
   <script src="importar.js"></script>
   <script src="agendamentos.js"></script>
   <script src="historico.js"></script>
+  <script src="aparencia.js"></script>
   <script src="temas.js"></script>
   <script src="app.js"></script>
 </body>

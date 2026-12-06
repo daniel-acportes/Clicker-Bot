@@ -5,7 +5,7 @@ import pytest
 
 import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
 
 SEXTA, SABADO, DOMINGO, SEGUNDA = 4, 5, 6, 7  # dias de dezembro de 2026
@@ -387,7 +387,7 @@ def test_renomear_e_excluir_o_fluxo_atualizam_os_agendamentos(app, agendar, cria
     criar_fluxo("f")
     agendar(tipo="fluxo", nome="f")
     agendar()
-    assert app.salvar_fluxo("f2", [{"nome": "g", "velocidade": 1, "ciclos": 1}], original="f") is None
+    assert salvar(app, "f2", [{"nome": "g", "velocidade": 1, "ciclos": 1}], original="f") is None
     assert [(a["tipo"], a["nome"]) for a in app.agendamentos()] == [("fluxo", "f2"), ("gravacao", "g")]
     assert app.excluir_fluxo("f2") is None
     assert [(a["tipo"], a["nome"]) for a in app.agendamentos()] == [("gravacao", "g")]

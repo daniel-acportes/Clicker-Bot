@@ -1,6 +1,7 @@
 import json
 
 import clicker_bot.app as clicker_bot_app
+from conftest import salvar
 
 
 def organizacao(tmp_path):
@@ -205,7 +206,7 @@ def test_salvar_fluxo_novo_entra_no_fim_e_o_editado_guarda_o_lugar(app, criar, c
     for n in ("f1", "f2"):
         criar_fluxo(n, ["g"])
     app.mover_item("fluxo", "f2", None, 0)
-    assert app.salvar_fluxo("f0", [item()], None) is None
+    assert salvar(app, "f0", [item()], None) is None
     assert nomes_de_fluxos(app) == ["f2", "f1", "f0"]
-    assert app.salvar_fluxo("f2b", [item()], "f2") is None
+    assert salvar(app, "f2b", [item()], "f2") is None
     assert nomes_de_fluxos(app) == ["f2b", "f1", "f0"]

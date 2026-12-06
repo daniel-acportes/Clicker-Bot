@@ -3,8 +3,7 @@ async function concluirGravacao(modal) {
   while (await abrir(modal) !== "ok") {
     if (await abrir($("#descartar")) === "ok") return api().descartar();
   }
-  if (modalFluxo.open) await mostrarSalvas(); // montando um fluxo: a gravação aparece na janela
-  else trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
+  trocarAba("gravacoes"); // salvar leva à lista, onde a gravação aparece
   carregar();
   marcarSelecionada("#lista-fluxos", null); // a gravação ficou selecionada no lugar do fluxo
 }

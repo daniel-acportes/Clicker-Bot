@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_agendamentos import SEXTA, em
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
 from conftest import fila_de_gravacoes
@@ -144,13 +144,13 @@ def test_fluxo_com_tempo_e_repeticao_juntos_e_danificado(app, criar, criar_fluxo
 def test_editar_o_fluxo_mantem_o_tempo(app, criar, criar_fluxo, tmp_path):
     criar("a")
     criar_fluxo("f", gravacoes=("a",), repeticao=None, tempo=45)
-    assert app.salvar_fluxo("g", [item("a", 2)], original="f") is None
+    assert salvar(app, "g", [item("a", 2)], original="f") is None
     assert lido(tmp_path, "fluxos", "g") == {"repeticao": None, "tempo": 45, "gravacoes": [item("a", 2)]}
 
 
 def test_a_gravacao_dentro_do_fluxo_nao_ganha_a_opcao_de_tempo(app, criar):
     criar("a")
-    assert isinstance(app.salvar_fluxo("f", [item("a") | {"tempo": 5}]), str)
+    assert isinstance(salvar(app, "f", [item("a") | {"tempo": 5}]), str)
 
 
 # ---- agendamento ----

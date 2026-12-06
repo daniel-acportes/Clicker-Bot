@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 from clicker_bot.app import trocar_gravacao
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
 
 N = len(ETAPAS)
@@ -88,13 +88,13 @@ def test_executar_o_formato_novo_envia_o_mesmo_que_o_antigo(app, criar, escrever
 
 
 def test_salvar_grava_o_formato_novo_com_versao_e_blocos(app, tmp_path):
-    assert app.salvar_fluxo("f", [item("a", 2.5, 3), item("b", 1, None)]) is None
+    assert salvar(app, "f", [item("a", 2.5, 3), item("b", 1, None)]) is None
     assert lido(tmp_path) == novo(bloco("a", 2.5, 3), bloco("b", 1, None))
 
 
 def test_salvar_de_novo_um_fluxo_antigo_o_reescreve_no_formato_novo(app, escrever, tmp_path):
     escrever("f", antigo(item("a"), repeticao=None, tempo=60))
-    assert app.salvar_fluxo("f", [item("a"), item("b")], "f") is None
+    assert salvar(app, "f", [item("a"), item("b")], "f") is None
     assert lido(tmp_path) == novo(bloco("a"), bloco("b"), repeticao=None, tempo=60)
 
 

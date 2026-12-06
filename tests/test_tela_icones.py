@@ -1,6 +1,7 @@
 import json
 
 from playwright.sync_api import expect
+from conftest import salvar
 
 
 def tile(pagina, nome, lista="#lista"):
@@ -19,13 +20,24 @@ def abrir_editar(pagina, nome):
     return modal
 
 
-def abrir_editar_fluxo(pagina, nome):
-    pagina.get_by_role("tab", name="Fluxos").click()
-    tile(pagina, nome, "#lista-fluxos").get_by_role("button", name=nome).click(button="right")
-    pagina.get_by_role("menuitem", name="Editar fluxo").click()
-    modal = pagina.get_by_role("dialog", name="Editar fluxo")
+def abrir_editar_fluxo(abrir_editor, nome=None):
+    """O editor de fluxos (janela própria) e o seletor de ícones aberto pelo ícone do cabeçalho."""
+    pagina = abrir_editor(nome)
+    if nome:
+        expect(pagina.get_by_label("Nome do fluxo")).to_have_value(nome)
+    return pagina
+
+
+def abrir_icones(pagina):
+    pagina.get_by_role("button", name="Trocar o ícone do fluxo").click()
+    modal = pagina.get_by_role("dialog", name="Ícone do fluxo")
     expect(modal).to_be_visible()
     return modal
+
+
+def salvar_no_editor(pagina):
+    pagina.get_by_role("button", name="Mais ações").click()
+    pagina.get_by_role("menuitem", name="Salvar").click()
 
 
 def busca(modal):
@@ -293,80 +305,87 @@ def test_grade_funciona_so_pelo_teclado(abrir_parado, criar):
     expect(primeiro).to_have_attribute("aria-pressed", "true")
 
 
-# --- fluxo ---
+# --- fluxo (no editor, em janela própria) ---
 
 
-def test_janela_de_novo_fluxo_tem_icone_e_o_padrao_e_account_tree(abrir_parado, criar, tmp_path):
+def adicionar_a(pagina):
+    pagina.get_by_role("button", name="Adicionar bloco").click()
+    pagina.get_by_role("menuitem", name="Gravações").click()
+    pagina.get_by_role("button", name="Adicionar a", exact=True).click()
+    expect(pagina.locator("#fila .bloco")).to_have_count(1)
+
+
+def test_editor_novo_fluxo_tem_o_icone_padrao_account_tree_e_o_escolhido_vai_para_o_fluxo(abrir_editor, criar, tmp_path, app):
     criar("a")
-    pagina = abrir_parado()
-    pagina.get_by_role("tab", name="Fluxos").click()
-    pagina.get_by_role("button", name="Novo fluxo").click()
-    modal = pagina.get_by_role("dialog", name="Novo fluxo")
+    pagina = abrir_editar_fluxo(abrir_editor)
+    modal = abrir_icones(pagina)
     expect(busca(modal)).to_be_visible()
     expect(icone(modal, "account_tree")).to_have_attribute("aria-pressed", "true")
-    modal.get_by_label("Nome").fill("F")
-    modal.get_by_role("button", name="Adicionar a", exact=True).click()
     icone(modal, "mail").click()
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(icone_do_tile(pagina, "F", "#lista-fluxos")).to_have_text("mail")
+    modal.get_by_role("button", name="Escolher").click()
+    pagina.get_by_label("Nome do fluxo").fill("F")
+    adicionar_a(pagina)
+    salvar_no_editor(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert app.listar_fluxos()["fluxos"][0]["icone"] == "mail"
     assert organizacao(tmp_path) == {"fluxo": {"itens": {"F": {"icone": "mail"}}}}
 
 
-def test_novo_fluxo_sem_escolher_icone_nao_deixa_rastro(abrir_parado, criar, tmp_path):
+def test_novo_fluxo_sem_escolher_icone_nao_deixa_rastro(abrir_editor, criar, tmp_path, app):
     criar("a")
-    pagina = abrir_parado()
-    pagina.get_by_role("tab", name="Fluxos").click()
-    pagina.get_by_role("button", name="Novo fluxo").click()
-    modal = pagina.get_by_role("dialog", name="Novo fluxo")
-    modal.get_by_label("Nome").fill("F")
-    modal.get_by_role("button", name="Adicionar a", exact=True).click()
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(icone_do_tile(pagina, "F", "#lista-fluxos")).to_have_text("account_tree")
+    pagina = abrir_editar_fluxo(abrir_editor)
+    pagina.get_by_label("Nome do fluxo").fill("F")
+    adicionar_a(pagina)
+    salvar_no_editor(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert app.listar_fluxos()["fluxos"][0]["icone"] == "account_tree"
     assert organizacao(tmp_path) is None
 
 
-def test_editar_fluxo_mostra_troca_e_mantem_o_icone(abrir_parado, criar, criar_fluxo, app, tmp_path):
+def test_editar_fluxo_mostra_troca_e_mantem_o_icone(abrir_editor, criar, criar_fluxo, app, tmp_path, editor):
     criar("g")
     criar_fluxo("F")
-    app.salvar_fluxo("F", [{"nome": "g", "velocidade": 1, "ciclos": 1}], "F", "mail")
-    pagina = abrir_parado()
-    modal = abrir_editar_fluxo(pagina, "F")
+    salvar(app, "F", [{"nome": "g", "velocidade": 1, "ciclos": 1}], "F", "mail")
+    pagina = abrir_editar_fluxo(abrir_editor, "F")
+    modal = abrir_icones(pagina)
     expect(icone(modal, "mail")).to_have_attribute("aria-pressed", "true")
     icone(modal, "home").click()
-    modal.get_by_label("Nome").fill("G")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal).to_be_hidden()
-    expect(icone_do_tile(pagina, "G", "#lista-fluxos")).to_have_text("home")
+    modal.get_by_role("button", name="Escolher").click()
+    pagina.get_by_label("Nome do fluxo").fill("G")
+    salvar_no_editor(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert [f["icone"] for f in app.listar_fluxos()["fluxos"]] == ["home"]
     assert organizacao(tmp_path) == {"fluxo": {"itens": {"G": {"icone": "home"}}}}
-    modal = abrir_editar_fluxo(pagina, "G")  # só renomear leva o ícone junto
-    modal.get_by_label("Nome").fill("H")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(icone_do_tile(pagina, "H", "#lista-fluxos")).to_have_text("home")
+    app.fechar_editor()  # só renomear leva o ícone junto
+    pagina = abrir_editar_fluxo(abrir_editor, "G")
+    pagina.get_by_label("Nome do fluxo").fill("H")
+    salvar_no_editor(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert [(f["nome"], f["icone"]) for f in app.listar_fluxos()["fluxos"]] == [("H", "home")]
 
 
-def test_editar_fluxo_cancelar_nao_altera_nada(abrir_parado, criar, criar_fluxo, tmp_path):
+def test_editar_fluxo_cancelar_o_seletor_nao_altera_nada(abrir_editor, criar, criar_fluxo, tmp_path):
     criar("g")
     criar_fluxo("F", gravacoes=("g",))
-    pagina = abrir_parado()
-    modal = abrir_editar_fluxo(pagina, "F")
+    pagina = abrir_editar_fluxo(abrir_editor, "F")
+    modal = abrir_icones(pagina)
     icone(modal, "home").click()
     modal.get_by_role("button", name="Cancelar").click()
     expect(modal).to_be_hidden()
-    expect(icone_do_tile(pagina, "F", "#lista-fluxos")).to_have_text("account_tree")
+    expect(pagina.locator("#trocar-icone .icone")).to_have_text("account_tree")
     assert organizacao(tmp_path) is None
 
 
-def test_fluxo_recusado_nao_aplica_o_icone(abrir_parado, criar, criar_fluxo, tmp_path):
+def test_fluxo_recusado_nao_aplica_o_icone(abrir_editor, criar, criar_fluxo, tmp_path):
     criar("g")
     criar_fluxo("F", gravacoes=("g",))
-    pagina = abrir_parado()
-    modal = abrir_editar_fluxo(pagina, "F")
+    pagina = abrir_editar_fluxo(abrir_editor, "F")
+    modal = abrir_icones(pagina)
     icone(modal, "home").click()
-    modal.get_by_label("Nome").fill("")
-    modal.get_by_role("button", name="Salvar").click()
-    expect(modal.get_by_role("alert")).to_contain_text("Informe um nome")
+    modal.get_by_role("button", name="Escolher").click()
+    pagina.get_by_label("Nome do fluxo").fill("")
+    salvar_no_editor(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("Informe um nome")
     assert organizacao(tmp_path) is None
 
 

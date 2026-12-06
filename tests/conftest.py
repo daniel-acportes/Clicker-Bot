@@ -10,9 +10,10 @@ from threading import Event
 import pytest
 from playwright.sync_api import sync_playwright
 
-from clicker_bot.app import App
+from clicker_bot.app import MANTER, App, mudar_item
 
 PAGINA = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
+PAGINA_DO_EDITOR = PAGINA.with_name("editor.html")
 
 ETAPAS = [
     {"tempo": 0.5, "tipo": "botao", "botao": "left", "pressionar": True, "x": 10, "y": 20},
@@ -182,9 +183,39 @@ def escolha():
     return EscolhaDeArquivo()
 
 
+class JanelaDoEditor:
+    """Faz o papel do __main__: guarda o que o App pediu à segunda janela ("abrir", "trazer" ou "fechar")."""
+
+    def __init__(self):
+        self.pedidos = []
+
+    def __call__(self, acao):
+        self.pedidos.append(acao)
+
+
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes, escolha):
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha)
+def editor():
+    return JanelaDoEditor()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha, editor):
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor)
+
+
+def salvar(app, nome, itens, original=None, icone=None, particao=MANTER):
+    """Salva um fluxo como o editor faria, com `itens` ({"nome", "velocidade", "ciclos"}) viram blocos de gravação. As gravações
+    que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo."""
+    blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
+    for bloco in blocos if isinstance(blocos, list) else ():
+        arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
+        if arquivo and not arquivo.exists():
+            arquivo.parent.mkdir(exist_ok=True)
+            arquivo.write_text(json.dumps({"resolucao": [1920, 1080], "duracao": 1, "ajustes": {"velocidade": 1, "ciclos": None}, "etapas": ETAPAS}), encoding="utf-8")
+    motivo = app.salvar_fluxo(nome, blocos, original, icone)
+    if motivo is None and particao is not MANTER:
+        app._organizar("fluxo", lambda itens, ps: mudar_item(itens, ps, nome.strip(), nome.strip(), None, "account_tree", particao))
+    return motivo
 
 
 @pytest.fixture
@@ -283,6 +314,30 @@ def abrir_parado(abrir):
     """Abre a tela com reduced-motion: sem animação o Playwright não espera os elementos assentarem.
     Os testes da animação e do reduced-motion em si usam `abrir` direto."""
     return lambda **opcoes: abrir(reduced_motion="reduce", **opcoes)
+
+
+@pytest.fixture
+def abrir_editor(navegador, app):
+    """Pede o editor ao App real e abre a página dele (a segunda janela) com a mesma ponte. Sem animação, para os elementos assentarem.
+    Não ouve as notificações: quem as ouve é a janela principal, como no __main__ (o tema o editor recebe por `aoNotificar`)."""
+    contextos = []
+
+    def abrir_editor(nome=None, **opcoes):
+        assert app.abrir_editor(nome) is None
+        contexto = navegador.new_context(offline=True, reduced_motion="reduce", viewport={"width": 1280, "height": 800}, **opcoes)
+        contextos.append(contexto)
+        pagina = contexto.new_page()
+        pagina.expose_function("chamarApp", lambda metodo, args: getattr(app, metodo)(*args))
+        pagina.add_init_script(
+            """window.pywebview = { api: new Proxy({}, {
+                get: (_, metodo) => (...args) => window.chamarApp(metodo, args) }) };"""
+        )
+        pagina.goto(PAGINA_DO_EDITOR.as_uri())
+        return pagina
+
+    yield abrir_editor
+    for contexto in contextos:
+        contexto.close()
 
 
 CORES_DAS_FOTOS = {"vermelho": "#e00000", "verde": "#00c000", "azul": "#0000e0"}

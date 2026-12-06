@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from conftest import ETAPAS
+from conftest import ETAPAS, salvar
 from test_agendamentos import SEXTA, em
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
 
@@ -225,14 +225,14 @@ def test_falha_ao_escrever_o_ponto_nao_derruba_a_execucao(app, fluxo, dispositiv
 def test_salvar_o_fluxo_de_novo_apaga_o_ponto(app, fluxo, ponto):
     fluxo()
     ponto.escrever({"bloco": 1, "repeticao": 0})
-    assert app.salvar_fluxo("f", [item("a"), item("b")], original="f") is None
+    assert salvar(app, "f", [item("a"), item("b")], original="f") is None
     assert not ponto.existe()
 
 
 def test_renomear_o_fluxo_apaga_o_ponto_e_nao_deixa_o_do_nome_novo(app, fluxo, ponto, tmp_path):
     fluxo()
     ponto.escrever({"bloco": 1, "repeticao": 0})
-    assert app.salvar_fluxo("g", [item("a"), item("b"), item("c")], original="f") is None
+    assert salvar(app, "g", [item("a"), item("b"), item("c")], original="f") is None
     assert list((tmp_path / "pontos_de_parada").iterdir()) == []
 
 
@@ -243,11 +243,12 @@ def test_excluir_o_fluxo_apaga_o_ponto(app, fluxo, ponto):
     assert not ponto.existe()
 
 
-def test_um_fluxo_novo_com_o_nome_de_um_excluido_nao_herda_o_ponto(app, fluxo, ponto, dispositivo, esperar_fim):
+def test_um_fluxo_novo_com_o_nome_de_um_excluido_nao_herda_o_ponto(app, fluxo, ponto, dispositivo, esperar_fim, notificadas):
     fluxo()
     ponto.escrever({"bloco": 1, "repeticao": 0})
     app.excluir_fluxo("f")
-    assert app.salvar_fluxo("f", [item("a")]) is None
+    assert salvar(app, "f", [item("a")]) is None
+    notificadas()  # o aviso de que a lista de fluxos mudou não é o que o teste confere
     app.selecionar_fluxo("f")
     app.executar()
     assert esperar_fim() == [["inicio", None], ["fim", {}]]

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Editor de fluxos</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header id="cabecalho">
+    <button type="button" id="trocar-icone" class="caixa" aria-label="Trocar o ícone do fluxo" aria-haspopup="dialog"><span class="icone" aria-hidden="true">account_tree</span></button>
+    <input id="nome-fluxo" aria-label="Nome do fluxo" autocomplete="off" spellcheck="false" placeholder="Nome do fluxo" maxlength="120">
+    <button type="button" id="abrir-menu" class="redondo icone" aria-label="Mais ações" aria-haspopup="menu" aria-expanded="false">menu</button>
+  </header>
+
+  <main id="area">
+    <p id="vazio-blocos">Nenhum bloco ainda. Use o botão + para adicionar a primeira gravação.</p>
+    <ol id="fila" aria-label="Blocos do fluxo"></ol>
+  </main>
+
+  <aside id="painel" class="painel" aria-label="Configurar o bloco" inert>
+    <header>
+      <span class="caixa icone" aria-hidden="true">tune</span>
+      <h2><span class="tipo">Gravação</span><span class="alvo-titulo"></span></h2>
+      <button type="button" class="fechar icone" aria-label="Fechar o painel">close</button>
+    </header>
+    <div class="linha">
+      <label for="velocidade">Velocidade</label>
+      <output id="velocidade-valor" for="velocidade">1×</output>
+    </div>
+    <input type="range" id="velocidade" min="0.2" max="4" step="0.1" value="1" aria-label="Velocidade">
+    <label class="rotulo-campo" for="ciclos">Ciclos</label>
+    <div class="campo-ciclos">
+      <input type="number" id="ciclos" min="1" max="99" step="1" inputmode="numeric" value="1">
+      <label class="chip"><input type="checkbox" id="ate-avancar"><span class="icone" aria-hidden="true">all_inclusive</span>Até avançar</label>
+    </div>
+    <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
+  </aside>
+
+  <div id="rolagem" aria-hidden="true"></div>
+
+  <div id="flutuantes">
+    <button type="button" id="novo-bloco" class="flutuante" aria-label="Adicionar bloco" aria-haspopup="menu" aria-expanded="false" aria-describedby="sobre-novo-bloco">
+      <span class="rotulo" id="sobre-novo-bloco">
+        <strong>Adicionar bloco</strong>
+        O bloco entra abaixo do selecionado, ou no fim do fluxo.
+      </span>
+      <span class="face"><span class="icone" aria-hidden="true">add</span></span>
+    </button>
+  </div>
+
+  <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
+    <div class="categorias">
+      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" disabled style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" disabled style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" disabled style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" disabled style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
+      <hr>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
+    </div>
+    <div class="gravacoes" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Gravações</strong>
+      </div>
+      <input type="search" id="busca-gravacoes" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
+      <div id="lista-gravacoes" class="salvas rolavel"></div>
+      <p id="sem-resultado" class="dica" hidden>Nenhuma gravação encontrada.</p>
+      <p id="sem-gravacoes" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na janela principal e volte aqui.</p>
+    </div>
+  </div>
+
+  <div id="menu" role="menu" popover="manual"></div>
+  <div id="aviso" role="status" popover="manual"><span class="icone" aria-hidden="true"></span><span class="texto"></span></div>
+
+  <dialog id="icone" aria-labelledby="titulo-icone">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">interests</span>
+        <h2 id="titulo-icone">Ícone do fluxo</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel"><div data-seletor-icone></div></div>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Escolher</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="fechar-editor" aria-labelledby="titulo-fechar-editor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">save</span>
+        <h2 id="titulo-fechar-editor">Salvar o fluxo?</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>Há alterações que ainda não foram salvas.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button type="button" class="botao descartar-alteracoes">Descartar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="descartar-editor" class="perigo" aria-labelledby="titulo-descartar-editor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-descartar-editor">Descartar alterações</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>As alterações deste fluxo serão perdidas e o editor fecha.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Descartar</button>
+      </footer>
+    </form>
+  </dialog>
+
+
+  <script src="base.js"></script>
+  <script src="aparencia.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

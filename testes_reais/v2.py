@@ -1,4 +1,4 @@
-"""App de verdade: monta um fluxo arrastando, executa com F9 e regrava pelo menu."""
+"""App de verdade: executa um fluxo com F9 e regrava pelo menu."""
 import ctypes, json, tempfile, threading, time, traceback
 from pathlib import Path
 import lib, webview
@@ -23,16 +23,10 @@ def teste():
             x,y=js(f"(()=>{{const c=document.querySelectorAll({json.dumps(sel)})[{i}].getBoundingClientRect();return [(c.x+c.width/2)*devicePixelRatio,(c.y+c.height/2)*devicePixelRatio]}})()")
             p=lib.w.POINT(round(x),round(y)); lib.u.ClientToScreen(h,ctypes.byref(p)); return p.x,p.y
         def clicar(sel,i=0): lib.clique(*ponto(sel,i)); time.sleep(.7)
-        ordem=lambda: js("[...document.querySelectorAll('.nome-item')].map(e=>e.textContent).join()")
-        clicar('[data-aba=fluxos][role=tab]'); clicar('#novo-fluxo'); lib.toque(0x46)
-        clicar('#gravacoes-salvas .opcao',0); clicar('#gravacoes-salvas .opcao',1); confere('montou',ordem()=='dois,um',ordem())
-        def arrastar():
-            (x,y),(_,y2)=ponto('.alca',1),ponto('.alca',0); lib.u.SetCursorPos(x,y); time.sleep(.1); mouse(2)
-            for k in range(1,11): lib.u.SetCursorPos(x,round(y+(y2-12-y)*k/10)); time.sleep(.03)
-        arrastar(); confere('arrasta',ordem()=='um,dois',ordem()); lib.toque(0x1B); time.sleep(.4); mouse(4); time.sleep(.4)
-        confere('Esc desfaz o arraste e a janela fica',ordem()=='dois,um' and js("document.querySelector('#fluxo').open"),ordem())
-        arrastar(); mouse(4); time.sleep(.6); clicar('#fluxo .principal')
-        confere('salvou',[g['nome'] for g in json.loads((pasta/'fluxos'/'f.json').read_text(encoding='utf8'))['gravacoes']]==['um','dois'])
+        # o fluxo nasce do editor (janela própria; montar e arrastar nele é testado na suíte); aqui o que vale é executar e regravar
+        app.salvar_fluxo('f',[dict(tipo='gravacao',nome=n,velocidade=1,ciclos=1) for n in ('um','dois')]); js('carregarFluxos()'); time.sleep(.5)
+        clicar('[data-aba=fluxos][role=tab]')
+        confere('salvou',[g['nome'] for g in json.loads((pasta/'fluxos'/'f.json').read_text(encoding='utf8'))['blocos']]==['um','dois'])
         clicar('#lista-fluxos .selecionar'); confere('selecionou',app.listar_fluxos()['selecionado']=='f')
         arq=lib.SAIDA+'/alvo.txt'; alvo=lib.abrir_alvo(arq); lib.toque(F9); time.sleep(2.5); t=lib.ler(arq)[0]; alvo.kill(); confere('F9 executa o fluxo em ordem',t=='ab',repr(t))
         time.sleep(1); clicar('[data-aba=gravacoes][role=tab]'); x,y=ponto('#lista .selecionar',1); lib.u.SetCursorPos(x,y); time.sleep(.1); mouse(8); mouse(16); time.sleep(1)

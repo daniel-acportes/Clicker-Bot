@@ -225,7 +225,7 @@ $("#excluir form").onsubmit = async (evento) => {
 
 const ACOES = {
   gravacao: { editar: editarGravacao, excluir },
-  fluxo: { editar: (nome) => abrirFluxo(fluxos.find((f) => f.nome === nome)), excluir: (nome) => excluir(nome, "fluxo") },
+  fluxo: { editar: abrirEditor, excluir: (nome) => excluir(nome, "fluxo") },
 };
 
 /** O usuário clicou no aviso do Windows: mostra o que vai rodar e deixa não rodar aquela ocorrência. */
@@ -255,6 +255,7 @@ function aoNotificar(evento, dados) {
   if (evento === "fim" && dados.nomear) nomear();
   if (evento === "fim" && dados.substituir) substituir(dados.substituir);
   if (evento === "atualizacao") mostrarAtualizacao(dados);
+  if (evento === "fluxos") carregarFluxos(posicoes($("#lista-fluxos"))); // o editor salvou
   if (evento === "atalho") {
     mostrarAtalhos(dados.atalhos);
     if (dados.erro && modalAtalhos.open) recusar(modalAtalhos, dados.erro);

@@ -17,7 +17,7 @@ gravacao('um',.2,letra(0x41,.1)); gravacao('dois',.5,letra(0x42,0)+letra(0x42,.2
 ctrl=dict(tipo='tecla',vk=lib.CTRL,scan=0x1D,estendida=False)
 gravacao('presa',30,[dict(ctrl,tempo=.1,pressionar=True),dict(ctrl,tempo=30,pressionar=False)])
 def fluxo(*nomes):
-    app.salvar_fluxo('f',[dict(nome=n,velocidade=1,ciclos=c) for n,c in nomes],'f' if (pasta/'fluxos'/'f.json').exists() else None); app.selecionar_fluxo('f')
+    app.salvar_fluxo('f',[dict(tipo='gravacao',nome=n,velocidade=1,ciclos=c) for n,c in nomes],'f' if (pasta/'fluxos'/'f.json').exists() else None); app.selecionar_fluxo('f')
 def fim(limite=5):
     t=time.time()
     while app._execucao and time.time()-t<limite: time.sleep(.005)

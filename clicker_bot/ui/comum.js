@@ -359,8 +359,10 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
     item.querySelector(".detalhes").textContent = detalhes;
     if (antes?.has(nome)) item.style.animation = "none";
     prepararMenu(item);
+    prepararArrasto(item, item.querySelector(".selecionar"), tipo, "item");
     item.querySelector(".selecionar").onclick = () => {
       if (pressaoLonga) return void (pressaoLonga = false);
+      if (arrastouAgora()) return;
       return aoSelecionar(item);
     };
     return item;
@@ -369,7 +371,8 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
   const avulsos = dentro("");
   const ordem = [...particoes.filter((p) => dentro(p).length), ...particoes.filter((p) => !dentro(p).length)];
   const secoes = ordem.map((nome) => criarSecao(tipo, nome, dentro(nome)));
-  const partes = avulsos.length || !particoes.length ? [Object.assign(document.createElement("div"), { className: "itens" })] : [];
+  // com partições, a zona dos sem partição existe mesmo vazia: é onde se solta um item para tirá-lo de uma partição
+  const partes = [Object.assign(document.createElement("div"), { className: "itens sem-particao" })];
   partes[0]?.append(...avulsos);
   lista.replaceChildren(...partes, ...secoes);
   montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
@@ -383,7 +386,8 @@ function criarSecao(tipo, nome, tiles) {
   secao.classList.toggle("vazia", !tiles.length);
   secao.querySelector(".texto").textContent = nome;
   renomear.setAttribute("aria-label", `Renomear partição ${nome}`);
-  renomear.onclick = () => renomearParticao(tipo, nome);
+  renomear.onclick = () => arrastouAgora() || renomearParticao(tipo, nome);
+  prepararArrasto(secao, renomear, tipo, "particao");
   if (tiles.length) {
     secao.querySelector(".itens").append(...tiles);
     secao.querySelector(".convite-particao").remove();

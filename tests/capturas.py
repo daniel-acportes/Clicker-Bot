@@ -18,6 +18,23 @@ AVISO = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 PARTICIONADA = "#lista .particao .selecionar"
 
+
+def segurar(seletor, destino, titulo=False):
+    """Pega o item (ou o título da partição) e o leva até `destino` ((seletor, "antes" | "centro")) sem soltar."""
+
+    def passo(pagina):
+        origem = pagina.locator(seletor).first.bounding_box()
+        x, y = origem["x"] + origem["width"] / 2, origem["y"] + origem["height"] / 2
+        pagina.mouse.move(x, y)
+        pagina.mouse.down()
+        pagina.mouse.move(x + 14, y + 14, steps=3)
+        alvo = pagina.locator(destino[0]).first.bounding_box()
+        ax = alvo["x"] + (12 if destino[1] == "antes" else alvo["width"] / 2)
+        pagina.mouse.move(ax, alvo["y"] + alvo["height"] / 2, steps=10)
+
+    return passo
+
+
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
 TELAS = {
     "gravacoes": [GRAVACAO],
@@ -45,6 +62,10 @@ TELAS = {
     "editar-particao": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]"],
     "editar-particao-nova": [PARTICIONADA, "#lista .particao .engrenagem", "[data-acao=editar]", ("#editar select", "select", " nova"), ("#editar .nova-particao", "Estudos 2")],
     "editar-fluxo-particao": [FLUXOS, "#lista-fluxos .particao .selecionar", "#lista-fluxos .particao .engrenagem", "[data-acao=editar]"],
+    # arrastando (ver `particionar`): o item levantado, o marcador e a partição de destino tracejada; depois, o título de uma partição
+    "particoes-arrastar": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .gravacao[data-nome='Relatório']", "antes"))],
+    "particoes-arrastar-vazia": [segurar("#lista .gravacao[data-nome='Baixar notas']", ("#lista .particao.vazia", "centro"))],
+    "particoes-arrastar-titulo": [segurar("#lista .particao[data-particao='Casa'] .renomear-particao", ("#lista .particao[data-particao='Trabalho'] .renomear-particao", "centro"))],
     "renomear-particao": ["#lista .particao:not(.vazia) .renomear-particao"],
     "excluir-particao": ["#lista .particao.vazia .excluir-particao"],
     # com agendamentos (ver `agendar`): um ligado, um de data, um pausado só desta vez e um desligado
@@ -83,7 +104,10 @@ JANELAS = {
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}
 COM_HISTORICO = {t for t in TELAS if t.startswith("historico") and t != "historico-vazio"}
-ESTREITAS = {"particoes-trilha": {"width": 560, "height": 720}}  # a trilha estoura e ganha as setas
+ESTREITAS = {  # a trilha estoura e ganha as setas; arrastando, a janela é alta para caber tudo sem rolar
+    "particoes-trilha": {"width": 560, "height": 720},
+    **{t: {"width": 1000, "height": 1300} for t in TELAS if t.startswith("particoes-arrastar")},
+}
 
 
 def particionar(app, tela):

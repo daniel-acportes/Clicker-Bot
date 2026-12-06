@@ -51,6 +51,7 @@ TELAS = {
     "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
+    "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
     "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
     "novo-fluxo": [FLUXOS, "#novo-fluxo", ".opcao", ".opcao", "#itens-fluxo .ajustar"],
@@ -173,12 +174,15 @@ def historiar(criar_execucao, jpegs, navegador):
 
 @pytest.mark.parametrize("modo", ["dark", "light"])
 @pytest.mark.parametrize("tela", TELAS)
-def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, tela, modo):
+def test_captura(abrir_parado, criar, criar_fluxo, criar_execucao, jpegs, navegador, app, dispositivo, tela, modo):
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
     if tela in COM_PARTICOES:
         particionar(app, tela)
+    if tela == "atalhos-gravar-em":
+        dispositivo.aceitos = [[1920, 1080], [1600, 900]]
+        app.salvar_gravar_em([1600, 900])
     if tela in COM_AGENDAMENTOS:
         agendar(app)
     if tela in COM_HISTORICO:

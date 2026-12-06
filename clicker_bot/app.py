@@ -180,6 +180,10 @@ def ler_config(arquivo):
     return dados if isinstance(dados, dict) else {}
 
 
+def resolucao_valida(resolucao):
+    return isinstance(resolucao, list) and len(resolucao) == 2 and all(type(n) is int and n > 0 for n in resolucao)
+
+
 def ler_arquivo_do_app(arquivo, tipo):
     """Lista ou dicionário de um arquivo que acompanha o app; danificado vale como vazio."""
     try:
@@ -359,6 +363,9 @@ class App:
         config = ler_config(self._config)
         self._tema = tema_salvo(config.get("tema"))
         self._fotos = config.get("fotos") if type(config.get("fotos")) is bool else True
+        gravar_em = config.get("gravar_em")
+        self._gravar_em = gravar_em if resolucao_valida(gravar_em) else None  # None: "Resolução atual"
+        self._trocou_ao_gravar = False
         self._historico = historico.Historico(pasta, escrever_json)
         self._registro = None  # o da última execução
         salvos = config.get("atalhos")
@@ -564,12 +571,40 @@ class App:
                 self._notificar("aviso", f"{self._pendencia()} antes de começar outra.")
             else:
                 self._destino = None
-                self._comecar()
+                if motivo := self._comecar():
+                    self._notificar("aviso", motivo)
 
     def _pendencia(self):
         return "Confirme ou descarte a regravação" if self._destino else "Dê um nome à gravação"
 
+    def gravar_em(self):
+        """A resolução escolhida para gravar (None: a atual) e os modos que se pode escolher. Com vários monitores, nenhum."""
+        dispositivo = self._dispositivo
+        if dispositivo.monitores() != 1:
+            return {"escolha": None, "modos": []}
+        modos = dispositivo.modos()
+        return {"escolha": self._gravar_em if self._gravar_em in modos else None, "modos": modos}
+
+    def salvar_gravar_em(self, resolucao):
+        """Salva a resolução para gravar ([L, A], ou None para a atual). Devolve o motivo, se for recusada."""
+        with self._trava:
+            if resolucao is not None and resolucao not in self.gravar_em()["modos"]:
+                return "Esse monitor não aceita essa resolução."
+            try:
+                escrever_json(self._config, ler_config(self._config) | {"gravar_em": resolucao})
+            except OSError:
+                return "Não foi possível salvar a resolução para gravar."
+            self._gravar_em = resolucao
+
     def _comecar(self):
+        """Troca a resolução, se escolhida, e começa a capturar. Devolve o motivo, se não começar."""
+        escolhida = self.gravar_em()["escolha"]
+        if escolhida and escolhida != self._dispositivo.resolucao():
+            try:
+                self._dispositivo.trocar_resolucao(*escolhida)
+            except OSError:
+                return f"Não foi possível trocar a tela para {escolhida[0]}×{escolhida[1]}. A gravação não começou."
+            self._trocou_ao_gravar = True
         etapas = self._etapas = []
         self._inicio = self._dispositivo.agora()
         self._dispositivo.iniciar_captura(lambda etapa: etapas.append({"tempo": self._tempo()} | etapa))
@@ -586,7 +621,9 @@ class App:
             if self._sem_nome:
                 return f"{self._pendencia()} antes de regravar."
             self._destino = nome
-            self._comecar()
+            if motivo := self._comecar():
+                self._destino = None
+                return motivo
 
     def substituir(self):
         """Grava a regravação por cima da antiga, mantendo nome e ajustes. Devolve o motivo, se falhar."""
@@ -1460,6 +1497,11 @@ class App:
 
     def _terminar_gravacao(self, pelo_app=False):
         self._dispositivo.parar_captura()
+        resolucao = self._dispositivo.resolucao()  # a escolhida, antes de restaurar
+        if self._trocou_ao_gravar:
+            self._trocou_ao_gravar = False
+            with suppress(Exception):
+                self._dispositivo.restaurar_resolucao()
         duracao = self._tempo()
         # um hook em andamento ainda pode acrescentar uma etapa depois do fim
         etapas, self._etapas = [etapa for etapa in self._etapas if etapa["tempo"] <= duracao], None
@@ -1468,7 +1510,7 @@ class App:
             self._notificar("fim", {"aviso": "Nada foi gravado."})
             return
         self._sem_nome = {
-            "resolucao": self._dispositivo.resolucao(),
+            "resolucao": resolucao,
             "escala": self._dispositivo.escala(),
             "duracao": duracao,
             "ajustes": {"velocidade": 1, "ciclos": None},

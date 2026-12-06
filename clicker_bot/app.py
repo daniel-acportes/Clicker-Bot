@@ -47,6 +47,7 @@ MANTER = ...  # "não mexer na partição", diferente de None ("nenhuma")
 MAX_PARTICAO = 40
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
+FILTRO = "Exportação do Clicker Bot (*.clicker)"  # sem hífen: o pywebview só aceita letras e espaços aqui
 MAX_IMPORTACAO = 200 * 1024 * 1024  # o que um .clicker pode ocupar descompactado
 ERROS_DE_LEITURA = (OSError, ValueError, KeyError, TypeError)
 TECLAS_QUE_DIGITAM = {0x08, 0x09, 0x0D, 0x20, *range(0x30, 0x3A), *range(0x21, 0x29), 0x2E, *range(0x41, 0x5B), *range(0x60, 0x70), *range(0xBA, 0xE3)}

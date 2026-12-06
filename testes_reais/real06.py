@@ -4,7 +4,7 @@ from pathlib import Path
 import lib
 import webview, clicker_bot.app as ap
 pasta=Path(tempfile.mkdtemp()); orig=ap.App.__init__; ref=[]
-def init(self,d,p,*n): ref.append(self); orig(self,d,pasta,*n)
+def init(self,d,p,*n,**k): ref.append(self); orig(self,d,pasta,*n,**k)
 ap.App.__init__=init; start=webview.start
 ALT,CTRL,G,F8,F9,F7=0xA4,0xA2,0x47,0x77,0x78,0x76
 def teste():

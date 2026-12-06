@@ -6,7 +6,7 @@
 
 **Status:** código pronto, teste real pendente
 
-**Nota:** botão "Importar" no topo, ao lado do "Exportar". `App.importar()` devolve `conflitos`, `importado` ou `erro`; o aviso é o `<dialog id="substituir-importacao">`, e o "Sim" chama `confirmar_importacao()`. O "Sim" apaga o antigo pelo nome exato (inclusive quando só as maiúsculas mudam) e troca as referências. A importação é tudo ou nada. Teste real novo: `testes_reais/importar.py`.
+**Nota:** botão "Importar" no topo, ao lado do "Exportar". `App.importar()` devolve `conflitos`, `importado` ou `erro`; o aviso é o `<dialog id="substituir-importacao">`, e o "Sim" chama `confirmar_importacao()`. O "Sim" apaga o antigo pelo nome exato (inclusive quando só as maiúsculas mudam) e troca as referências. A importação é tudo ou nada. Teste real novo: `testes_reais/importar.py`, ainda não rodado: ele abre o app pelo `__main__`, e a instância única exige fechar antes o app de uso do usuário.
 
 **Classificação:** Design (Sonnet, sem Ponytail)
 

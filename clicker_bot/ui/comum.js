@@ -386,6 +386,8 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
   const partes = [Object.assign(document.createElement("div"), { className: "itens sem-particao" })];
   partes[0]?.append(...avulsos);
   lista.replaceChildren(...partes, ...secoes);
+  const mais = lista.nextElementSibling; // uma partição em criação some com a lista remontada: o "+" volta
+  if (mais?.classList.contains("mais-particao")) mais.hidden = false;
   montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
   if (antes) deslizar(lista, antes);
 }
@@ -503,6 +505,62 @@ async function renomearParticao(tipo, nome) {
   const lista = tipo === "gravacao" ? "#lista" : "#lista-fluxos";
   await (tipo === "gravacao" ? carregar : carregarFluxos)(posicoes($(lista)));
   $(`${lista} .particao[data-particao="${CSS.escape(modalParticao.dataset.novo)}"] .renomear-particao`)?.focus({ preventScroll: true });
+}
+
+/** O "+" das abas: uma partição aberta logo abaixo das outras, com o nome em edição. Sem nome, é descartada. */
+for (const botao of document.querySelectorAll(".mais-particao")) botao.onclick = () => novaParticao(botao);
+
+function novaParticao(botao) {
+  const tipo = botao.dataset.tipo, lista = botao.previousElementSibling;
+  const secao = Object.assign(document.createElement("section"), { className: "particao criando" });
+  secao.innerHTML = `<h2 class="titulo-particao"><input class="nome-particao" maxlength="40" autocomplete="off"
+    aria-label="Nome da nova partição" placeholder="Nome da partição"></h2><p class="erro" role="alert" hidden></p>`;
+  const campo = secao.querySelector("input"), erro = secao.querySelector(".erro");
+  let ocupado = false;
+  const fechar = async (focar) => {
+    botao.hidden = false;
+    await sumir(secao);
+    if (focar) botao.focus({ preventScroll: true });
+  };
+  const confirmar = async () => {
+    if (ocupado || !secao.isConnected) return;
+    const nome = campo.value.trim();
+    if (!nome) return fechar(document.activeElement === campo);
+    ocupado = true;
+    const motivo = await api().criar_particao(tipo, nome);
+    ocupado = false;
+    if (motivo) {
+      erro.textContent = motivo;
+      erro.hidden = false;
+      secao.animate({ translate: ["0", "-9px", "8px", "-5px", "3px", "0"] }, { duration: semMovimento.matches ? 0 : 400 });
+      campo.focus();
+      campo.select();
+      secao.scrollIntoView({ block: "center" });
+      return;
+    }
+    secao.remove();
+    botao.hidden = false;
+    await (tipo === "gravacao" ? carregar : carregarFluxos)(posicoes(lista));
+    lista.querySelector(`.particao[data-particao="${CSS.escape(nome)}"] .renomear-particao`)?.focus({ preventScroll: true });
+  };
+  campo.onkeydown = (evento) => {
+    if (evento.key === "Enter") { evento.preventDefault(); confirmar(); }
+    else if (evento.key === "Escape") { evento.preventDefault(); campo.value = ""; fechar(true); }
+  };
+  campo.oninput = () => (erro.hidden = true);
+  campo.onblur = () => setTimeout(() => { if (document.activeElement !== campo) confirmar(); });
+  botao.hidden = true;
+  lista.append(secao);
+  campo.focus();
+  secao.scrollIntoView({ block: "center" });
+}
+
+/** Anima a saída de um elemento antes de tirá-lo (DESIGN.md §2: tudo que entra anima a saída). */
+async function sumir(elemento) {
+  if (!semMovimento.matches) {
+    await elemento.animate({ opacity: [1, 0], transform: ["none", "translateY(10px) scale(.96)"] }, { duration: 220, easing: "ease-in" }).finished.catch(() => {});
+  }
+  elemento.remove();
 }
 
 formParticao.onsubmit = async (evento) => {

@@ -974,6 +974,22 @@ class App:
                 self._selecao = None
             return erro
 
+    def criar_particao(self, tipo, nome):
+        """Cria uma partição vazia no fim das partições de `tipo`. Devolve o motivo, se for recusado."""
+        nome = nome.strip() if isinstance(nome, str) else ""
+        if motivo := motivo_da_particao(nome):
+            return motivo
+        if tipo not in TIPOS:
+            return "Não foi possível criar a partição."
+        with self._trava:
+            atual, _ = self._particao(tipo, nome)
+            if atual:
+                return "Já existe uma partição com esse nome nesta aba."
+            try:
+                self._organizar(tipo, lambda _, particoes: particoes.append(nome))
+            except OSError:
+                return "Não foi possível criar a partição."
+
     def renomear_particao(self, tipo, nome, novo):
         """Troca o nome da partição `nome` das gravações ou dos fluxos (`tipo`) para todos os itens dela, numa só escrita.
         Devolve o motivo, se for recusado."""

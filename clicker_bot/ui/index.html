@@ -20,12 +20,14 @@
       <p id="vazio" hidden>Nenhuma gravação ainda. Use o botão de gravar para fazer a primeira.</p>
       <nav class="trilha" id="trilha-gravacoes" aria-label="Partições das gravações" hidden></nav>
       <div id="lista" data-itens=".gravacao"></div>
+      <button type="button" class="mais-particao" data-tipo="gravacao" aria-label="Nova partição"><span class="icone" aria-hidden="true">add</span><span class="rotulo" aria-hidden="true">Nova partição</span></button>
     </section>
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
       <div id="lista-fluxos" data-itens=".gravacao"></div>
+      <button type="button" class="mais-particao" data-tipo="fluxo" aria-label="Nova partição"><span class="icone" aria-hidden="true">add</span><span class="rotulo" aria-hidden="true">Nova partição</span></button>
     </section>
     <section id="aba-agendamentos" role="tabpanel" aria-labelledby="botao-agendamentos" hidden>
       <h1>Agendamentos</h1>
@@ -609,7 +611,7 @@
         <button type="button" class="renomear-particao"><span class="texto"></span><span class="icone" aria-hidden="true">edit</span></button>
       </h2>
       <div class="itens"></div>
-      <p class="dica convite-particao">Nada aqui. Escolha esta partição ao editar um item.</p>
+      <p class="dica convite-particao">Nada aqui. Arraste um item para cá.</p>
       <button type="button" class="excluir-particao icone">delete</button>
     </section>
   </template>

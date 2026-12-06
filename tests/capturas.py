@@ -70,6 +70,9 @@ TELAS = {
     "particoes-arrastar-titulo": [segurar("#lista .particao[data-particao='Casa'] .renomear-particao", ("#lista .particao[data-particao='Trabalho'] .renomear-particao", "centro"))],
     "renomear-particao": ["#lista .particao:not(.vazia) .renomear-particao"],
     "excluir-particao": ["#lista .particao.vazia .excluir-particao"],
+    # o "+" das abas: a partição nova com o nome em edição e, depois, recusada por nome repetido
+    "particao-nova": ["#aba-gravacoes .mais-particao", ("#lista .nome-particao", "Clientes")],
+    "particao-nova-repetida": ["#aba-gravacoes .mais-particao", ("#lista .nome-particao", "Casa"), lambda pagina: pagina.keyboard.press("Enter")],
     # com agendamentos (ver `agendar`): um ligado, um de data, um pausado só desta vez e um desligado
     "agendamentos": [AGENDA],
     "agendamento-novo": [AGENDA, NOVO, "#agendamento .dias-semana label:has-text('Seg')", "#agendamento .alvos .opcao"],

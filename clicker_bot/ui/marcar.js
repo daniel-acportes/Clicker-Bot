@@ -7,6 +7,7 @@ const LADO = 15, AMPLIACAO = 10; // a lupa mostra LADO×LADO pixels, cada um com
 const ARRASTO_MINIMO = 4; // abaixo disto o arrasto vale como clique
 let area = null; // [x, y, largura, altura] da tela que o print cobre
 let comCor = false; // o App pediu a cor do pixel marcado: só vale um ponto
+let soArea = false; // o App pediu o print de uma área: um clique sem arrastar não marca nada
 let inicio = null; // onde o botão foi apertado: { x, y } em px da janela
 let arrastando = false;
 let concluido = false;
@@ -98,6 +99,7 @@ raiz.addEventListener("pointerup", (evento) => {
   const foi = arrastando && !comCor;
   inicio = null;
   arrastando = false;
+  if (soArea && !foi) return;
   entregar(foi ? { area: [x, y, largura, altura] } : { ponto: [ponto.x, ponto.y], ...(comCor && { cor: corDoPixel(ponto.u, ponto.v) }) });
 });
 raiz.addEventListener("contextmenu", (evento) => evento.preventDefault()); // o botão direito não abre menu sobre o print
@@ -114,6 +116,7 @@ async function iniciar() {
   if (!dados) return; // aberta sem o App ter pedido: nada a marcar
   area = dados.area;
   comCor = dados.cor === true;
+  soArea = dados.referencia === true;
   tela.src = dados.imagem;
   await tela.decode();
   encaixar();

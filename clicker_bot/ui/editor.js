@@ -82,6 +82,32 @@ const CONDICOES = {
       tolerancia.oninput = () => { c.tolerancia = tolerancia.value === "" ? null : Number(tolerancia.value); mudou(); };
     },
   },
+  imagem: {
+    descricao: (c) => (c.referencia ? `área ${c.negar ? "não " : ""}igual à referência ≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}` : "imagem (marque a área)"),
+    titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
+    html: () => `<div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+        <img class="miniatura-referencia" alt="Print de referência da área" hidden>
+        <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>
+      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`,
+    ligar(div, c, mudou, b) {
+      const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia");
+      div.querySelector(".ponto-cor").textContent = c.referencia ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
+      div.querySelector(".rotulo-marcar").textContent = c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
+      if (c.referencia) {
+        api().imagem_da_referencia(c.referencia).then((url) => { if (url) { miniatura.src = url; miniatura.hidden = false; } });
+      }
+      div.querySelector(".marcar-cor").onclick = () => marcarNaTela(false, (marcado) => {
+        const alvo = bloco(b.id);
+        if (!alvo?.condicoes.includes(c)) return;
+        [c.x, c.y, c.largura, c.altura] = marcado.area;
+        c.referencia = marcado.referencia;
+        atualizarCartao(cartaoDe(alvo.id), alvo);
+        if (selecionado === alvo.id) mostrarDecisao(alvo);
+      }, true);
+      semelhanca.value = c.semelhanca ?? "";
+      semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
+    },
+  },
 };
 const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : ACOES[b.tipo].titulo);
 
@@ -103,7 +129,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "cor" && c.onde === "ponto"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
 });
@@ -411,13 +437,15 @@ $("#adicionar-condicao").onclick = async () => {
   mostrarDecisao(b);
   atualizarCartao(cartaoDe(b.id), b);
 };
-$("#adicionar-condicao-cor").onclick = () => {
-  const b = bloco(selecionado);
-  if (b?.tipo !== "decisao") return;
-  b.condicoes.push(CONDICOES.cor.nova());
-  mostrarDecisao(b);
-  atualizarCartao(cartaoDe(b.id), b);
-};
+for (const tipo of ["cor", "imagem"]) {
+  $(`#adicionar-condicao-${tipo}`).onclick = () => {
+    const b = bloco(selecionado);
+    if (b?.tipo !== "decisao") return;
+    b.condicoes.push(CONDICOES[tipo].nova());
+    mostrarDecisao(b);
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+}
 for (const r of painel.querySelectorAll("[name=juncao]")) r.onchange = () => ajustar({ juncao: r.value });
 
 /* marcar na tela: o App esconde o editor e abre o print; a página busca o resultado a cada 100 ms, como na escolha de teclas */
@@ -427,17 +455,18 @@ function mostrarPonto(b) {
   $("#ponto-clique").textContent = b.x === null || b.x === undefined ? "Nenhum ponto marcado" : `X ${b.x} · Y ${b.y}`;
 }
 
-/** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto). */
-async function marcarNaTela(cor, aoMarcar) {
+/** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto).
+ * `referencia`: só vale uma área, e o App tira o print dela (o nome vem em `referencia`). */
+async function marcarNaTela(cor, aoMarcar, referencia = false) {
   if (buscaDaMarcacao !== null) return;
-  const motivo = await api().iniciar_marcacao(estado.resolucao, cor);
+  const motivo = await api().iniciar_marcacao(estado.resolucao, cor, referencia);
   if (motivo) return avisar(motivo, true);
   buscaDaMarcacao = setInterval(async () => {
     const marcado = await api().marcacao();
     if (!marcado) return;
     clearInterval(buscaDaMarcacao);
     buscaDaMarcacao = null;
-    if (marcado.cancelada) return;
+    if (marcado.cancelada) return marcado.motivo && avisar(marcado.motivo, true);
     estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo
     aoMarcar(marcado);
   }, 100);

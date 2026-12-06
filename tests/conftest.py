@@ -59,6 +59,8 @@ class DispositivoFalso:
         self.cursor = (0, 0)  # onde o cursor está agora
         self.cores = {}  # (x, y) -> (r, g, b) do pixel da tela; o que não está aqui é preto
         self.falhar_na_cor = False
+        self.recortes = {}  # (x, y, largura, altura) -> bytes do que a tela mostra nessa área; o que não está aqui é b"tela"
+        self.falhar_no_recorte = False
 
     def agora(self):
         return self.relogio
@@ -113,6 +115,16 @@ class DispositivoFalso:
 
     def posicao_do_cursor(self):
         return self.cursor
+
+    def recortar_tela(self, arquivo, area):
+        if self.falhar_no_recorte:
+            raise OSError("o Windows não recortou a tela")
+        arquivo.write_bytes(self.recortes.get(tuple(area), b"tela"))
+
+    def semelhanca(self, arquivo, area, tolerancia):
+        """A fração dos bytes do arquivo que batem com os da tela de agora (um byte faz as vezes de um pixel)."""
+        antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
+        return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
     def cor_do_pixel(self, x, y):
         if self.falhar_na_cor:

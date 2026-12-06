@@ -267,6 +267,70 @@ class Dispositivo:
                 tela.Dispose()
         return [x, y, largura, altura]
 
+    def recortar_tela(self, arquivo, area):
+        """Salva em PNG, no tamanho real, a área [x, y, largura, altura] da tela de agora."""
+        recorte = self._recorte(area)
+        try:
+            from System.Drawing.Imaging import ImageFormat
+
+            recorte.Save(str(arquivo), ImageFormat.Png)
+        finally:
+            recorte.Dispose()
+
+    def semelhanca(self, arquivo, area, tolerancia):
+        """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`
+        dos do PNG `arquivo`. Um PNG de outro tamanho que a área não se parece com nada: 0."""
+        import clr
+
+        clr.AddReference("System.Drawing")
+        from System import Array, Byte
+        from System.Drawing import Bitmap, Rectangle
+        from System.Drawing.Imaging import ImageLockMode, PixelFormat
+        from System.Runtime.InteropServices import Marshal
+
+        def pixels(imagem):  # BGRA, linha a linha
+            quadro = imagem.LockBits(Rectangle(0, 0, imagem.Width, imagem.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb)
+            try:
+                bytes_ = Array.CreateInstance(Byte, quadro.Stride * imagem.Height)
+                Marshal.Copy(quadro.Scan0, bytes_, 0, len(bytes_))
+                return bytes(bytes_)
+            finally:
+                imagem.UnlockBits(quadro)
+
+        agora, referencia = self._recorte(area), Bitmap(str(arquivo))
+        try:
+            if (agora.Width, agora.Height) != (referencia.Width, referencia.Height):
+                return 0.0
+            a, b = pixels(agora), pixels(referencia)
+        finally:
+            agora.Dispose()
+            referencia.Dispose()
+        iguais = sum(
+            abs(a[i] - b[i]) <= tolerancia and abs(a[i + 1] - b[i + 1]) <= tolerancia and abs(a[i + 2] - b[i + 2]) <= tolerancia
+            for i in range(0, len(a), 4)
+        )
+        return iguais / (len(a) // 4)
+
+    @staticmethod
+    def _recorte(area):
+        """Um Bitmap (que quem chama descarta) com a área [x, y, largura, altura] da tela de agora."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Bitmap, Graphics
+
+        x, y, largura, altura = area
+        recorte = Bitmap(largura, altura)
+        try:
+            desenho = Graphics.FromImage(recorte)
+            with pixels_fisicos():
+                desenho.CopyFromScreen(x, y, 0, 0, recorte.Size)
+            desenho.Dispose()
+        except Exception:
+            recorte.Dispose()
+            raise
+        return recorte
+
     def posicao_do_cursor(self):
         """Onde o cursor está, em pixels da tela: (x, y)."""
         ponto = wintypes.POINT()

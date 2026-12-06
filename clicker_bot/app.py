@@ -232,6 +232,20 @@ def cor_valida(r):
     )
 
 
+REFERENCIA = re.compile(r"[0-9a-f]{16}\.png")  # o nome de uma imagem de referência: sem caminho, para a página não escolher arquivo
+TOLERANCIA_DA_IMAGEM = 10  # quanto cada canal de um pixel pode diferir da referência e ainda valer como igual
+
+
+def imagem_valida(r):
+    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo) e a semelhança mínima (1 a 100 %)."""
+    return (
+        r.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"}
+        and coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0
+        and type(r["referencia"]) is str and REFERENCIA.fullmatch(r["referencia"]) is not None
+        and type(r["semelhanca"]) is int and 1 <= r["semelhanca"] <= 100
+    )
+
+
 # tipo da condição -> (confere os campos que sobram sem "tipo" e "negar", o que dizer quando está incompleta, como ela se descreve no histórico).
 # Uma condição nova entra aqui e ganha o `_condicao_<tipo>` que a avalia, no App.
 CONDICOES = {
@@ -244,6 +258,11 @@ CONDICOES = {
         cor_valida,
         "Marque o ponto da cor e informe a cor em #RRGGBB, com tolerância de 0 a 50.",
         lambda c: f"cor {'não ' if c['negar'] else ''}{c['cor']} ±{c['tolerancia']} " + ("no ponto" if c["onde"] == "ponto" else "sob o cursor"),
+    ),
+    "imagem": (
+        imagem_valida,
+        "Marque a área da imagem, tire o print de referência e informe a semelhança de 1 a 100%.",
+        lambda c: f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}",
     ),
 }
 JUNCOES = {"e": all, "ou": any}
@@ -310,12 +329,22 @@ def gravacoes_de(blocos):
     return blocos_de(blocos, "gravacao")
 
 
+def marcada_na_tela(condicao):
+    """A condição olha um lugar marcado na tela: o ponto da cor ou a área da imagem."""
+    return condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto"
+
+
 def com_ponto_de(blocos):
-    """Os cliques e as condições de cor com ponto marcado da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
+    """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
     for b in blocos_de(blocos, "clique"):
         yield b
     for d in blocos_de(blocos, "decisao"):
-        yield from (c for c in d["condicoes"] if c["tipo"] == "cor" and c["onde"] == "ponto")
+        yield from filter(marcada_na_tela, d["condicoes"])
+
+
+def referencias_de(blocos):
+    """Os nomes das imagens de referência que as condições da fila usam."""
+    return {c["referencia"] for d in blocos_de(blocos, "decisao") for c in d["condicoes"] if c["tipo"] == "imagem"}
 
 
 def tem_pontos(blocos):
@@ -332,13 +361,18 @@ def trocar_gravacao(blocos, nome, novo):
     ]
 
 
-def com_dados(blocos, lidas, resolucao=None):
-    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida, e cada clique e cada cor de ponto marcado, em "resolucao", a do fluxo."""
-    ponto = lambda c: c | {"resolucao": resolucao} if c["tipo"] == "cor" and c["onde"] == "ponto" else c  # noqa: E731
+def com_dados(blocos, lidas, resolucao=None, imagens=None):
+    """A fila pronta para executar: cada bloco de gravação leva em "dados" a gravação lida, e cada clique e cada condição marcada na tela, em "resolucao", a do fluxo;
+    a condição de imagem leva também em "arquivo" o caminho da referência, na pasta `imagens` do fluxo."""
+    def ponto(c):
+        if not marcada_na_tela(c):
+            return c
+        return c | {"resolucao": resolucao} | ({"arquivo": str(imagens / c["referencia"])} if c["tipo"] == "imagem" else {})
+
     return [
         b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
         else b | {"resolucao": resolucao} if b["tipo"] == "clique"
-        else b | {f: com_dados(b[f], lidas, resolucao) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] == "decisao" else {})
+        else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] == "decisao" else {})
         for b in blocos
     ]
 
@@ -526,6 +560,8 @@ class App:
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
+        self._rascunho = pasta / "editor_imagens"  # as referências tiradas no editor que o fluxo ainda não salvou
+        shutil.rmtree(self._rascunho, ignore_errors=True)  # sobra de um app que fechou com o editor aberto
         self._pontos = pasta / "pontos_de_parada"  # um arquivo por fluxo, longe de fluxos/ para não ser listado como fluxo
         self._config = pasta / "config.json"
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
@@ -982,7 +1018,7 @@ class App:
             if motivo := self._motivo_da_resolucao(dados["resolucao"], gravacao, f'desde a gravação "{item["nome"]}" do fluxo'):
                 return None, None, None, motivo
             lidas[item["nome"]] = dados
-        passos = com_dados(fluxo["blocos"], lidas, fluxo.get("resolucao"))
+        passos = com_dados(fluxo["blocos"], lidas, fluxo.get("resolucao"), self._fluxos / nome)
         if agendamento:
             return passos, repeticoes, tempo, None
         return passos, fluxo["repeticao"], fluxo.get("tempo"), None
@@ -1219,6 +1255,23 @@ class App:
             return []
         return sorted(set(nomes), key=str.casefold)
 
+    def _referencia(self, nome):
+        """O arquivo da imagem de referência `nome` para o editor: o print novo ainda não salvo ou o da pasta do fluxo aberto; None se não existe."""
+        if type(nome) is not str or not REFERENCIA.fullmatch(nome):
+            return None
+        original = self._editando["original"] if self._editando else None
+        achados = [self._rascunho / nome] + ([self._fluxos / original / nome] if original else [])
+        return next((a for a in achados if a.is_file()), None)
+
+    def imagem_da_referencia(self, nome):
+        """A imagem de referência `nome` como data URL, para a miniatura do painel; None se não existe."""
+        with self._trava:
+            arquivo = self._referencia(nome)
+            try:
+                return f"data:image/png;base64,{base64.b64encode(arquivo.read_bytes()).decode()}" if arquivo else None
+            except OSError:
+                return None
+
     def testar_condicao(self, condicao):
         """"Testar agora": esconde o editor, avalia a condição (como ela está, com a negação) e o mostra de novo. Devolve {"resultado": bool}
         ou {"motivo"}, se a condição está incompleta, não dá para testar agora ou a avaliação falhou."""
@@ -1227,9 +1280,13 @@ class App:
         with self._trava:
             if self._etapas is not None or self._execucao or self._marcando:
                 return {"motivo": "Não dá para testar durante uma gravação, execução ou marcação."}
+            if condicao["tipo"] == "imagem":
+                if not (arquivo := self._referencia(condicao["referencia"])):
+                    return {"motivo": "A imagem de referência não existe mais. Tire o print de novo."}
+                condicao = condicao | {"arquivo": str(arquivo)}
             self._editor("esconder")
             try:
-                if condicao["tipo"] == "cor":  # a janela do editor precisa sumir antes de a tela ser lida
+                if condicao["tipo"] in ("cor", "imagem"):  # a janela do editor precisa sumir antes de a tela ser lida
                     self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
                 return {"resultado": self._avaliar(condicao)}
             except Exception:
@@ -1243,6 +1300,7 @@ class App:
             if not self._editando:
                 return
             self._editando = None
+            shutil.rmtree(self._rascunho, ignore_errors=True)  # descartar as alterações descarta os prints novos
         self._editor("fechar")
 
     def salvar_fluxo(self, nome, blocos, original=None, icone=None, resolucao=None):
@@ -1269,6 +1327,8 @@ class App:
                     return "Um dos blocos do fluxo não está no formato esperado."
                 if motivo := motivo_da_decisao(bloco):
                     return {"motivo": motivo, "caminho": aqui}
+                if any(not self._referencia(r) for r in referencias_de([bloco])):
+                    return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 for ramo in ("entao", "senao"):
                     if recusa := self._recusar_blocos(bloco[ramo], [*aqui, ramo]):
                         return recusa
@@ -1328,6 +1388,7 @@ class App:
                     with suppress(OSError):
                         destino.unlink()
                     return "Não foi possível salvar o ícone e a partição do fluxo."
+                self._guardar_referencias(nome, None, blocos)
                 return
             trocou = nome != original
             if trocou:
@@ -1355,6 +1416,7 @@ class App:
                         destino.rename(antigo)
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
+            self._guardar_referencias(nome, original, blocos)
             if original:
                 self._apagar_ponto(original)
             self._apagar_ponto(nome)
@@ -1363,9 +1425,30 @@ class App:
             if self._selecao == ("fluxo", original):
                 self._selecao = ("fluxo", nome)
 
-    def iniciar_marcacao(self, resolucao=None, cor=False):
+    def _guardar_referencias(self, nome, original, blocos):
+        """Põe na pasta do fluxo `nome` (que antes se chamava `original`) as imagens de referência que as condições de `blocos` usam, vindas do editor
+        ou da pasta antiga, e apaga as que nenhuma usa mais."""
+        usadas, pasta = referencias_de(blocos), self._fluxos / nome
+        try:
+            if original and original != nome and (self._fluxos / original).is_dir():
+                (self._fluxos / original).rename(pasta)
+            if usadas:
+                pasta.mkdir(exist_ok=True)
+            for usada in usadas:
+                if (novo := self._rascunho / usada).is_file():
+                    shutil.move(novo, pasta / usada)
+            for arquivo in pasta.glob("*") if pasta.is_dir() else ():
+                if arquivo.name not in usadas:
+                    arquivo.unlink()
+            if pasta.is_dir() and not usadas:
+                pasta.rmdir()
+        except OSError:
+            self._notificar("aviso", "Não foi possível guardar as imagens de referência do fluxo.")
+
+    def iniciar_marcacao(self, resolucao=None, cor=False, referencia=False):
         """Esconde o editor, tira o print da tela e abre a janela de marcar. `resolucao`: a dos pontos que o fluxo já tem ([L, A]); sem ela,
-        vale a escolha de "Gravar em". `cor`: a janela devolve também a cor do pixel marcado (só de um ponto). A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
+        vale a escolha de "Gravar em". `cor`: a janela devolve também a cor do pixel marcado (só de um ponto). `referencia`: só vale uma área, e
+        o App tira o print dela (o nome vem em "referencia" no resultado). A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
         Devolve o motivo, se não começou."""
         with self._trava:
             if not self._editando:
@@ -1399,14 +1482,14 @@ class App:
                         dispositivo.restaurar_resolucao()
                 self._editor("mostrar")
                 return "Não foi possível tirar o print da tela."
-            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor)}
+            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor), "referencia": bool(referencia)}
             self._marcado = None
             self._marcador("abrir")
 
     def imagem_para_marcar(self):
         """O que a janela de marcar mostra: {"imagem" (data URL), "area" ([x, y, largura, altura] da tela nela)}; None se ninguém pediu."""
         marcando = self._marcando
-        return {"imagem": marcando["imagem"], "area": marcando["area"]} | ({"cor": True} if marcando["cor"] else {}) if marcando else None
+        return {"imagem": marcando["imagem"], "area": marcando["area"]} | ({"cor": True} if marcando["cor"] else {}) | ({"referencia": True} if marcando["referencia"] else {}) if marcando else None
 
     def marcado(self, resultado):
         """A janela de marcar entrega o que o usuário marcou, em pixels da tela: {"ponto": [x, y]} (com "cor": "#RRGGBB", se a janela a pediu) ou {"area": [x, y, largura, altura]}.
@@ -1425,6 +1508,8 @@ class App:
                 marcado = {"area": resultado["area"]}
             else:
                 return "A marcação não está no formato esperado."
+            if self._marcando["referencia"] and "area" not in marcado:
+                return "Arraste para marcar uma área."
             self._terminar_marcacao(marcado | {"resolucao": self._marcando["resolucao"]})
 
     def cancelar_marcacao(self):
@@ -1441,6 +1526,15 @@ class App:
     def _terminar_marcacao(self, resultado):
         marcando, self._marcando, self._marcado = self._marcando, None, resultado
         self._marcador("fechar")
+        if marcando["referencia"] and "area" in resultado:  # antes de a tela voltar à resolução de antes, e com a janela de marcar já fora
+            try:
+                self._dispositivo.esperar(self._dispositivo.agora() + ESPERA_DO_EDITOR, Event())
+                self._rascunho.mkdir(exist_ok=True)
+                nome = f"{token_hex(8)}.png"
+                self._dispositivo.recortar_tela(self._rascunho / nome, resultado["area"])
+                self._marcado = resultado | {"referencia": nome}
+            except Exception:
+                self._marcado = {"cancelada": True, "motivo": "Não foi possível tirar o print da área."}
         if marcando["trocou"]:
             with suppress(Exception):
                 self._dispositivo.restaurar_resolucao()
@@ -1463,6 +1557,7 @@ class App:
             else:
                 erro = None
             self._apagar_ponto(nome)
+            shutil.rmtree(self._fluxos / nome, ignore_errors=True)  # as imagens de referência
             with suppress(OSError):
                 self._organizar("fluxo", lambda itens, _: tirar_item(itens, nome))
             self._renomear_agendamentos("fluxo", nome, None)
@@ -1472,7 +1567,7 @@ class App:
 
     def exportar(self, nome, gravacoes, fluxos):
         """Salva num `.clicker` (zip) as gravações e os fluxos marcados, mais as gravações dos fluxos. Devolve {"erro"}, {"salvo": nome do
-        arquivo} ou {} se o usuário cancelou a janela de salvar. Formato: exportacao.json ({"versao", "nome"}), gravacoes/<nome>.json e fluxos/<nome>.json."""
+        arquivo} ou {} se o usuário cancelou a janela de salvar. Formato: exportacao.json ({"versao", "nome"}), gravacoes/<nome>.json, fluxos/<nome>.json e imagens/<fluxo>/<referência>.png (as imagens de referência das condições)."""
         nome = nome.strip() if isinstance(nome, str) else ""
         if motivo := motivo_do_nome(nome, "a exportação"):
             return {"erro": motivo}
@@ -1480,7 +1575,7 @@ class App:
             return {"erro": "Marque ao menos uma gravação ou um fluxo."}
         if not gravacoes and not fluxos:
             return {"erro": "Marque ao menos uma gravação ou um fluxo."}
-        dados_dos_fluxos, dados_das_gravacoes, escolhidas = {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome
+        dados_dos_fluxos, dados_das_gravacoes, escolhidas, dados_das_imagens = {}, {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome; "fluxo/arquivo.png" -> bytes
         lendo = None
         try:
             for n in fluxos:
@@ -1488,6 +1583,8 @@ class App:
                 arquivo = self._arquivo(n, self._fluxos)
                 fluxo = ler_fluxo(arquivo)
                 dados_dos_fluxos[n] = json.dumps(fluxo, indent=1)
+                for imagem in referencias_de(fluxo["blocos"]):
+                    dados_das_imagens[f"{n}/{imagem}"] = (self._fluxos / n / imagem).read_bytes()
                 for item in gravacoes_de(fluxo["blocos"]):
                     escolhidas.setdefault(item["nome"].casefold(), item["nome"])
             for n in gravacoes:
@@ -1509,9 +1606,9 @@ class App:
         try:
             with zipfile.ZipFile(temporario, "w", zipfile.ZIP_DEFLATED) as zip:
                 zip.writestr("exportacao.json", json.dumps({"versao": VERSAO_DA_EXPORTACAO, "nome": nome}, indent=1))
-                for pasta, itens in (("gravacoes", dados_das_gravacoes), ("fluxos", dados_dos_fluxos)):
+                for pasta, itens in (("gravacoes", dados_das_gravacoes), ("fluxos", dados_dos_fluxos), ("imagens", dados_das_imagens)):
                     for n, dados in itens.items():
-                        zip.writestr(f"{pasta}/{n}.json", dados)
+                        zip.writestr(f"{pasta}/{n}" if pasta == "imagens" else f"{pasta}/{n}.json", dados)
             os.replace(temporario, caminho)
         except OSError:
             with suppress(OSError):
@@ -1521,7 +1618,7 @@ class App:
 
     def _ler_pacote(self, caminho):
         """Lê e confere o `.clicker`: {"nome", "gravacoes": {nome: dados}, "fluxos": {nome: dados}} ou lança um dos erros de leitura."""
-        pacote = {"gravacoes": {}, "fluxos": {}}
+        pacote = {"gravacoes": {}, "fluxos": {}, "imagens": {}}  # imagens: (fluxo, arquivo) -> bytes
         with zipfile.ZipFile(caminho) as z:
             if sum(i.file_size for i in z.infolist()) > MAX_IMPORTACAO:
                 raise ValueError("arquivo grande demais")
@@ -1537,12 +1634,22 @@ class App:
                 nome = arquivo.removesuffix(".json")
                 if entrada == "exportacao.json":
                     continue
+                if pasta == "imagens":
+                    fluxo, _, imagem = arquivo.partition("/")
+                    if motivo_do_nome(fluxo) or not REFERENCIA.fullmatch(imagem) or (fluxo, imagem) in pacote["imagens"]:
+                        raise ValueError(f"entrada inesperada: {entrada}")
+                    pacote["imagens"][fluxo, imagem] = z.read(entrada)
+                    continue
                 if pasta not in pacote or not arquivo.endswith(".json") or motivo_do_nome(nome) or (pasta, nome.casefold()) in vistos:
                     raise ValueError(f"entrada inesperada: {entrada}")
                 vistos.add((pasta, nome.casefold()))
                 dados = json.loads(z.read(entrada))
                 pacote[pasta][nome] = conferir_gravacao(dados, entrada) if pasta == "gravacoes" else conferir_fluxo(dados, entrada)
         existentes = {a.stem for a in self._gravacoes.glob("*.json")}
+        if any(fluxo not in pacote["fluxos"] for fluxo, _ in pacote["imagens"]) or any(
+            (nome, imagem) not in pacote["imagens"] for nome, dados in pacote["fluxos"].items() for imagem in referencias_de(dados["blocos"])
+        ):
+            raise ValueError("as imagens de referência não batem com os fluxos")
         for nome, dados in pacote["fluxos"].items():
             if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in gravacoes_de(dados["blocos"])):
                 raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
@@ -1604,6 +1711,16 @@ class App:
                     arquivo = pasta / f"{nome}.json"
                     escritos.append((arquivo, arquivo.read_bytes() if arquivo.exists() else None))
                     escrever_json(arquivo, dados)
+            for nome in pacote["fluxos"]:  # a pasta de imagens do fluxo importado toma o lugar da que existia
+                pasta = self._fluxos / nome
+                for antigo in pasta.glob("*") if pasta.is_dir() else ():
+                    escritos.append((antigo, antigo.read_bytes()))
+                    antigo.unlink()
+            for (nome, imagem), dados in pacote["imagens"].items():
+                (self._fluxos / nome).mkdir(exist_ok=True)
+                arquivo = self._fluxos / nome / imagem
+                escritos.append((arquivo, None))
+                arquivo.write_bytes(dados)
             for tipo, itens in (("gravacao", pacote["gravacoes"]), ("fluxo", pacote["fluxos"])):
                 if itens:
                     def mudar(guardados, particoes, tipo=tipo, itens=itens):
@@ -2218,6 +2335,14 @@ class App:
         x, y = (condicao["x"], condicao["y"]) if condicao["onde"] == "ponto" else dispositivo.posicao_do_cursor()
         esperada = bytes.fromhex(condicao["cor"][1:])
         return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
+
+    def _condicao_imagem(self, condicao):
+        """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?"""
+        dispositivo = self._dispositivo
+        if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
+            dispositivo.trocar_resolucao(*condicao["resolucao"])
+        area = [condicao[k] for k in ("x", "y", "largura", "altura")]
+        return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
 
     def _acao_clique(self, bloco, ex):
         if bloco["resolucao"] != self._dispositivo.resolucao():  # a troca acontece entre um bloco e outro, como nas gravações

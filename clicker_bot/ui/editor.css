@@ -299,7 +299,10 @@ body[data-painel] #torre { right: 392px; }
 .resultado-teste:empty { display: none; }
 .resultado-teste[data-valor="true"] { color: var(--primary-color); }
 #adicionar-condicao { margin-bottom: 14px; }
-#adicionar-condicao-cor { margin-bottom: 22px; }
+#adicionar-condicao-cor { margin-bottom: 14px; }
+#adicionar-condicao-imagem { margin-bottom: 22px; }
+.miniatura-referencia { display: block; max-width: 100%; max-height: 120px; margin: 0 0 10px; border: 1px solid var(--border-medium); border-radius: 8px; image-rendering: pixelated; }
+.miniatura-referencia[hidden] { display: none; }
 .condicao .campo-ciclos { flex-wrap: wrap; }
 .condicao .campo[aria-invalid="true"] { border-color: var(--danger-color); }
 .cor-hex { text-transform: uppercase; }

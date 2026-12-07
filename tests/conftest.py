@@ -64,6 +64,7 @@ class DispositivoFalso:
         self.falhar_no_recorte = False
         self.achados = {}  # (x, y, largura, altura) -> (x, y, semelhança) da referência achada nessa área; o que não está aqui não acha
         self.textos = {}  # (x, y, largura, altura), ou None para a tela inteira -> o texto que o OCR lê ali; o que não está aqui é ""
+        self.linhas = {}  # (x, y, largura, altura), ou None para a tela inteira -> as linhas que o OCR lê ali, cada uma uma lista de (texto, x, y, largura, altura)
         self.sem_ocr = False  # o Windows não tem o idioma do OCR
 
     def agora(self):
@@ -138,6 +139,11 @@ class DispositivoFalso:
         if self.sem_ocr:
             raise SemOcr(SemOcr.MOTIVO)
         return self.textos.get(area and tuple(area), "")
+
+    def ler_linhas(self, area):
+        if self.sem_ocr:
+            raise SemOcr(SemOcr.MOTIVO)
+        return self.linhas.get(area and tuple(area), [])
 
     def cor_do_pixel(self, x, y):
         if self.falhar_na_cor:

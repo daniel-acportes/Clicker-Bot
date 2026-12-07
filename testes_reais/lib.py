@@ -19,7 +19,7 @@ def exigir_pc_livre(parado=15,limite=300):
 exigir_pc_livre()
 def titulo():
     b=ctypes.create_unicode_buffer(200); u.GetWindowTextW(u.GetForegroundWindow(),b,200); return b.value
-NOSSAS={'Clicker-Bot','Editor de fluxos','Marcar na tela','ALVO-TESTE','OCR'}
+NOSSAS={'Clicker-Bot','Editor de fluxos','Marcar na tela','ALVO-TESTE','OCR','ALVO-TEXTO'}
 BANDEJA={'Shell_TrayWnd','NotifyIconOverflowWindow','TopLevelWindowForOverflowXamlIsland'}
 u.WindowFromPoint.restype=u.GetAncestor.restype=w.HWND
 def sob_o_mouse():

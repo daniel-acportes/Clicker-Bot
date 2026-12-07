@@ -266,7 +266,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
   variaveis: estado.variaveis,
@@ -289,7 +289,9 @@ const numero = (n) => String(n).replace(".", ",");
 const BOTAO_DO_CLIQUE = { left: "esquerdo", right: "direito", middle: "do meio" };
 const RESUMOS = {
   clique: ({ botao, duplo, x, y }) => (x === null ? "Marque o ponto" : `Clique${duplo ? " duplo" : ""} ${BOTAO_DO_CLIQUE[botao]} em ${x}, ${y}`),
-  clicar_em: ({ referencia, x, y }) => (referencia && x !== null ? `Clicar na imagem na área em ${x}, ${y}` : "Marque a área e tire o print"),
+  clicar_em: ({ modo, texto, onde, referencia, x, y }) => (modo === "texto"
+    ? (!texto ? "Escreva o texto" : onde === "tela" ? `Clicar em "${texto}" na tela` : x === null ? "Marque a área de procura" : `Clicar em "${texto}" na área em ${x}, ${y}`)
+    : referencia && x !== null ? `Clicar na imagem na área em ${x}, ${y}` : "Marque a área e tire o print"),
   gravacao: ({ velocidade, ciclos }) => `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`,
   teclas: ({ atalho }) => atalho?.nome ?? "Escolha as teclas",
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
@@ -877,7 +879,13 @@ function mostrarPonto(b) {
 }
 
 function mostrarClicarEm(b) {
-  $("#area-clicar").textContent = b.x === null ? "Nenhuma área marcada" : `X ${b.x} · Y ${b.y} · ${b.largura}×${b.altura}`;
+  for (const r of painel.querySelectorAll("[name=procurar]")) r.checked = r.value === b.modo;
+  for (const r of painel.querySelectorAll("[name=onde-clicar]")) r.checked = r.value === b.onde;
+  $("#clicar-texto").hidden = b.modo !== "texto";
+  $("#clicar-imagem").hidden = b.modo !== "imagem";
+  $("#area-de-procura").hidden = b.modo === "texto" && b.onde !== "area";
+  $("#texto-clicar").value = b.texto ?? "";
+  $("#area-clicar").textContent = b.x === null || b.x === undefined ? "Nenhuma área marcada" : `X ${b.x} · Y ${b.y} · ${b.largura}×${b.altura}`;
   $("#tirar-print-clicar .rotulo-marcar").textContent = b.referencia ? "Tirar outro print" : "Tirar o print do elemento";
   const miniatura = $("#miniatura-clicar");
   miniatura.hidden = true;
@@ -886,6 +894,25 @@ function mostrarClicarEm(b) {
   $("#prazo-clicar").value = b.prazo ?? "";
 }
 
+for (const r of painel.querySelectorAll("[name=procurar]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "clicar_em" || b.modo === r.value) return;
+  const { id, botao, duplo, prazo } = b;
+  for (const k of Object.keys(b)) delete b[k];
+  Object.assign(b, r.value === "texto" ? { tipo: "clicar_em", modo: "texto", texto: null, onde: "tela" } : ACOES.clicar_em.novo(), { id, botao, duplo, prazo });
+  atualizarCartao(cartaoDe(id), b);
+  mostrarClicarEm(b);
+};
+for (const r of painel.querySelectorAll("[name=onde-clicar]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "clicar_em" || b.onde === r.value) return;
+  b.onde = r.value;
+  if (b.onde === "area") Object.assign(b, { x: null, y: null, largura: null, altura: null });
+  else delete b.x, delete b.y, delete b.largura, delete b.altura;
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarClicarEm(b);
+};
+$("#texto-clicar").oninput = () => ajustar({ texto: $("#texto-clicar").value.trim() === "" ? null : $("#texto-clicar").value });
 $("#marcar-area-clicar").onclick = () => marcarNaTela(false, (marcado) => {
   const alvo = bloco(selecionado);
   if (alvo?.tipo !== "clicar_em") return;

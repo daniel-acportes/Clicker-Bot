@@ -50,20 +50,32 @@
     <div data-tipo="clicar_em" hidden>
       <span class="rotulo-campo">Procurar</span>
       <div class="campo-ciclos">
-        <label class="chip"><input type="radio" name="procurar" value="texto" disabled><span class="icone" aria-hidden="true">text_fields</span>Procurar texto</label>
-        <label class="chip"><input type="radio" name="procurar" value="imagem" checked><span class="icone" aria-hidden="true">image</span>Procurar imagem</label>
+        <label class="chip"><input type="radio" name="procurar" value="texto"><span class="icone" aria-hidden="true">text_fields</span>Procurar texto</label>
+        <label class="chip"><input type="radio" name="procurar" value="imagem"><span class="icone" aria-hidden="true">image</span>Procurar imagem</label>
       </div>
-      <span class="rotulo-campo">Área de procura</span>
-      <output id="area-clicar" class="campo ponto-clique">Nenhuma área marcada</output>
-      <button type="button" id="marcar-area-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span>Marcar a área de procura</button>
-      <span class="rotulo-campo">Elemento</span>
-      <img id="miniatura-clicar" class="miniatura-referencia" alt="Print de referência do elemento" hidden>
-      <button type="button" id="tirar-print-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">screenshot_region</span><span class="rotulo-marcar">Tirar o print do elemento</span></button>
-      <label class="rotulo-campo" for="semelhanca-clicar">Semelhança mínima (%)</label>
-      <input type="number" id="semelhanca-clicar" class="campo" min="1" max="100" step="1" inputmode="numeric">
+      <div id="clicar-texto">
+        <label class="rotulo-campo" for="texto-clicar">Texto a procurar</label>
+        <input type="text" id="texto-clicar" class="campo" maxlength="200" autocomplete="off" spellcheck="false">
+        <div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="onde-clicar" value="tela"><span class="icone" aria-hidden="true">fullscreen</span>Tela inteira</label>
+          <label class="chip"><input type="radio" name="onde-clicar" value="area"><span class="icone" aria-hidden="true">crop</span>Área marcada</label>
+        </div>
+      </div>
+      <div id="area-de-procura">
+        <span class="rotulo-campo">Área de procura</span>
+        <output id="area-clicar" class="campo ponto-clique">Nenhuma área marcada</output>
+        <button type="button" id="marcar-area-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span>Marcar a área de procura</button>
+      </div>
+      <div id="clicar-imagem">
+        <span class="rotulo-campo">Elemento</span>
+        <img id="miniatura-clicar" class="miniatura-referencia" alt="Print de referência do elemento" hidden>
+        <button type="button" id="tirar-print-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">screenshot_region</span><span class="rotulo-marcar">Tirar o print do elemento</span></button>
+        <label class="rotulo-campo" for="semelhanca-clicar">Semelhança mínima (%)</label>
+        <input type="number" id="semelhanca-clicar" class="campo" min="1" max="100" step="1" inputmode="numeric">
+      </div>
       <label class="rotulo-campo" for="prazo-clicar">Prazo para achar (s)</label>
       <input type="number" id="prazo-clicar" class="campo" min="0" max="3600" step="0.1">
-      <p class="dica">Procura o elemento em qualquer lugar da área, no máximo duas vezes por segundo, e clica no centro dele. Sem achar até o prazo, a execução para com erro; com prazo 0, procura uma vez. O atalho de avançar encerra a espera.</p>
+      <p class="dica">Procura no máximo duas vezes por segundo e clica no centro do que achar. Sem achar até o prazo, a execução para com erro; com prazo 0, procura uma vez. O atalho de avançar encerra a espera.</p>
     </div>
     <div data-tipo="clique clicar_em" hidden>
       <span class="rotulo-campo">Botão</span>

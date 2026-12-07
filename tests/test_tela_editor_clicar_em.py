@@ -54,7 +54,7 @@ def test_acao_nova_pede_o_texto_ou_a_imagem_e_traz_os_padroes(abrir_editor):
     pagina = novo(abrir_editor)
     assert resumos(pagina) == ["Marque a área e tire o print"]
     expect(pagina.get_by_label("Procurar imagem")).to_be_checked()
-    expect(pagina.get_by_label("Procurar texto")).to_be_disabled()  # o modo texto chega no ticket 05
+    expect(pagina.get_by_label("Procurar texto")).to_be_enabled()  # o ticket 05 ligou o modo texto
     expect(pagina.get_by_label("Semelhança mínima (%)")).to_have_value("95")
     expect(pagina.get_by_label("Prazo para achar (s)")).to_have_value("10")
     expect(pagina.get_by_label("Esquerdo")).to_be_checked()

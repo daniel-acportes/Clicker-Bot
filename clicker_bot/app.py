@@ -477,7 +477,7 @@ ACOES = {
         "Marque o ponto do clique na tela.",
     ),
     "clicar_em": (lambda r: clicar_em_valido(r),  # definida adiante, junto da imagem
-         "Clicar em: marque a área de procura, tire o print do elemento, e informe a semelhança de 1 a 100% e o prazo de 0 a 3600 segundos."),
+         "Clicar em: escreva o texto a procurar (até 200 caracteres) ou tire o print do elemento, marque a área de procura, se for usar uma, e informe a semelhança de 1 a 100% e o prazo de 0 a 3600 segundos."),
     "teclas": (lambda r: r.keys() == {"atalho"} and teclas_validas(r["atalho"]), "Escolha as teclas da combinação."),
     "texto": (lambda r: r.keys() == {"texto"} and type(r["texto"]) is str and 0 < len(r["texto"]) <= 1000, "Escreva o texto a digitar, de até 1000 caracteres."),
     "esperar": (lambda r: r.keys() == {"segundos"} and numero_entre(r["segundos"], 0.1, 3600), "A espera vai de 0,1 a 3600 segundos."),
@@ -522,12 +522,13 @@ def imagem_valida(r):
 
 
 def clicar_em_valido(r):
-    """Os campos de "Clicar em": no modo imagem, a área onde procurar, o print do elemento, a semelhança mínima (1 a 100 %), o botão, o clique duplo
-    e o prazo (0 a 3600 segundos) para achar."""
+    """Os campos de "Clicar em": o botão, o clique duplo e o prazo (0 a 3600 segundos) para achar; no modo imagem, os da condição de imagem
+    (a área onde procurar, o print do elemento e a semelhança mínima), e no modo texto, os da condição de texto (o texto e onde ler)."""
+    resto = {k: v for k, v in r.items() if k not in ("modo", "botao", "duplo", "prazo")}
     return (
-        r.keys() == {"modo", "x", "y", "largura", "altura", "referencia", "semelhanca", "botao", "duplo", "prazo"} and r["modo"] == "imagem"
-        and imagem_valida({k: v for k, v in r.items() if k in ("x", "y", "largura", "altura", "referencia", "semelhanca")})
-        and r["botao"] in CLIQUES and type(r["duplo"]) is bool and numero_entre(r["prazo"], 0, 3600)
+        r.keys() >= {"modo", "botao", "duplo", "prazo"} and r["botao"] in CLIQUES and type(r["duplo"]) is bool and numero_entre(r["prazo"], 0, 3600)
+        and (r["modo"] == "imagem" and resto.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"} and imagem_valida(resto)
+             or r["modo"] == "texto" and texto_valido(resto))
     )
 
 
@@ -544,6 +545,26 @@ def texto_valido(r):
 
 def sem_espacos_extras(texto):
     return " ".join(texto.split()).casefold()
+
+
+def achar_texto(linhas, texto):
+    """O centro do retângulo que junta as palavras da primeira ocorrência de `texto` nas linhas do OCR (em ordem de leitura), numa linha só e
+    sem diferenciar maiúsculas nem espaços extras; None se não achar. Cada linha é uma lista de palavras (texto, x, y, largura, altura)."""
+    procurado = sem_espacos_extras(texto)
+    for linha in linhas:
+        palavras = [(sem_espacos_extras(p[0]), p[1:]) for p in linha]
+        inicio = " ".join(t for t, _ in palavras).find(procurado)
+        if inicio < 0:
+            continue
+        caixas, pos = [], 0
+        for t, caixa in palavras:
+            if pos < inicio + len(procurado) and pos + len(t) > inicio:
+                caixas.append(caixa)
+            pos += len(t) + 1
+        x0, y0 = min(c[0] for c in caixas), min(c[1] for c in caixas)
+        x1, y1 = max(c[0] + c[2] for c in caixas), max(c[1] + c[3] for c in caixas)
+        return (x0 + x1) // 2, (y0 + y1) // 2
+    return None
 
 
 def variavel_valida(r):
@@ -684,21 +705,22 @@ def gravacoes_de(blocos):
 
 
 def marcada_na_tela(condicao):
-    """A condição olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
-    return condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] == "texto" and condicao["onde"] == "area"
+    """A condição (ou o "Clicar em") olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
+    return (condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] in ("texto", "clicar_em") and condicao.get("onde") == "area"
+            or condicao["tipo"] == "clicar_em" and condicao["modo"] == "imagem")
 
 
 def com_ponto_de(blocos):
     """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
-    for b in blocos_de(blocos, "clique", "clicar_em"):
-        yield b
+    yield from blocos_de(blocos, "clique")
+    yield from filter(marcada_na_tela, blocos_de(blocos, "clicar_em"))
     for d in blocos_de(blocos, *COM_CONDICOES):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
 def referencias_de(blocos):
     """Os nomes das imagens de referência que as condições e os "Clicar em" da fila usam."""
-    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem"} | {b["referencia"] for b in blocos_de(blocos, "clicar_em")}
+    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem"} | {b["referencia"] for b in blocos_de(blocos, "clicar_em") if b["modo"] == "imagem"}
 
 
 def tem_pontos(blocos):
@@ -727,12 +749,12 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
     def ponto(c):
         if not marcada_na_tela(c):
             return c
-        return c | {"resolucao": resolucao} | ({"arquivo": str(imagens / c["referencia"])} if c["tipo"] == "imagem" else {})
+        return c | {"resolucao": resolucao} | ({"arquivo": str(imagens / c["referencia"])} if "referencia" in c else {})
 
     return [
         b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
         else b | {"resolucao": resolucao} if b["tipo"] == "clique"
-        else b | {"resolucao": resolucao, "arquivo": str(imagens / b["referencia"])} if b["tipo"] == "clicar_em"
+        else ponto(b) if b["tipo"] == "clicar_em"
         else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else {})
         for b in blocos
     ]
@@ -1785,7 +1807,7 @@ class App:
             if isinstance(bloco, dict) and bloco.get("tipo") in ACOES:
                 if not bloco_valido(bloco):
                     return {"motivo": ACOES[bloco["tipo"]][1], "caminho": aqui}
-                if bloco["tipo"] == "clicar_em" and not self._referencia(bloco["referencia"]):
+                if bloco["tipo"] == "clicar_em" and bloco["modo"] == "imagem" and not self._referencia(bloco["referencia"]):
                     return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 if bloco["tipo"] == "fluxo" and not (self._fluxos / f"{bloco['nome']}.json").is_file():
                     return {"motivo": f"O fluxo {bloco['nome']} não existe mais.", "caminho": aqui}
@@ -2982,17 +3004,25 @@ class App:
                     ex.presas.pop(identidade(etapa), None)
 
     def _acao_clicar_em(self, bloco, ex):
-        """Procura a imagem na área (no máximo duas vezes por segundo) até o prazo e clica no centro do que achou; sem achar, a execução para com erro."""
-        dispositivo, arquivo = self._dispositivo, Path(bloco["arquivo"])
-        if bloco["resolucao"] != dispositivo.resolucao():
+        """Procura a imagem ou o texto (no máximo duas vezes por segundo) até o prazo e clica no centro do que achou; sem achar, a execução para com erro."""
+        dispositivo = self._dispositivo
+        if "resolucao" in bloco and bloco["resolucao"] != dispositivo.resolucao():  # o texto na tela inteira não tem resolução
             dispositivo.trocar_resolucao(*bloco["resolucao"])
-        area = [bloco[k] for k in ("x", "y", "largura", "altura")]
-        largura, altura = struct.unpack(">II", arquivo.read_bytes()[16:24])  # o tamanho vem do cabeçalho do PNG
+        area = [bloco[k] for k in ("x", "y", "largura", "altura")] if marcada_na_tela(bloco) else None
+        if bloco["modo"] == "texto":
+            procurar = lambda: achar_texto(dispositivo.ler_linhas(area), bloco["texto"])  # noqa: E731
+            o_que = f"o texto “{bloco['texto']}” " + (f"na área em {bloco['x']}, {bloco['y']}" if area else "na tela")
+        else:
+            arquivo = Path(bloco["arquivo"])
+            largura, altura = struct.unpack(">II", arquivo.read_bytes()[16:24])  # o tamanho vem do cabeçalho do PNG
+            achado = lambda: dispositivo.procurar_imagem(arquivo, area, TOLERANCIA_DA_IMAGEM, bloco["semelhanca"] / 100)  # noqa: E731
+            procurar = lambda: (a := achado()) and (a[0] + largura // 2, a[1] + altura // 2)  # noqa: E731
+            o_que = f"a imagem na área em {bloco['x']}, {bloco['y']}"
         fim = dispositivo.agora() + bloco["prazo"]
         while True:
             testou = dispositivo.agora()
-            if achado := dispositivo.procurar_imagem(arquivo, area, TOLERANCIA_DA_IMAGEM, bloco["semelhanca"] / 100):
-                return self._acao_clique(bloco | {"x": achado[0] + largura // 2, "y": achado[1] + altura // 2}, ex)
+            if centro := procurar():
+                return self._acao_clique(bloco | {"x": centro[0], "y": centro[1], "resolucao": dispositivo.resolucao()}, ex)
             if testou >= fim or ex.parar.is_set() or ex.limite and testou >= ex.limite:
                 break
             dispositivo.esperar(min(testou + ESPERA_DO_LACO, fim), ex.interromper)
@@ -3000,7 +3030,7 @@ class App:
                 ex.avancou = not ex.parar.is_set()
                 return
         if not ex.parar.is_set() and not (ex.limite and testou >= ex.limite):
-            raise RuntimeError(f"não achou a imagem na área em {bloco['x']}, {bloco['y']} em {bloco['prazo']:g} s")
+            raise RuntimeError(f"não achou {o_que} em {bloco['prazo']:g} s")
 
     def _acao_teclas(self, bloco, ex):
         atalho = bloco["atalho"]

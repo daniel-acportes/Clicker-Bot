@@ -54,8 +54,8 @@ class SemOcr(Exception):
     MOTIVO = "O Windows não tem um idioma com reconhecimento de texto (OCR) instalado. Instale o pacote de idioma em Configurações > Hora e idioma."
 
 
-# Lê o texto de um PNG com o OCR do Windows (Windows.Media.Ocr), pelo PowerShell 5.1, que já chega ao WinRT sem pacote novo.
-# Sai com 3 quando não há idioma do OCR.
+# Lê as palavras de um PNG com o OCR do Windows (Windows.Media.Ocr), pelo PowerShell 5.1, que já chega ao WinRT sem pacote novo:
+# uma por linha, "número da linha<TAB>x<TAB>y<TAB>largura<TAB>altura<TAB>texto", em pixels do PNG. Sai com 3 quando não há idioma do OCR.
 OCR_DO_POWERSHELL = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -72,7 +72,11 @@ $s = Esperar ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.St
 $d = Esperar ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $b = Esperar ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $s.Dispose()
-(Esperar ($motor.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])).Text
+$n = 0
+foreach ($l in (Esperar ($motor.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])).Lines) {
+  foreach ($w in $l.Words) { $q = $w.BoundingRect; "$n`t$([int]$q.X)`t$([int]$q.Y)`t$([int]$q.Width)`t$([int]$q.Height)`t$($w.Text)" }
+  $n++
+}
 """
 CREATE_NO_WINDOW = 0x08000000  # o app empacotado não tem console: sem isso, cada leitura piscaria uma janela
 
@@ -397,10 +401,19 @@ class Dispositivo:
             recorte.Dispose()
 
     def ler_texto(self, area):
-        """O texto que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None). Lança SemOcr sem o idioma."""
+        """O texto que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None), uma linha da tela por linha. Lança SemOcr sem o idioma."""
+        return "\n".join(" ".join(p[0] for p in linha) for linha in self.ler_linhas(area))
+
+    def ler_linhas(self, area):
+        """As linhas que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None), em ordem de leitura: cada uma
+        é a lista das palavras dela, (texto, x, y, largura, altura), em pixels da tela. Lança SemOcr sem o idioma."""
         with tempfile.TemporaryDirectory() as pasta:
             arquivo = Path(pasta) / "ocr.png"
-            self.recortar_tela(arquivo, area) if area else self.guardar_print(arquivo)
+            if area:
+                self.recortar_tela(arquivo, area)
+                x0, y0 = area[:2]
+            else:
+                x0, y0 = self.guardar_print(arquivo)[:2]  # a tela inteira pode começar fora de 0, 0 (um monitor à esquerda do principal)
             comando = base64.b64encode(OCR_DO_POWERSHELL.encode("utf-16-le")).decode()
             lido = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", comando],
@@ -410,7 +423,11 @@ class Dispositivo:
             raise SemOcr(SemOcr.MOTIVO)
         if lido.returncode:
             raise OSError(f"o OCR do Windows falhou: {lido.stderr.decode('utf-8', 'replace').strip()[:200]}")
-        return lido.stdout.decode("utf-8", "replace")
+        linhas = {}
+        for registro in lido.stdout.decode("utf-8", "replace").splitlines():
+            n, x, y, largura, altura, texto = registro.split("\t", 5)
+            linhas.setdefault(n, []).append((texto, x0 + int(x), y0 + int(y), int(largura), int(altura)))
+        return list(linhas.values())
 
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`

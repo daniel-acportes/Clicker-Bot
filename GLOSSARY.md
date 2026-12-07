@@ -63,9 +63,23 @@ Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, pr
 **Variável editável**:
 Uma variável que um fluxo de fora pode ajustar ao usar o fluxo dela como bloco, só nos valores da regra, nunca no nome, no tipo ou na regra.
 
+**Condição editável**:
+Uma condição de imagem, com nome, cuja área e imagem de referência um fluxo de fora pode trocar ao usar o fluxo dela como bloco.
+
+**Laço editável**:
+Um laço, com nome, cujo número de vezes ou de limite um fluxo de fora pode trocar ao usar o fluxo dele como bloco, nunca o tipo do limite.
+
 **Valor próprio**:
-O valor que um fluxo de fora dá a uma variável editável de um fluxo de dentro. Vale só quando esse bloco roda; o fluxo de dentro, aberto ou executado sozinho, continua com o valor dele.
+O valor que um fluxo de fora dá a uma variável, condição ou laço editável de um fluxo de dentro. Vale só quando esse bloco roda; o fluxo de dentro, aberto ou executado sozinho, continua com o valor dele.
 _Avoid_: Sobrescrita, override, herança
+
+**Seleção**:
+Os blocos do editor, ou os itens de uma lista, marcados juntos para mover ou excluir de uma vez.
+_Avoid_: Grupo (soa como partição)
+
+**Desfazer**:
+Voltar o fluxo aberto no editor ao estado antes da última mudança, até 10 vezes.
+_Avoid_: Undo
 
 **Próximo valor**:
 O bloco que faz uma variável passar ao valor seguinte da sua regra.

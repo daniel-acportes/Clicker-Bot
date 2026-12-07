@@ -8,6 +8,29 @@ function filtrarExportar() {
   for (const grupo of formExportar.querySelectorAll("fieldset")) grupo.hidden = !grupo.querySelector(".opcao:not([hidden])");
   const algum = ofertasExportar.length > 0;
   formExportar.querySelector(".sem-resultado").hidden = !algum || ofertasExportar.some((o) => !o.opcao.hidden);
+  atualizarMarcarTodos();
+}
+
+// a caixinha do título de cada grupo olha e age só nos itens visíveis (busca e partição)
+const ICONE_MARCAR_TODOS = { true: "check_box", false: "check_box_outline_blank", mixed: "indeterminate_check_box" };
+const visiveisDoGrupo = (botao) => [...botao.closest("fieldset").querySelectorAll(".opcao:not([hidden])")];
+
+function atualizarMarcarTodos() {
+  for (const botao of formExportar.querySelectorAll(".marcar-todos")) {
+    const visiveis = visiveisDoGrupo(botao);
+    const marcados = visiveis.filter((o) => o.getAttribute("aria-checked") === "true").length;
+    const estado = marcados === 0 ? "false" : marcados === visiveis.length ? "true" : "mixed";
+    botao.setAttribute("aria-checked", estado);
+    botao.querySelector(".icone").textContent = ICONE_MARCAR_TODOS[estado];
+  }
+}
+
+for (const botao of formExportar.querySelectorAll(".marcar-todos")) {
+  botao.onclick = () => {
+    const marcar = botao.getAttribute("aria-checked") !== "true";
+    for (const opcao of visiveisDoGrupo(botao)) opcao.setAttribute("aria-checked", marcar);
+    atualizarMarcarTodos();
+  };
 }
 
 buscaExportar.oninput = filtroExportar.onchange = filtrarExportar;
@@ -28,7 +51,10 @@ function criarOpcaoExportar(tipo, { nome, icone, particao }) {
   opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
   opcao.querySelector(".icone").textContent = icone || (tipo === "fluxo" ? "account_tree" : "article");
   opcao.querySelector(".texto").textContent = nome;
-  opcao.onclick = () => opcao.setAttribute("aria-checked", opcao.getAttribute("aria-checked") !== "true");
+  opcao.onclick = () => {
+    opcao.setAttribute("aria-checked", opcao.getAttribute("aria-checked") !== "true");
+    atualizarMarcarTodos();
+  };
   return { opcao, nome: semAcento(nome), particao, tipo, original: nome };
 }
 

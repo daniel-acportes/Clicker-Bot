@@ -74,7 +74,8 @@ $b = Esperar ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBi
 $s.Dispose()
 $n = 0
 foreach ($l in (Esperar ($motor.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])).Lines) {
-  foreach ($w in $l.Words) { $q = $w.BoundingRect; "$n`t$([int]$q.X)`t$([int]$q.Y)`t$([int]$q.Width)`t$([int]$q.Height)`t$($w.Text)" }
+  "L`t$n`t$($l.Text)"
+  foreach ($w in $l.Words) { $q = $w.BoundingRect; "P`t$n`t$([int]$q.X)`t$([int]$q.Y)`t$([int]$q.Width)`t$([int]$q.Height)`t$($w.Text)" }
   $n++
 }
 """
@@ -402,11 +403,15 @@ class Dispositivo:
 
     def ler_texto(self, area):
         """O texto que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None), uma linha da tela por linha. Lança SemOcr sem o idioma."""
-        return "\n".join(" ".join(p[0] for p in linha) for linha in self.ler_linhas(area))
+        return "\n".join(texto for texto, _ in self._ocr(area))
 
     def ler_linhas(self, area):
         """As linhas que o OCR do Windows lê na área [x, y, largura, altura] da tela de agora, ou na tela inteira (None), em ordem de leitura: cada uma
         é a lista das palavras dela, (texto, x, y, largura, altura), em pixels da tela. Lança SemOcr sem o idioma."""
+        return [palavras for _, palavras in self._ocr(area)]
+
+    def _ocr(self, area):
+        """As linhas do OCR na área (None: a tela inteira): cada uma é (o texto dela como o OCR o dá, as palavras dela como em `ler_linhas`)."""
         with tempfile.TemporaryDirectory() as pasta:
             arquivo = Path(pasta) / "ocr.png"
             if area:
@@ -425,13 +430,20 @@ class Dispositivo:
             raise OSError(f"o OCR do Windows falhou: {lido.stderr.decode('utf-8', 'replace').strip()[:200]}")
         linhas = {}
         for registro in lido.stdout.decode("utf-8", "replace").splitlines():
-            n, x, y, largura, altura, texto = registro.split("\t", 5)
-            linhas.setdefault(n, []).append((texto, x0 + int(x), y0 + int(y), int(largura), int(altura)))
+            if registro.startswith("L\t"):  # o texto da linha vem antes das palavras dela
+                _, n, texto = registro.split("\t", 2)
+                linhas[n] = (texto, [])
+            else:
+                _, n, x, y, largura, altura, texto = registro.split("\t", 6)
+                linhas[n][1].append((texto, x0 + int(x), y0 + int(y), int(largura), int(altura)))
         return list(linhas.values())
 
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`
         dos do PNG `arquivo`. Um PNG de outro tamanho que a área não se parece com nada: 0."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
         from System.Drawing import Bitmap
 
         agora, referencia = self._recorte(area), Bitmap(str(arquivo))
@@ -451,7 +463,10 @@ class Dispositivo:
     def procurar_imagem(self, arquivo, area, tolerancia, minimo):
         """A melhor ocorrência do PNG `arquivo` em qualquer lugar da área [x, y, largura, altura] da tela de agora: (x, y, semelhança),
         com x e y do canto de cima à esquerda na tela, ou None se nenhuma chega a `minimo` (0 a 1). Veja `procurar`."""
+        import clr  # demora para carregar e só serve aqui
         import numpy as np
+
+        clr.AddReference("System.Drawing")
         from System.Drawing import Bitmap
 
         def matriz(imagem):  # BGR, linha a linha

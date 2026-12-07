@@ -552,7 +552,7 @@ def achar_texto(linhas, texto):
     sem diferenciar maiúsculas nem espaços extras; None se não achar. Cada linha é uma lista de palavras (texto, x, y, largura, altura)."""
     procurado = sem_espacos_extras(texto)
     for linha in linhas:
-        palavras = [(sem_espacos_extras(p[0]), p[1:]) for p in linha]
+        palavras = [(t, p[1:]) for p in linha if (t := sem_espacos_extras(p[0]))]  # uma palavra só de espaços sobraria como espaço duplo
         inicio = " ".join(t for t, _ in palavras).find(procurado)
         if inicio < 0:
             continue
@@ -616,6 +616,10 @@ ESPERA_DO_EDITOR = 0.3  # segundos para a janela do editor sumir antes de "Testa
 
 class LimiteDoLaco(Exception):
     """Um "Repetir até" chegou ao limite sem as condições darem verdadeiro."""
+
+
+class ErroNoFluxo(RuntimeError):
+    """Um erro que já diz em qual fluxo de dentro aconteceu."""
 
 
 def condicao_valida(condicao):
@@ -731,6 +735,35 @@ def tem_pontos(blocos):
 def usos_de_fluxos(blocos):
     """Os nomes dos fluxos que os blocos Fluxo da fila usam, em qualquer profundidade."""
     return [b["nome"] for b in blocos_de(blocos, "fluxo")]
+
+
+def com_os_abertos(passos):
+    """A fila de passos e as dos fluxos de dentro que `App._abrir` abriu, em qualquer profundidade, cada fluxo uma vez."""
+    todos, vistos, pendentes = [], set(), [passos]
+    while pendentes:
+        fila = pendentes.pop()
+        todos += fila
+        for bloco in blocos_de(fila, "fluxo"):
+            if id(bloco["passos"]) not in vistos:  # `_abrir` abre cada fluxo uma vez: a mesma lista em todos os blocos dele
+                vistos.add(id(bloco["passos"]))
+                pendentes.append(bloco["passos"])
+    return todos
+
+
+def caminho_do_ciclo(grafo, nome):
+    """O caminho ("A › B › A") por onde o fluxo `nome` acaba usando a si mesmo no `grafo` de `App._grafo_de_fluxos`, ou None."""
+
+    def ir(atual, caminho, vistos):
+        for filho in grafo.get(atual.casefold(), ()):
+            if filho.casefold() == nome.casefold():
+                return [*caminho, filho]
+            if filho.casefold() not in vistos:
+                vistos.add(filho.casefold())
+                if achado := ir(filho, [*caminho, filho], vistos):
+                    return achado
+
+    achado = ir(nome, [nome], {nome.casefold()})
+    return achado and " › ".join(achado)
 
 
 def trocar_gravacao(blocos, nome, novo, tipo="gravacao"):
@@ -1391,10 +1424,31 @@ class App:
             return passos, repeticoes, tempo, fluxo.get("variaveis", []), None
         return passos, fluxo["repeticao"], fluxo.get("tempo"), fluxo.get("variaveis", []), None
 
-    def _abrir(self, nome, fluxo):
-        """Os passos do `fluxo` já lido, nome `nome` (a fila de `com_dados`), ou o aviso do que impede de executá-lo: (passos, aviso). Tudo é conferido antes de enviar qualquer coisa."""
+    def _abrir(self, nome, fluxo, fora=(), abertos=None):
+        """Os passos do `fluxo` já lido, nome `nome` (a fila de `com_dados`), ou o aviso do que impede de executá-lo: (passos, aviso). Tudo é conferido antes de enviar qualquer coisa,
+        também os fluxos de dentro, em qualquer profundidade: cada bloco Fluxo leva em "passos" os do dele. `fora`: os nomes dos fluxos em que este está (o aviso de um fluxo de dentro diz qual é);
+        `abertos`: os fluxos de dentro já abertos nesta conferência, por nome sem maiúsculas."""
+        abertos = {} if abertos is None else abertos
+        pilha = [*fora, nome]
+        rotulo = f'No fluxo "{nome}": ' if fora else ""
         if tem_pontos(fluxo["blocos"]) and (motivo := self._motivo_da_resolucao(fluxo["resolucao"], "O fluxo", "desde que o fluxo foi marcado")):
-            return None, motivo
+            return None, rotulo + motivo
+        if any(not (self._fluxos / nome / r).is_file() for r in referencias_de(fluxo["blocos"])):
+            return None, rotulo + "Uma imagem de referência do fluxo não existe mais. Tire o print de novo no editor."
+        for dentro in usos_de_fluxos(fluxo["blocos"]):
+            if dentro.casefold() in (n.casefold() for n in pilha):
+                return None, rotulo + f"Um fluxo não pode conter a si mesmo: {' › '.join([*pilha, dentro])}."
+            if dentro.casefold() in abertos:
+                continue
+            try:
+                lido = ler_fluxo(self._fluxos / f"{dentro}.json")
+            except FileNotFoundError:
+                return None, rotulo + f'O fluxo "{dentro}" não existe mais.'
+            except ERROS_DE_LEITURA:
+                return None, rotulo + f'O fluxo "{dentro}" está danificado.'
+            abertos[dentro.casefold()], aviso = self._abrir(dentro, lido, pilha, abertos)
+            if aviso:
+                return None, aviso
         lidas = {}
         for item in gravacoes_de(fluxo["blocos"]):
             if item["nome"] in lidas:
@@ -1403,14 +1457,17 @@ class App:
             try:
                 dados = ler(arquivo)
             except FileNotFoundError:
-                return None, f'A gravação "{item["nome"]}" do fluxo não existe mais.'
+                return None, rotulo + f'A gravação "{item["nome"]}" do fluxo não existe mais.'
             except ERROS_DE_LEITURA:
-                return None, f'A gravação "{item["nome"]}" do fluxo está danificada.'
+                return None, rotulo + f'A gravação "{item["nome"]}" do fluxo está danificada.'
             gravacao = f'A gravação "{item["nome"]}" do fluxo'
             if motivo := self._motivo_da_resolucao(dados["resolucao"], gravacao, f'desde a gravação "{item["nome"]}" do fluxo'):
-                return None, motivo
+                return None, rotulo + motivo
             lidas[item["nome"]] = dados
-        return com_dados(fluxo["blocos"], lidas, fluxo.get("resolucao"), self._fluxos / nome), None
+        passos = com_dados(fluxo["blocos"], lidas, fluxo.get("resolucao"), self._fluxos / nome)
+        for bloco in blocos_de(passos, "fluxo"):  # cópias: o arquivo não muda
+            bloco["passos"] = abertos[bloco["nome"].casefold()]
+        return passos, None
 
     def _com_os_de_dentro(self, blocos):
         """A fila `blocos` e as dos fluxos que ela usa, em qualquer profundidade (o que não dá para ler fica de fora: a execução avisa)."""
@@ -1426,45 +1483,38 @@ class App:
                 pendentes += usos_de_fluxos(dentro)
         return achados
 
-    def _grafo_de_fluxos(self, nome=None, blocos=()):
-        """{nome sem maiúsculas: nomes dos fluxos que ele usa} dos fluxos salvos; com `nome`, ele passa a usar o que `blocos` usa."""
+    def _grafo_de_fluxos(self, nome=None, blocos=(), original=None):
+        """{nome sem maiúsculas: nomes dos fluxos que ele usa} dos fluxos salvos; com `nome`, ele passa a usar o que `blocos` usa e, com `original`
+        (o fluxo que está sendo renomeado para `nome`), o nome antigo sai do grafo e quem o usa passa a usar `nome`."""
+        antigo = original.casefold() if isinstance(original, str) and nome is not None and original.casefold() != nome.casefold() else None
         grafo = {}
         for arquivo in self._fluxos.glob("*.json"):
             with suppress(*ERROS_DE_LEITURA):
-                grafo[arquivo.stem.casefold()] = usos_de_fluxos(ler_fluxo(arquivo)["blocos"])
+                grafo[arquivo.stem.casefold()] = [nome if f.casefold() == antigo else f for f in usos_de_fluxos(ler_fluxo(arquivo)["blocos"])]
+        grafo.pop(antigo, None)
         if nome is not None:
             grafo[nome.casefold()] = usos_de_fluxos(blocos)
         return grafo
 
-    def _caminho_do_ciclo(self, nome, blocos):
-        """O caminho ("A › B › A") por onde o fluxo `nome`, com `blocos`, acaba usando a si mesmo, ou None."""
-        grafo = self._grafo_de_fluxos(nome, blocos)
-
-        def ir(atual, caminho, vistos):
-            for filho in grafo.get(atual.casefold(), ()):
-                if filho.casefold() == nome.casefold():
-                    return [*caminho, filho]
-                if filho.casefold() not in vistos:
-                    vistos.add(filho.casefold())
-                    if achado := ir(filho, [*caminho, filho], vistos):
-                        return achado
-
-        achado = ir(nome, [nome], {nome.casefold()})
-        return achado and " › ".join(achado)
-
     def fluxos_para_o_bloco(self, nome=None):
         """Os fluxos que o bloco Fluxo do fluxo `nome` (None: um novo) pode escolher, em ordem alfabética: {"nome", "icone"}. Sem ele mesmo nem os que o usam, direta ou indiretamente."""
         grafo = self._grafo_de_fluxos()
-
-        def alcanca(outro, alvo, vistos=()):
-            return any(f.casefold() == alvo or f.casefold() not in vistos and alcanca(f, alvo, {*vistos, f.casefold()}) for f in grafo.get(outro.casefold(), ()))
-
-        dados_de, _ = self._lido("fluxo")
         alvo = nome.casefold() if isinstance(nome, str) else None
+        usado_por = {}
+        for n, usados in grafo.items():
+            for f in usados:
+                usado_por.setdefault(f.casefold(), set()).add(n)
+        contem, pendentes = set(), [alvo]  # uma busca só, de baixo para cima a partir do alvo
+        while pendentes:
+            for n in usado_por.get(pendentes.pop(), ()):
+                if n not in contem:
+                    contem.add(n)
+                    pendentes.append(n)
+        dados_de, _ = self._lido("fluxo")
         oferecidos = [
             {"nome": n} | dados_de.get(n.casefold(), SEM_DADOS["fluxo"])
             for arquivo in self._fluxos.glob("*.json")
-            if (n := arquivo.stem).casefold() in grafo and n.casefold() != alvo and not (alvo and alcanca(n, alvo))
+            if (n := arquivo.stem).casefold() in grafo and n.casefold() != alvo and n.casefold() not in contem
         ]
         return sorted(({k: f[k] for k in ("nome", "icone")} for f in oferecidos), key=lambda f: f["nome"].casefold())
 
@@ -1483,6 +1533,7 @@ class App:
     def _aviso_de_inicio(self, passos):
         """O que avisar ao começar: a resolução para a qual a tela vai mudar e a escala do Windows diferente da gravada."""
         atual, escala = self._dispositivo.resolucao(), self._dispositivo.escala()
+        passos = com_os_abertos(passos)
         lidas = [b["dados"] for b in gravacoes_de(passos)]
         resolucoes = [d["resolucao"] for d in lidas] + [b["resolucao"] for b in com_ponto_de(passos)]
         trocas = list(dict.fromkeys(f"{r[0]}×{r[1]}" for r in resolucoes if r != atual))
@@ -1851,7 +1902,7 @@ class App:
             return "Adicione ao menos uma gravação ao fluxo."
         if recusa := self._recusar_blocos(blocos, []):
             return recusa
-        if caminho := self._caminho_do_ciclo(nome, blocos):
+        if caminho := caminho_do_ciclo(self._grafo_de_fluxos(nome, blocos, original), nome):
             return f"Um fluxo não pode conter a si mesmo, nem por outro fluxo: {caminho}."
         if motivo := motivo_das_variaveis(variaveis):
             return motivo
@@ -2155,19 +2206,27 @@ class App:
                 vistos.add((pasta, nome.casefold()))
                 dados = json.loads(z.read(entrada))
                 pacote[pasta][nome] = conferir_gravacao(dados, entrada) if pasta == "gravacoes" else conferir_fluxo(dados, entrada)
-        existentes = {a.stem for a in self._gravacoes.glob("*.json")}
         if any(fluxo not in pacote["fluxos"] for fluxo, _ in pacote["imagens"]) or any(
             (nome, imagem) not in pacote["imagens"] for nome, dados in pacote["fluxos"].items() for imagem in referencias_de(dados["blocos"])
         ):
             raise ValueError("as imagens de referência não batem com os fluxos")
-        for nome, dados in pacote["fluxos"].items():
-            if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in gravacoes_de(dados["blocos"])):
-                raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
+        return pacote
+
+    def _motivo_do_pacote(self, pacote):
+        """Por que os fluxos do pacote não podem entrar junto com o que há agora no PC, ou None: uma gravação ou um fluxo de dentro que não veio nem existe, ou um ciclo."""
+        existentes = {a.stem for a in self._gravacoes.glob("*.json")} | set(pacote["gravacoes"])
         presentes = {n.casefold() for n in pacote["fluxos"]} | {a.stem.casefold() for a in self._fluxos.glob("*.json")}
         for nome, dados in pacote["fluxos"].items():
-            if any(f.casefold() not in presentes for f in usos_de_fluxos(dados["blocos"])):
-                raise ValueError(f"o fluxo {nome} usa um fluxo que não veio nem existe")
-        return pacote
+            for g in gravacoes_de(dados["blocos"]):
+                if g["nome"] not in existentes:
+                    return f'O fluxo "{nome}" usa a gravação "{g["nome"]}", que não veio no arquivo nem existe neste PC.'
+            for f in usos_de_fluxos(dados["blocos"]):
+                if f.casefold() not in presentes:
+                    return f'O fluxo "{nome}" usa o fluxo "{f}", que não veio no arquivo nem existe neste PC.'
+        grafo = self._grafo_de_fluxos() | {n.casefold(): usos_de_fluxos(d["blocos"]) for n, d in pacote["fluxos"].items()}
+        for nome in pacote["fluxos"]:
+            if caminho := caminho_do_ciclo(grafo, nome):
+                return f"Um fluxo não pode conter a si mesmo, nem por outro fluxo: {caminho}."
 
     def _conflitos(self, pacote):
         return [
@@ -2189,6 +2248,8 @@ class App:
                 pacote = self._ler_pacote(caminho)
             except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, zlib.error, *ERROS_DE_LEITURA):
                 return {"erro": "Esse arquivo está danificado ou não é uma exportação deste app."}
+            if motivo := self._motivo_do_pacote(pacote):
+                return {"erro": motivo}
             if conflitos := self._conflitos(pacote):
                 self._importacao = pacote
                 return {"conflitos": conflitos}
@@ -2200,9 +2261,8 @@ class App:
             pacote, self._importacao = self._importacao, None
             if not pacote:
                 return {"erro": "Não há importação para confirmar."}
-            existentes = {a.stem for a in self._gravacoes.glob("*.json")} | set(pacote["gravacoes"])
-            if any(g["nome"] not in existentes for f in pacote["fluxos"].values() for g in gravacoes_de(f["blocos"])):
-                return {"erro": "Uma gravação usada pelos fluxos do arquivo não existe mais."}
+            if motivo := self._motivo_do_pacote(pacote):  # o que existia pode ter sumido enquanto o usuário decidia
+                return {"erro": motivo}
             return self._aplicar(pacote)
 
     def cancelar_importacao(self):
@@ -2850,9 +2910,9 @@ class App:
             raise RuntimeError(f'O fluxo "{nome}" não existe mais.') from None
         except ERROS_DE_LEITURA:
             raise RuntimeError(f'O fluxo "{nome}" está danificado.') from None
-        passos, aviso = self._abrir(nome, fluxo)
+        passos, aviso = self._abrir(nome, fluxo, ex.pilha)  # a reserva: o arquivo pode ter mudado depois da conferência do começo
         if aviso:
-            raise RuntimeError(f'No fluxo "{nome}": {aviso}')
+            raise ErroNoFluxo(aviso)  # o aviso já diz o fluxo
         registro, fora = self._registro, self._variaveis
         if registro:
             registro.fluxo(nome)
@@ -2860,10 +2920,10 @@ class App:
         self._variaveis = self._variaveis_de(fluxo.get("variaveis", []))
         try:
             return self._fila(passos, ex)
-        except Exception as erro:
-            if not getattr(erro, "no_fluxo", False):  # só o fluxo mais de dentro
-                erro.args, erro.no_fluxo = (f'No fluxo "{nome}": {erro}',), True
+        except ErroNoFluxo:  # só o fluxo mais de dentro
             raise
+        except Exception as erro:
+            raise ErroNoFluxo(f'No fluxo "{nome}": {erro}') from erro
         finally:
             ex.pilha.pop()
             self._variaveis = fora
@@ -3068,7 +3128,7 @@ class App:
             self._dispositivo.enviar({"tipo": "roda", "dy": 120 if bloco["direcao"] == "cima" else -120})
 
     def _acao_print(self, bloco, ex):
-        pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, self._nome_em_execucao)
+        pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, ex.pilha[-1])  # o fluxo que tem o bloco, como se rodasse sozinho
         pasta.mkdir(parents=True, exist_ok=True)
         # o valor de uma variável pode trazer / e : (data, hora) ou qualquer coisa (String): o nome preenchido é que vira arquivo
         nome = (PROIBIDO_EM_ARQUIVO.sub("-", self._com_valores(bloco["nome"]))[:100].rstrip(". ") or "print") if "nome" in bloco else self._dispositivo.hora().strftime("%Y-%m-%d %H-%M-%S")

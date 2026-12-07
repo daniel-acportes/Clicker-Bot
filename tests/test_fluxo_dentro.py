@@ -67,6 +67,23 @@ def test_salvar_recusa_o_ciclo_indireto_com_o_caminho(app):
     assert "A › C › B › A" in salvar(app, "A", [fluxo("C")], original="A")
 
 
+def test_salvar_renomeado_ve_o_ciclo_pelo_nome_antigo(app):
+    assert salvar(app, "B", [texto("b")]) is None
+    assert salvar(app, "A", [fluxo("B")]) is None
+    assert "B2 › A › B2" in salvar(app, "B2", [fluxo("A")], original="B")
+
+
+def test_a_lista_do_editor_responde_rapido_com_muitos_caminhos(app, tmp_path):
+    for n in range(20):  # 20 níveis em diamante: cada fluxo usa os dois do nível de baixo
+        for lado in "ab":
+            arquivo(tmp_path, f"{n}{lado}", [fluxo(f"{n + 1}a"), fluxo(f"{n + 1}b")] if n < 19 else [{"tipo": "texto", "texto": "x"}])
+    arquivo(tmp_path, "Solto", [{"tipo": "texto", "texto": "x"}])
+    comeco = time.monotonic()
+    assert len(app.fluxos_para_o_bloco("Solto")) == 40
+    assert [f["nome"] for f in app.fluxos_para_o_bloco("19a")] == ["19b", "Solto"]
+    assert time.monotonic() - comeco < 2
+
+
 def test_a_lista_do_editor_tira_o_proprio_fluxo_e_os_que_o_contem(app):
     for nome, blocos in [("A", [texto("a")]), ("B", [fluxo("A")]), ("C", [fluxo("B")]), ("D", [texto("d")])]:
         assert salvar(app, nome, blocos) is None
@@ -160,21 +177,85 @@ def motivo_do_erro(app):
     return execucao["motivo"]
 
 
-def test_o_fluxo_de_dentro_apagado_para_a_execucao_dizendo_qual(app, dispositivo, esperar_fim, tmp_path):
-    assert salvar(app, "B", [texto("b")]) is None
-    assert salvar(app, "A", [texto("a"), fluxo("B")]) is None
-    (tmp_path / "fluxos" / "B.json").unlink()
+def aviso_sem_enviar(app, dispositivo, notificadas):
+    """Executa "A" e devolve o único aviso: nada foi enviado nem foi para o histórico."""
+    notificadas()
     executar(app, dispositivo)
-    esperar_fim()
-    assert "B" in motivo_do_erro(app) and digitado(dispositivo) == "a"
+    avisos = [n[1] for n in notificadas() if n[0] == "aviso"]
+    assert len(avisos) == 1 and dispositivo.enviadas == [] and app.historico() == []
+    return avisos[0]
 
 
-def test_um_ciclo_vindo_de_arquivos_editados_fora_para_com_o_motivo(app, dispositivo, esperar_fim, tmp_path):
+def test_o_fluxo_de_dentro_apagado_avisa_antes_de_enviar(app, dispositivo, notificadas, tmp_path):
+    assert salvar(app, "C", [texto("c")]) is None
+    assert salvar(app, "B", [texto("b"), fluxo("C")]) is None
+    assert salvar(app, "A", [texto("a"), fluxo("B")]) is None
+    (tmp_path / "fluxos" / "C.json").unlink()
+    assert aviso_sem_enviar(app, dispositivo, notificadas) == 'No fluxo "B": O fluxo "C" não existe mais.'
+
+
+def test_um_ciclo_vindo_de_arquivos_editados_fora_avisa_antes_de_enviar(app, dispositivo, notificadas, tmp_path):
     arquivo(tmp_path, "A", [{"tipo": "texto", "texto": "a"}, fluxo("B")])
     arquivo(tmp_path, "B", [{"tipo": "texto", "texto": "b"}, fluxo("A")])
+    assert "A › B › A" in aviso_sem_enviar(app, dispositivo, notificadas)
+
+
+@pytest.mark.parametrize("problema", ["sumiu", "danificada", "resolucao"])
+def test_a_gravacao_de_um_fluxo_de_dentro_e_conferida_antes_de_enviar(app, criar, dispositivo, notificadas, tmp_path, problema):
+    assert salvar(app, "B", [{"tipo": "gravacao", "nome": "g", "velocidade": 1, "ciclos": 1}]) is None
+    assert salvar(app, "A", [texto("a"), repetir(fluxo("B"))]) is None
+    if problema == "sumiu":
+        (tmp_path / "gravacoes" / "g.json").unlink()
+    else:
+        criar("g", **({"etapas": "lixo"} if problema == "danificada" else {"resolucao": [800, 600]}))
+    aviso = aviso_sem_enviar(app, dispositivo, notificadas)
+    assert aviso.startswith('No fluxo "B": ') and '"g"' in aviso
+
+
+def test_o_fluxo_de_dentro_danificado_avisa_antes_de_enviar(app, dispositivo, notificadas, tmp_path):
+    assert salvar(app, "B", [texto("b")]) is None
+    assert salvar(app, "A", [texto("a"), fluxo("B")]) is None
+    (tmp_path / "fluxos" / "B.json").write_text("lixo", encoding="utf-8")
+    assert aviso_sem_enviar(app, dispositivo, notificadas) == 'O fluxo "B" está danificado.'
+
+
+def test_a_imagem_de_referencia_que_sumiu_avisa_com_motivo_claro(app, dispositivo, notificadas, tmp_path):
+    clicar = {"tipo": "clicar_em", "modo": "imagem", "x": 0, "y": 0, "largura": 9, "altura": 9, "referencia": "0123456789abcdef.png", "semelhanca": 95, "botao": "left", "duplo": False, "prazo": 0}
+    arquivo(tmp_path, "B", [clicar], resolucao=[1920, 1080])
+    arquivo(tmp_path, "A", [{"tipo": "texto", "texto": "a"}, fluxo("B")])
+    aviso = aviso_sem_enviar(app, dispositivo, notificadas)
+    assert aviso.startswith('No fluxo "B": ') and "imagem de referência" in aviso and "Errno" not in aviso
+
+
+def test_o_aviso_de_inicio_diz_a_resolucao_das_gravacoes_de_dentro(app, criar, dispositivo, notificadas, esperar_fim):
+    dispositivo.aceitos = [[1920, 1080], [1600, 900]]
+    criar("g", resolucao=[1600, 900], ajustes={"velocidade": 1, "ciclos": 1})
+    assert salvar(app, "B", [{"tipo": "gravacao", "nome": "g", "velocidade": 1, "ciclos": 1}]) is None
+    assert salvar(app, "A", [fluxo("B")]) is None
+    executar(app, dispositivo)
+    inicio = next(n for n in esperar_fim() if n[0] == "inicio")
+    assert "1600×900" in inicio[1]["aviso"]
+
+
+def test_um_erro_do_windows_dentro_do_fluxo_de_dentro_diz_o_fluxo(app, dispositivo, esperar_fim, monkeypatch):
+    def falha():
+        raise FileNotFoundError(2, "sumiu", "x.png")
+
+    monkeypatch.setattr(dispositivo, "executaveis_abertos", falha)
+    assert salvar(app, "B", [decisao([texto("E")], [texto("S")])]) is None
+    assert salvar(app, "A", [fluxo("B")]) is None
     executar(app, dispositivo)
     esperar_fim()
-    assert "A › B › A" in motivo_do_erro(app) and digitado(dispositivo) == "ab"
+    assert motivo_do_erro(app).startswith('No fluxo "B": ')
+
+
+def test_o_print_de_dentro_vai_para_a_pasta_do_fluxo_de_dentro(app, dispositivo, esperar_fim, tmp_path):
+    assert salvar(app, "B", [{"tipo": "print"}]) is None
+    assert salvar(app, "A", [fluxo("B")]) is None
+    executar(app, dispositivo)
+    esperar_fim()
+    [arquivo_] = dispositivo.prints
+    assert arquivo_.parent.name == "B"
 
 
 def test_um_erro_dentro_do_fluxo_de_dentro_diz_o_fluxo(app, dispositivo, esperar_fim):

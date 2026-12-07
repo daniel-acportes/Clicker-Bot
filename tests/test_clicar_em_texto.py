@@ -45,6 +45,13 @@ def test_clica_no_centro_das_palavras_achadas_sem_diferenciar_maiusculas_nem_esp
     assert [i["resultado"] for i in app.historico()] == ["terminou"]
 
 
+def test_palavra_do_ocr_so_de_espacos_nao_atrapalha(dispositivo, rodar, esperar_fim):  # noqa: F811
+    dispositivo.linhas[None] = [[("Salvar", 100, 10, 40, 20), (" ", 145, 10, 3, 20), ("como", 150, 12, 30, 20)]]
+    rodar(clicar("salvar como"), resolucao=None)
+    esperar_fim()
+    assert no_centro(dispositivo) == {(140, 21)}
+
+
 def test_com_varias_ocorrencias_clica_na_primeira_em_ordem_de_leitura(dispositivo, rodar, esperar_fim):  # noqa: F811
     dispositivo.linhas[None] = [[("Abrir", 10, 10, 40, 20)], [("Fechar", 10, 50, 40, 20), ("salvar", 60, 50, 40, 20), ("Salvar", 110, 50, 40, 20)], [("Salvar", 10, 90, 40, 20)]]
     rodar(clicar(), resolucao=None)

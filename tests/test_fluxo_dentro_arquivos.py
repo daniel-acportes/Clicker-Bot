@@ -156,3 +156,27 @@ def test_o_sim_com_outras_maiusculas_atualiza_os_blocos_fluxo_dos_que_ficaram(ap
     assert "conflitos" in app.importar()
     assert "importado" in app.confirmar_importacao()
     assert blocos_de(tmp_path, "Z") == [fluxo("B")]
+
+
+def test_importar_recusa_um_fluxo_que_contem_a_si_mesmo(app, pacote, tmp_path):
+    pacote({"A": doc([fluxo("A")])})
+    assert "A › A" in app.importar()["erro"]
+    assert not (tmp_path / "fluxos" / "A.json").exists()
+
+
+def test_importar_recusa_o_ciclo_entre_o_pacote_e_os_locais(app, pacote, tmp_path):
+    assert salvar(app, "A", [texto("a")]) is None
+    assert salvar(app, "B", [fluxo("A")]) is None
+    pacote({"A": doc([fluxo("B")])})
+    assert "A › B › A" in app.importar()["erro"]
+    assert blocos_de(tmp_path, "A") == [texto("a")]
+
+
+def test_confirmar_reconfere_os_fluxos_de_dentro(app, pacote, tmp_path):
+    assert salvar(app, "B", [texto("b")]) is None
+    assert salvar(app, "C", [texto("velho")]) is None
+    pacote({"A": doc([fluxo("B")]), "C": doc([texto("novo")])})
+    assert "conflitos" in app.importar()
+    assert app.excluir_fluxo("B") is None
+    assert "B" in app.confirmar_importacao()["erro"]
+    assert not (tmp_path / "fluxos" / "A.json").exists() and blocos_de(tmp_path, "C") == [texto("velho")]

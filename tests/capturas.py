@@ -74,6 +74,7 @@ EDITOR = {
     "editor-torre-acoes": None,
     "editor-acoes": "Fechamento do dia",
     "editor-clique": "Fechamento do dia",
+    "editor-clicar-em": None,
     "editor-torre-decisoes": None,
     "editor-decisao": "Fechamento do dia",
     "editor-decisao-ramo": "Fechamento do dia",
@@ -107,6 +108,10 @@ COM_ACOES = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 COM_CLIQUE = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.blocos.push(comId({ tipo: "clique", botao: "right", duplo: true, x: 640, y: 300 }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+COM_CLICAR_EM = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(comId({ tipo: "clicar_em", modo: "imagem", x: 100, y: 200, largura: 400, altura: 300, referencia: null, semelhanca: 95, botao: "left", duplo: false, prazo: 10 }));
       estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
 )
 COM_DECISAO = lambda pagina: pagina.evaluate(  # noqa: E731
@@ -149,6 +154,7 @@ EDITOR_TELAS = {
     "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
     "editor-acoes": [COM_ACOES, card("Teclas")],
     "editor-clique": [COM_CLIQUE, card("Clique")],
+    "editor-clicar-em": [COM_CLICAR_EM, card("Clicar em")],
     "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
     "editor-decisao": [COM_DECISAO, card("Decisão")],
     "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],

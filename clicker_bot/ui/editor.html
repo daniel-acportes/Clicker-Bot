@@ -47,7 +47,25 @@
       </div>
       <p class="dica">Com “Até avançar”, a gravação repete até você apertar o atalho de avançar.</p>
     </div>
-    <div data-tipo="clique" hidden>
+    <div data-tipo="clicar_em" hidden>
+      <span class="rotulo-campo">Procurar</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="procurar" value="texto" disabled><span class="icone" aria-hidden="true">text_fields</span>Procurar texto</label>
+        <label class="chip"><input type="radio" name="procurar" value="imagem" checked><span class="icone" aria-hidden="true">image</span>Procurar imagem</label>
+      </div>
+      <span class="rotulo-campo">Área de procura</span>
+      <output id="area-clicar" class="campo ponto-clique">Nenhuma área marcada</output>
+      <button type="button" id="marcar-area-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span>Marcar a área de procura</button>
+      <span class="rotulo-campo">Elemento</span>
+      <img id="miniatura-clicar" class="miniatura-referencia" alt="Print de referência do elemento" hidden>
+      <button type="button" id="tirar-print-clicar" class="botao escolher-teclas"><span class="icone" aria-hidden="true">screenshot_region</span><span class="rotulo-marcar">Tirar o print do elemento</span></button>
+      <label class="rotulo-campo" for="semelhanca-clicar">Semelhança mínima (%)</label>
+      <input type="number" id="semelhanca-clicar" class="campo" min="1" max="100" step="1" inputmode="numeric">
+      <label class="rotulo-campo" for="prazo-clicar">Prazo para achar (s)</label>
+      <input type="number" id="prazo-clicar" class="campo" min="0" max="3600" step="0.1">
+      <p class="dica">Procura o elemento em qualquer lugar da área, no máximo duas vezes por segundo, e clica no centro dele. Sem achar até o prazo, a execução para com erro; com prazo 0, procura uma vez. O atalho de avançar encerra a espera.</p>
+    </div>
+    <div data-tipo="clique clicar_em" hidden>
       <span class="rotulo-campo">Botão</span>
       <div class="campo-ciclos botoes-clique">
         <label class="chip"><input type="radio" name="botao" value="left"><span class="icone" aria-hidden="true">chevron_left</span>Esquerdo</label>
@@ -55,6 +73,8 @@
         <label class="chip"><input type="radio" name="botao" value="middle"><span class="icone" aria-hidden="true">adjust</span>Do meio</label>
       </div>
       <label class="chip chip-duplo"><input type="checkbox" id="duplo"><span class="icone" aria-hidden="true">ads_click</span>Clique duplo</label>
+    </div>
+    <div data-tipo="clique" hidden>
       <span class="rotulo-campo">Ponto</span>
       <output id="ponto-clique" class="campo ponto-clique">Nenhum ponto marcado</output>
       <button type="button" id="marcar-na-tela" class="botao escolher-teclas"><span class="icone" aria-hidden="true">my_location</span>Marcar na tela</button>

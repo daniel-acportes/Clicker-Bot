@@ -5,10 +5,11 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next", fluxo: "account_tree" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
+  clicar_em: { titulo: "Clicar em", oferta: "Clicar em", novo: () => ({ tipo: "clicar_em", modo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, botao: "left", duplo: false, prazo: 10 }) },
   teclas: { titulo: "Teclas", oferta: "Combinação de teclas", novo: () => ({ tipo: "teclas", atalho: null }) },
   texto: { titulo: "Digitar", oferta: "Digitar texto", novo: () => ({ tipo: "texto", texto: "" }) },
   esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
@@ -265,7 +266,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
   variaveis: estado.variaveis,
@@ -288,6 +289,7 @@ const numero = (n) => String(n).replace(".", ",");
 const BOTAO_DO_CLIQUE = { left: "esquerdo", right: "direito", middle: "do meio" };
 const RESUMOS = {
   clique: ({ botao, duplo, x, y }) => (x === null ? "Marque o ponto" : `Clique${duplo ? " duplo" : ""} ${BOTAO_DO_CLIQUE[botao]} em ${x}, ${y}`),
+  clicar_em: ({ referencia, x, y }) => (referencia && x !== null ? `Clicar na imagem na área em ${x}, ${y}` : "Marque a área e tire o print"),
   gravacao: ({ velocidade, ciclos }) => `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`,
   teclas: ({ atalho }) => atalho?.nome ?? "Escolha as teclas",
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
@@ -485,6 +487,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   for (const r of painel.querySelectorAll("[name=botao]")) r.checked = r.value === b.botao;
   $("#duplo").checked = b.duplo === true;
   mostrarPonto(b);
+  if (b.tipo === "clicar_em") mostrarClicarEm(b);
   $("#texto").value = b.texto ?? "";
   $("#nome-print").value = b.nome ?? "";
   $("#dica-proximo").textContent = b.tipo === "proximo" ? `Avança ${b.variavel} para o próximo valor da regra dela. Só este bloco muda a variável.` : "";
@@ -872,6 +875,41 @@ let buscaDaMarcacao = null;
 function mostrarPonto(b) {
   $("#ponto-clique").textContent = b.x === null || b.x === undefined ? "Nenhum ponto marcado" : `X ${b.x} · Y ${b.y}`;
 }
+
+function mostrarClicarEm(b) {
+  $("#area-clicar").textContent = b.x === null ? "Nenhuma área marcada" : `X ${b.x} · Y ${b.y} · ${b.largura}×${b.altura}`;
+  $("#tirar-print-clicar .rotulo-marcar").textContent = b.referencia ? "Tirar outro print" : "Tirar o print do elemento";
+  const miniatura = $("#miniatura-clicar");
+  miniatura.hidden = true;
+  if (b.referencia) api().imagem_da_referencia(b.referencia).then((url) => { if (url && selecionado === b.id && b.referencia) { miniatura.src = url; miniatura.hidden = false; } });
+  $("#semelhanca-clicar").value = b.semelhanca ?? "";
+  $("#prazo-clicar").value = b.prazo ?? "";
+}
+
+$("#marcar-area-clicar").onclick = () => marcarNaTela(false, (marcado) => {
+  const alvo = bloco(selecionado);
+  if (alvo?.tipo !== "clicar_em") return;
+  if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
+  [alvo.x, alvo.y, alvo.largura, alvo.altura] = marcado.area;
+  atualizarCartao(cartaoDe(alvo.id), alvo);
+  mostrarClicarEm(alvo);
+});
+$("#tirar-print-clicar").onclick = () => marcarNaTela(false, (marcado) => {
+  const alvo = bloco(selecionado);
+  if (alvo?.tipo !== "clicar_em") return;
+  alvo.referencia = marcado.referencia;
+  atualizarCartao(cartaoDe(alvo.id), alvo);
+  mostrarClicarEm(alvo);
+}, true);
+$("#semelhanca-clicar").oninput = () => {
+  const n = $("#semelhanca-clicar").value === "" ? NaN : Number($("#semelhanca-clicar").value);
+  if (Number.isInteger(n) && n >= 1 && n <= 100) ajustar({ semelhanca: n });
+};
+$("#prazo-clicar").oninput = () => {
+  const n = Math.round(Number($("#prazo-clicar").value) * 10) / 10;
+  if ($("#prazo-clicar").value !== "" && n >= 0 && n <= 3600) ajustar({ prazo: n });
+};
+for (const campo of [$("#semelhanca-clicar"), $("#prazo-clicar")]) campo.onblur = () => { campo.value = bloco(selecionado)?.[campo.id === "prazo-clicar" ? "prazo" : "semelhanca"] ?? ""; };
 
 /** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto).
  * `referencia`: só vale uma área, e o App tira o print dela (o nome vem em `referencia`). */

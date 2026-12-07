@@ -592,6 +592,74 @@ for (const r of painel.querySelectorAll("[name=destino-print]")) r.onchange = ()
   atualizarCartao(cartaoDe(b.id), b);
   mostrarDestinoDoPrint(b);
 };
+/* autocompletar de `{`: uma lista só, ligada aos campos que aceitam {nome} (não aos arrays: o salvar os recusaria) */
+const sugestoes = $("#sugestoes");
+let sugestao = { campo: null, de: 0, itens: [], ativo: 0 };
+function fecharSugestoes() {
+  sugestoes.classList.remove("aberta");
+  sugestao.campo?.setAttribute("aria-expanded", "false");
+  sugestao.campo?.removeAttribute("aria-activedescendant");
+  sugestao.campo = null;
+}
+function marcarSugestao(i) {
+  sugestao.ativo = (i + sugestao.itens.length) % sugestao.itens.length;
+  sugestoes.querySelectorAll("[role=option]").forEach((o, n) => o.setAttribute("aria-selected", n === sugestao.ativo));
+  const ativa = sugestoes.children[sugestao.ativo];
+  sugestao.campo.setAttribute("aria-activedescendant", ativa.id);
+  ativa.scrollIntoView({ block: "nearest" });
+}
+function inserirSugestao(nome) {
+  const { campo, de } = sugestao, fim = campo.selectionStart;
+  campo.focus();
+  campo.setRangeText(`{${nome}}`, de, fim, "end");
+  fecharSugestoes();
+  campo.dispatchEvent(new Event("input", { bubbles: true })); // o bloco recebe o texto como se tivesse sido digitado
+}
+function atualizarSugestoes(campo) {
+  const aberto = /\{([^{}]*)$/.exec(campo.value.slice(0, campo.selectionStart));
+  const itens = aberto ? estado.variaveis.filter((v) => !ehArray(v) && v.nome.toLowerCase().startsWith(aberto[1].toLowerCase())) : [];
+  if (!itens.length) return sugestao.campo === campo && fecharSugestoes();
+  Object.assign(sugestao, { campo, de: aberto.index, itens });
+  sugestoes.replaceChildren(...itens.map((v, i) => {
+    const o = document.createElement("li");
+    o.setAttribute("role", "option");
+    o.id = `sugestao-${i}`;
+    o.style.setProperty("--i", i);
+    o.innerHTML = '<span class="nome-sugestao"></span><span class="tipo-sugestao"></span>';
+    o.firstChild.textContent = v.nome;
+    o.lastChild.textContent = v.tipo;
+    o.onclick = () => inserirSugestao(v.nome);
+    return o;
+  }));
+  const r = campo.getBoundingClientRect();
+  Object.assign(sugestoes.style, { left: `${r.left}px`, top: `${r.bottom + 6}px`, width: `${r.width}px` });
+  campo.setAttribute("aria-expanded", "true");
+  sugestoes.classList.add("aberta");
+  marcarSugestao(0);
+}
+sugestoes.onmousedown = (evento) => evento.preventDefault(); // o clique não tira o foco do campo
+function ligarSugestoes(campo) {
+  campo.setAttribute("role", "combobox");
+  campo.setAttribute("aria-autocomplete", "list");
+  campo.setAttribute("aria-controls", "sugestoes");
+  campo.setAttribute("aria-expanded", "false");
+  campo.addEventListener("input", () => atualizarSugestoes(campo));
+  campo.addEventListener("click", () => atualizarSugestoes(campo));
+  campo.addEventListener("blur", () => sugestao.campo === campo && fecharSugestoes());
+  campo.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && atualizarSugestoes(campo));
+  campo.addEventListener("keydown", (e) => {
+    if (sugestao.campo !== campo) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") marcarSugestao(sugestao.ativo + (e.key === "ArrowDown" ? 1 : -1));
+    else if (e.key === "Enter" || e.key === "Tab") inserirSugestao(sugestao.itens[sugestao.ativo].nome);
+    else if (e.key === "Escape") fecharSugestoes();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+addEventListener("scroll", () => sugestao.campo && fecharSugestoes(), true);
+ligarSugestoes($("#texto"));
+ligarSugestoes($("#nome-print"));
 $("#nome-temporario").oninput = () => {
   const b = bloco(selecionado);
   if (b?.tipo !== "print" || b.temporario === undefined) return;
@@ -1624,7 +1692,7 @@ addEventListener("keydown", (evento) => {
 document.addEventListener("pointerdown", (evento) => {
   if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
-  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
+  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #sugestoes, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));

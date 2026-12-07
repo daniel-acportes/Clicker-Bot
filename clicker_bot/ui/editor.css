@@ -360,3 +360,27 @@ body[data-painel] #torre { right: 392px; }
 .recusa-variavel ul { margin: 0; padding-left: 20px; }
 #form-variavel .acoes-condicao .botao { height: 44px; }
 .painel .condicao .rotulo-campo select.campo, .painel .condicao .rotulo-campo input.campo { text-transform: none; letter-spacing: .02em; }
+
+/* lista de variáveis do autocompletar de `{`: vidro, cascata na entrada, saída mais curta */
+#sugestoes {
+  position: fixed; z-index: 7; margin: 0; padding: 6px; list-style: none; max-height: 240px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 4px; border-radius: 17px; box-sizing: border-box;
+  background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
+  border: 1px solid rgba(var(--ink-rgb), .16);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(var(--ink-rgb), .07);
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-6px);
+  transition: opacity .25s var(--ease-in-out), transform .25s var(--ease-in-out), visibility 0s .25s;
+}
+#sugestoes.aberta {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  transition: opacity .3s var(--ease-out), transform .5s var(--ease-spring), visibility 0s;
+}
+#sugestoes li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 12px; border-radius: 12px;
+  border: 1px solid transparent; color: var(--text-color); font-weight: 600; cursor: pointer;
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease;
+}
+#sugestoes.aberta li { animation: entrar .5s var(--ease-spring) backwards; animation-delay: calc(var(--i) * 45ms); }
+#sugestoes li[aria-selected="true"] { transform: translateY(-1px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+#sugestoes li:active { transform: scale(.97); transition-duration: .18s; }
+#sugestoes .tipo-sugestao { color: var(--terciary-color); font-weight: 500; font-size: .85em; }

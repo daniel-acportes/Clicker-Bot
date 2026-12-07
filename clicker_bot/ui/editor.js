@@ -95,14 +95,21 @@ const CONDICOES = {
   },
   imagem: {
     descricao: (c) => {
-      if (!c.referencia) return "imagem (marque a área)";
       const nao = c.negar ? "não " : "", onde = `≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}`;
+      if ("temporario" in c) return c.temporario && c.x !== null ? `imagem: área ${nao}igual ao print temporário '${c.temporario}' ${onde}` : "imagem (escolha o print temporário e marque a área)";
+      if (!c.referencia) return "imagem (marque a área)";
       return c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`;
     },
     titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
     html: () => {
-      const grupo = `modo-${proximaCondicao++}`;
+      const grupo = `modo-${proximaCondicao++}`, comparar = `comparar-${proximaCondicao++}`;
       return `<div class="campo-ciclos">
+          <span class="rotulo-campo">Comparar com</span>
+          <label class="chip"><input type="radio" name="${comparar}" value="referencia"><span class="icone" aria-hidden="true">image</span>Imagem de referência</label>
+          <label class="chip"><input type="radio" name="${comparar}" value="temporario"><span class="icone" aria-hidden="true">hourglass_empty</span>Print temporário</label>
+        </div>
+        <label class="rotulo-campo escolher-temporario">Print temporário<select class="campo print-temporario" aria-label="Print temporário"></select></label>
+        <div class="campo-ciclos modo-da-imagem">
           <label class="chip"><input type="radio" name="${grupo}" value="igual"><span class="icone" aria-hidden="true">crop_free</span>A área é igual</label>
           <label class="chip"><input type="radio" name="${grupo}" value="existe"><span class="icone" aria-hidden="true">image_search</span>Existe na área</label>
         </div>
@@ -112,24 +119,43 @@ const CONDICOES = {
       <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`;
     },
     ligar(div, c, mudou, b) {
-      const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia");
-      for (const r of div.querySelectorAll("[type=radio]")) {
+      const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia"), lista = div.querySelector(".print-temporario");
+      const temporario = "temporario" in c, marcada = temporario ? c.x !== null : c.referencia;
+      for (const r of div.querySelectorAll(".modo-da-imagem [type=radio]")) {
         r.checked = r.value === (c.modo ?? "igual"); // sem modo: o de antes da v4.1
         r.onchange = () => { c.modo = r.value; mudou(); };
       }
-      div.querySelector(".ponto-cor").textContent = c.referencia ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
-      div.querySelector(".rotulo-marcar").textContent = c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
-      if (c.referencia) {
+      for (const r of div.querySelectorAll("[name^=comparar-]")) {
+        r.checked = (r.value === "temporario") === temporario;
+        r.onchange = () => {
+          if ((r.value === "temporario") === ("temporario" in c)) return;
+          for (const k of ["referencia", "modo", "temporario"]) delete c[k];
+          Object.assign(c, { x: null, y: null, largura: null, altura: null }, r.value === "temporario" ? { temporario: null } : { referencia: null });
+          mudou();
+          mostrarDecisao(b);
+        };
+      }
+      div.querySelector(".modo-da-imagem").hidden = temporario; // com o print temporário só há "A área é igual"
+      div.querySelector(".escolher-temporario").hidden = !temporario;
+      const nomes = [...new Set(percorrer().filter((o) => o.tipo === "print" && o.temporario).map((o) => o.temporario))];
+      if (c.temporario && !nomes.includes(c.temporario)) nomes.push(c.temporario); // o App recusa ao salvar
+      lista.replaceChildren(new Option("Escolha o print temporário", ""), ...nomes.map((n) => new Option(n, n)));
+      lista.value = c.temporario ?? "";
+      lista.onchange = () => { c.temporario = lista.value || null; mudou(); };
+      div.querySelector(".ponto-cor").textContent = marcada ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
+      div.querySelector(".rotulo-marcar").textContent = temporario ? "Marcar a área" : c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
+      if (!temporario && c.referencia) {
         api().imagem_da_referencia(c.referencia).then((url) => { if (url) { miniatura.src = url; miniatura.hidden = false; } });
       }
       div.querySelector(".marcar-cor").onclick = () => marcarNaTela(false, (marcado) => {
         const alvo = bloco(b.id);
         if (!alvo?.condicoes.includes(c)) return;
+        if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
         [c.x, c.y, c.largura, c.altura] = marcado.area;
-        c.referencia = marcado.referencia;
+        if (!temporario) c.referencia = marcado.referencia;
         atualizarCartao(cartaoDe(alvo.id), alvo);
         if (selecionado === alvo.id) mostrarDecisao(alvo);
-      }, true);
+      }, !temporario);
       semelhanca.value = c.semelhanca ?? "";
       semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
     },
@@ -297,7 +323,7 @@ const RESUMOS = {
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
   esperar: ({ segundos }) => `Esperar ${numero(segundos)} s`,
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
-  print: ({ nome }) => (nome ? `Print guardado '${nome}'` : "Print guardado"),
+  print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
   fluxo: () => "Fluxo",
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
@@ -492,6 +518,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   if (b.tipo === "clicar_em") mostrarClicarEm(b);
   $("#texto").value = b.texto ?? "";
   $("#nome-print").value = b.nome ?? "";
+  mostrarDestinoDoPrint(b);
   $("#dica-proximo").textContent = b.tipo === "proximo" ? `Avança ${b.variavel} para o próximo valor da regra dela. Só este bloco muda a variável.` : "";
   $("#segundos").value = b.segundos ?? "";
   $("#cliques").value = b.cliques ?? "";
@@ -550,6 +577,27 @@ painel.querySelector(".fechar").onclick = () => selecionar(null);
 
 /* os campos das ações: o que não é um valor aceito não vale, e fica o último bom */
 $("#texto").oninput = () => ajustar({ texto: $("#texto").value });
+function mostrarDestinoDoPrint(b) {
+  const temporario = b.temporario !== undefined;
+  for (const r of painel.querySelectorAll("[name=destino-print]")) r.checked = (r.value === "temporario") === temporario;
+  $("#print-pasta").hidden = temporario;
+  $("#print-temporario").hidden = !temporario;
+  $("#nome-temporario").value = b.temporario ?? "";
+}
+for (const r of painel.querySelectorAll("[name=destino-print]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "print" || (b.temporario !== undefined) === (r.value === "temporario")) return;
+  delete b.nome, delete b.temporario;
+  if (r.value === "temporario") b.temporario = "";
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarDestinoDoPrint(b);
+};
+$("#nome-temporario").oninput = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "print" || b.temporario === undefined) return;
+  b.temporario = $("#nome-temporario").value;
+  atualizarCartao(cartaoDe(b.id), b);
+};
 $("#nome-print").oninput = () => {
   const b = bloco(selecionado);
   if (!b) return;

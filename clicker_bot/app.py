@@ -483,8 +483,9 @@ ACOES = {
     "esperar": (lambda r: r.keys() == {"segundos"} and numero_entre(r["segundos"], 0.1, 3600), "A espera vai de 0,1 a 3600 segundos."),
     "rolar": (lambda r: r.keys() == {"direcao", "cliques"} and r["direcao"] in ("cima", "baixo") and type(r["cliques"]) is int and 1 <= r["cliques"] <= 99, "A roda rola de 1 a 99 cliques, para cima ou para baixo."),
     "print": (
-        lambda r: r.keys() <= {"nome"} and ("nome" not in r or type(r["nome"]) is str and NOME_DE_PRINT.fullmatch(r["nome"]) is not None),
-        "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço.",
+        lambda r: r.keys() == {"temporario"} and nome_temporario_valido(r["temporario"])
+        or r.keys() <= {"nome"} and ("nome" not in r or type(r["nome"]) is str and NOME_DE_PRINT.fullmatch(r["nome"]) is not None),
+        "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço; o do print temporário, de 1 a 40 caracteres.",
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
     "fluxo": (lambda r: r.keys() == {"nome"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo"), "Escolha o fluxo a executar."),
@@ -510,13 +511,22 @@ REFERENCIA = re.compile(r"[0-9a-f]{16}\.png")  # o nome de uma imagem de referê
 TOLERANCIA_DA_IMAGEM = 10  # quanto cada canal de um pixel pode diferir da referência e ainda valer como igual
 
 
+def nome_temporario_valido(nome):
+    """O nome de um print temporário: um texto fixo de 1 a 40 caracteres, que não é só espaço."""
+    return type(nome) is str and len(nome) <= 40 and nome.strip() != ""
+
+
 def imagem_valida(r):
-    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo), a semelhança mínima
-    (1 a 100 %) e, opcional, o modo: "igual" (a área é igual à referência; o de sem modo) ou "existe" (a referência aparece em algum lugar dela)."""
+    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo) ou, no lugar dele, o nome de um
+    print temporário (só no modo "igual", sem `modo`), a semelhança mínima (1 a 100 %) e, opcional, o modo: "igual" (a área é igual à referência; o de sem modo)
+    ou "existe" (a referência aparece em algum lugar dela)."""
+    area = {"x", "y", "largura", "altura", "semelhanca"}
+    temporario = "temporario" in r
     return (
-        r.keys() - {"modo"} == {"x", "y", "largura", "altura", "referencia", "semelhanca"} and r.get("modo", "igual") in ("igual", "existe")
+        (r.keys() == area | {"temporario"} and nome_temporario_valido(r["temporario"]) if temporario
+         else r.keys() - {"modo"} == area | {"referencia"} and r.get("modo", "igual") in ("igual", "existe")
+         and type(r["referencia"]) is str and REFERENCIA.fullmatch(r["referencia"]) is not None)
         and coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0
-        and type(r["referencia"]) is str and REFERENCIA.fullmatch(r["referencia"]) is not None
         and type(r["semelhanca"]) is int and 1 <= r["semelhanca"] <= 100
     )
 
@@ -592,9 +602,10 @@ CONDICOES = {
     ),
     "imagem": (
         imagem_valida,
-        "Marque a área da imagem, tire o print de referência e informe a semelhança de 1 a 100%.",
+        "Marque a área da imagem, tire o print de referência (ou escolha o print temporário) e informe a semelhança de 1 a 100%.",
         lambda c: (
-            f"imagem {'não ' if c['negar'] else ''}existe na área (≥{c['semelhanca']}%) em {c['x']}, {c['y']}" if c.get("modo") == "existe"
+            f"área {'não ' if c['negar'] else ''}igual ao print temporário {c['temporario']} (≥{c['semelhanca']}%) em {c['x']}, {c['y']}" if "temporario" in c
+            else f"imagem {'não ' if c['negar'] else ''}existe na área (≥{c['semelhanca']}%) em {c['x']}, {c['y']}" if c.get("modo") == "existe"
             else f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}"
         ),
     ),
@@ -722,9 +733,23 @@ def com_ponto_de(blocos):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
+def recusa_dos_temporarios(blocos, caminho=(), tirados=None):
+    """A condição que compara com um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} da primeira, ou None."""
+    tirados = {b["temporario"] for b in blocos_de(blocos, "print") if "temporario" in b} if tirados is None else tirados
+    for i, b in enumerate(blocos):
+        aqui = [*caminho, i]
+        for c in b.get("condicoes", ()):
+            if c["tipo"] == "imagem" and c.get("temporario", "") not in tirados | {""}:
+                return {"motivo": f'Nenhuma ação "Print guardado" do fluxo tira o print temporário {c["temporario"]}.', "caminho": aqui}
+        for f in FILAS:
+            if recusa := recusa_dos_temporarios(b.get(f, ()), [*aqui, f], tirados):
+                return recusa
+    return None
+
+
 def referencias_de(blocos):
     """Os nomes das imagens de referência que as condições e os "Clicar em" da fila usam."""
-    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem"} | {b["referencia"] for b in blocos_de(blocos, "clicar_em") if b["modo"] == "imagem"}
+    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem" and "referencia" in c} | {b["referencia"] for b in blocos_de(blocos, "clicar_em") if b["modo"] == "imagem"}
 
 
 def tem_pontos(blocos):
@@ -976,6 +1001,9 @@ class App:
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
         self._fluxos = pasta / "fluxos"
+        self._temporarios = pasta / "prints_temporarios"  # os prints temporários da execução em curso
+        shutil.rmtree(self._temporarios, ignore_errors=True)  # sobra de uma execução que o app não terminou
+        self._prints, self._numeros = {}, count()  # nome -> arquivo, só do fluxo que está executando
         self._rascunho = pasta / "editor_imagens"  # as referências tiradas no editor que o fluxo ainda não salvou
         shutil.rmtree(self._rascunho, ignore_errors=True)  # sobra de um app que fechou com o editor aberto
         self._pontos = pasta / "pontos_de_parada"  # um arquivo por fluxo, longe de fluxos/ para não ser listado como fluxo
@@ -1793,6 +1821,8 @@ class App:
             return {"motivo": motivo}
         if condicao["tipo"] == "variavel":
             return {"motivo": "O valor de uma variável só existe durante a execução: não dá para testar agora."}
+        if condicao.get("temporario"):
+            return {"motivo": "O print temporário só existe durante a execução: não dá para testar agora."}
         with self._trava:
             if self._etapas is not None or self._execucao or self._marcando:
                 return {"motivo": "Não dá para testar durante uma gravação, execução ou marcação."}
@@ -1906,7 +1936,7 @@ class App:
             return f"Um fluxo não pode conter a si mesmo, nem por outro fluxo: {caminho}."
         if motivo := motivo_das_variaveis(variaveis):
             return motivo
-        if recusa := recusa_dos_usos(blocos, variaveis):
+        if recusa := recusa_dos_usos(blocos, variaveis) or recusa_dos_temporarios(blocos):
             return recusa
         if tem_pontos(blocos):
             if not resolucao_valida(resolucao):
@@ -2824,6 +2854,7 @@ class App:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
             resultado, motivo = "erro", str(erro)
         self._soltar(presas)
+        shutil.rmtree(self._temporarios, ignore_errors=True)
         if self._dispositivo.resolucao() != resolucao:  # terminou, parou, deu erro ou o app está fechando
             with suppress(Exception):
                 self._dispositivo.restaurar_resolucao()
@@ -2843,7 +2874,7 @@ class App:
         """`passos`: a fila de blocos de `com_dados`. Cada ciclo começa no fim previsto do anterior, sem acumular atraso.
         Com `tempo` (segundos), nenhum ciclo novo começa depois dele, contado do início pelo relógio do dispositivo.
         Com `ponto` (arquivo), ao começar cada bloco da fila guarda onde está; `comeco`: (bloco, repetição) por onde começar."""
-        self._variaveis = self._variaveis_de(variaveis)
+        self._variaveis, self._prints = self._variaveis_de(variaveis), {}
         inicio = self._dispositivo.agora()
         ex = SimpleNamespace(parar=parar, interromper=interromper, presas=presas, inicio=inicio, limite=tempo and inicio + tempo, avancou=False, ate=0, pilha=[self._nome_em_execucao] if self._em_fluxo else [])
         primeiro, repeticao_inicial = comeco
@@ -2913,11 +2944,11 @@ class App:
         passos, aviso = self._abrir(nome, fluxo, ex.pilha)  # a reserva: o arquivo pode ter mudado depois da conferência do começo
         if aviso:
             raise ErroNoFluxo(aviso)  # o aviso já diz o fluxo
-        registro, fora = self._registro, self._variaveis
+        registro, fora, prints_fora = self._registro, self._variaveis, self._prints
         if registro:
             registro.fluxo(nome)
         ex.pilha.append(nome)
-        self._variaveis = self._variaveis_de(fluxo.get("variaveis", []))
+        self._variaveis, self._prints = self._variaveis_de(fluxo.get("variaveis", [])), {}
         try:
             return self._fila(passos, ex)
         except ErroNoFluxo:  # só o fluxo mais de dentro
@@ -2926,7 +2957,9 @@ class App:
             raise ErroNoFluxo(f'No fluxo "{nome}": {erro}') from erro
         finally:
             ex.pilha.pop()
-            self._variaveis = fora
+            for foto in self._prints.values():
+                foto.unlink(missing_ok=True)
+            self._variaveis, self._prints = fora, prints_fora
             if registro:
                 registro.sair_do_fluxo()
             ex.inicio = self._dispositivo.agora()
@@ -3029,6 +3062,10 @@ class App:
         if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
             dispositivo.trocar_resolucao(*condicao["resolucao"])
         area = [condicao[k] for k in ("x", "y", "largura", "altura")]
+        if "temporario" in condicao:
+            if not (foto := self._prints.get(condicao["temporario"])):
+                raise RuntimeError(f"O print temporário {condicao['temporario']} ainda não foi tirado.")
+            return dispositivo.semelhanca_do_print(foto, area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
         if condicao.get("modo") == "existe":
             return dispositivo.procurar_imagem(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM, condicao["semelhanca"] / 100) is not None
         return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
@@ -3128,6 +3165,13 @@ class App:
             self._dispositivo.enviar({"tipo": "roda", "dy": 120 if bloco["direcao"] == "cima" else -120})
 
     def _acao_print(self, bloco, ex):
+        if "temporario" in bloco:  # a tela inteira, num arquivo da execução: o mesmo nome troca o anterior
+            if antigo := self._prints.pop(bloco["temporario"], None):
+                antigo.unlink(missing_ok=True)
+            self._temporarios.mkdir(parents=True, exist_ok=True)
+            self._dispositivo.guardar_print(foto := self._temporarios / f"{next(self._numeros)}.png")
+            self._prints[bloco["temporario"]] = foto
+            return
         pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, ex.pilha[-1])  # o fluxo que tem o bloco, como se rodasse sozinho
         pasta.mkdir(parents=True, exist_ok=True)
         # o valor de uma variável pode trazer / e : (data, hora) ou qualquer coisa (String): o nome preenchido é que vira arquivo

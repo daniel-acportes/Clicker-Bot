@@ -54,6 +54,7 @@ class DispositivoFalso:
         self.falhar_na_foto = False
         self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
         self.prints = []  # arquivos que `guardar_print` recebeu
+        self.telas_tiradas = {}  # arquivo de `guardar_print` -> cópia de `recortes` na hora: o que a tela mostrava em cada área
         self.imagem = b"png"  # o que `guardar_print` grava: a tela de agora, para marcar
         self.abertos = []  # nomes dos executáveis com janela aberta agora (minimizada ou não)
         self.falhar_ao_listar = False
@@ -111,6 +112,7 @@ class DispositivoFalso:
     def guardar_print(self, arquivo):
         self.prints.append(arquivo)
         arquivo.write_bytes(self.imagem)
+        self.telas_tiradas[arquivo] = dict(self.recortes)
         return [0, 0, *self.tela]
 
     def executaveis_abertos(self):
@@ -129,6 +131,11 @@ class DispositivoFalso:
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração dos bytes do arquivo que batem com os da tela de agora (um byte faz as vezes de um pixel)."""
         antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
+        return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
+
+    def semelhanca_do_print(self, arquivo, area, tolerancia):
+        """Como `semelhanca`, com o print de tela inteira `arquivo`: compara com o que a tela mostrava na área quando o print foi tirado."""
+        antes, agora = self.telas_tiradas[arquivo].get(tuple(area), b"tela"), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
     def procurar_imagem(self, arquivo, area, tolerancia, minimo):

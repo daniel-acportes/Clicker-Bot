@@ -148,9 +148,20 @@
       <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
     </div>
     <div data-tipo="print" hidden>
-      <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
-      <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
-      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="destino-print" value="pasta"><span class="icone" aria-hidden="true">folder</span>Guardar na pasta</label>
+        <label class="chip"><input type="radio" name="destino-print" value="temporario"><span class="icone" aria-hidden="true">hourglass_empty</span>Temporário</label>
+      </div>
+      <div id="print-pasta">
+        <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
+        <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
+        <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
+      </div>
+      <div id="print-temporario" hidden>
+        <label class="rotulo-campo" for="nome-temporario">Nome do print temporário</label>
+        <input type="text" id="nome-temporario" class="campo" maxlength="40" autocomplete="off" spellcheck="false">
+        <p class="dica">Fotografa a tela inteira só para comparar durante a execução: não vai para a pasta de prints nem para o histórico, e some quando o fluxo termina. Tirar outro com o mesmo nome troca o anterior. O nome é fixo, de 1 a 40 caracteres. Compare numa condição de imagem.</p>
+      </div>
     </div>
     <div data-tipo="fluxo" hidden>
       <p class="dica">Roda o fluxo escolhido uma vez, com as variáveis dele, e segue para o próximo bloco. Para repetir, ponha o bloco dentro de um laço.</p>

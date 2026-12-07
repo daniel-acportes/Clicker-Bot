@@ -88,13 +88,13 @@ def test_procura_numa_tela_inteira_em_menos_de_um_segundo(minimo):
     referencia[30:70, 20:80] = ruido(40, 60, semente=4)
     colar(tela, referencia, 1234, 567)
     procurar(tela, referencia, TOLERANCIA, minimo)  # aquece
-    inicio = time.perf_counter()
+    inicio = time.process_time()  # tempo de CPU: a busca usa um núcleo, e o relógio estourava com a suíte em paralelo
     achado = procurar(tela, referencia, TOLERANCIA, minimo)
-    assert time.perf_counter() - inicio < 1
+    assert time.process_time() - inicio < 1
     assert achado == (1234, 567, 1.0)
 
 
 def test_referencia_lisa_numa_tela_de_fundo_liso_acha_a_primeira_logo():
-    inicio = time.perf_counter()
+    inicio = time.process_time()
     assert procurar(tela_de_janelas(), np.full((100, 100, 3), 32, np.uint8), TOLERANCIA, 0.95) == (0, 0, 1.0)
-    assert time.perf_counter() - inicio < 2
+    assert time.process_time() - inicio < 2

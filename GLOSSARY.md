@@ -39,11 +39,11 @@ Uma peça do fluxo: uma gravação, outro fluxo, uma ação, uma decisão, um la
 _Avoid_: Nó, passo, item
 
 **Ação**:
-Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar ou tirar um print guardado.
+Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar, ou tirar um print guardado ou temporário.
 _Avoid_: Etapa (é o que se grava), comando
 
 **Condição**:
-Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência ou a contém em qualquer lugar, ou o valor de uma variável.
+Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência ou a contém em qualquer lugar, se uma área está igual à mesma área de um print temporário, ou o valor de uma variável.
 
 **Área**:
 Um retângulo marcado na tela, onde uma condição ou uma ação olha.
@@ -60,12 +60,23 @@ _Avoid_: Loop, while, ciclo (é a passagem por uma gravação)
 **Variável**:
 Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, progressivo, regressivo ou aleatório) e pode ser usado em condições, em textos digitados e no nome de prints.
 
+**Variável editável**:
+Uma variável que um fluxo de fora pode ajustar ao usar o fluxo dela como bloco, só nos valores da regra, nunca no nome, no tipo ou na regra.
+
+**Valor próprio**:
+O valor que um fluxo de fora dá a uma variável editável de um fluxo de dentro. Vale só quando esse bloco roda; o fluxo de dentro, aberto ou executado sozinho, continua com o valor dele.
+_Avoid_: Sobrescrita, override, herança
+
 **Próximo valor**:
 O bloco que faz uma variável passar ao valor seguinte da sua regra.
 
 **Print guardado**:
 Uma foto da tela tirada por uma ação, guardada numa pasta que o app nunca limpa, ao contrário das fotos do histórico.
 _Avoid_: Captura, screenshot
+
+**Print temporário**:
+Uma foto da tela inteira tirada por uma ação, com um nome, que só existe até o fim da execução do fluxo que a tirou e só serve para condições desse fluxo. Tirar outro com o mesmo nome troca o anterior.
+_Avoid_: Captura, print guardado (esse fica na pasta)
 
 **Avançar**:
 Encerrar a gravação atual de um fluxo e seguir para a próxima.

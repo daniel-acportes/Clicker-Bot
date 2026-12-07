@@ -90,6 +90,10 @@ EDITOR = {
     "editor-variavel-array": "Fechamento do dia",
     "editor-variavel-condicao": "Fechamento do dia",
     "editor-variavel-hora": "Fechamento do dia",
+    "editor-print-temporario": "Fechamento do dia",
+    "editor-condicao-print-temporario": "Fechamento do dia",
+    "editor-autocompletar": "Fechamento do dia",
+    "editor-fluxo-valores": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -152,6 +156,22 @@ COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 PAINEL_DE_VARIAVEIS = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="Variáveis").click())  # noqa: E731
 NOVA_VARIAVEL = lambda pagina: (PAINEL_DE_VARIAVEIS(pagina), pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Progressiva").check())  # noqa: E731
+COM_PRINT_TEMPORARIO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "print", temporario: "antes do envio" }), comId({ tipo: "decisao", juncao: "e",
+        condicoes: [{ tipo: "imagem", x: 100, y: 200, largura: 400, altura: 300, temporario: "antes do envio", semelhanca: 95, negar: true }], entao: [], senao: [] }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+AUTOCOMPLETAR = lambda pagina: (pagina.get_by_label("Texto", exact=True).click(), pagina.keyboard.press("End"), pagina.keyboard.type(" de {"))  # noqa: E731
+# o fluxo de dentro (ver `VALORES`) com valores próprios no bloco
+COM_VALORES = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "fluxo", nome: "Conferir estoque", valores: { cliente: { valor: "Loja Centro" }, quantidade: { minimo: 5, maximo: 20 } } }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+VALORES = [  # as variáveis do fluxo de dentro de "editor-fluxo-valores": duas editáveis e uma não
+    {"nome": "cliente", "tipo": "string", "regra": "fixo", "valor": "Maria", "editavel": True},
+    {"nome": "quantidade", "tipo": "int", "regra": "aleatorio", "minimo": 1, "maximo": 10, "editavel": True},
+    {"nome": "tentativas", "tipo": "int", "regra": "fixo", "valor": 3},
+]
 LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
 RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
 DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
@@ -179,6 +199,10 @@ EDITOR_TELAS = {
     "editor-variavel-array": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS, lambda pagina: (pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Lista").check()), ("#variavel-nome", "pares"), ("#v-itens", "2\n4\n6")],
     "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
     "editor-variavel-hora": [COM_VARIAVEIS, NOVA_VARIAVEL, lambda pagina: pagina.get_by_label("Tipo", exact=True).select_option("time"), ("#variavel-nome", "abertura")],
+    "editor-print-temporario": [COM_PRINT_TEMPORARIO, card("Print")],
+    "editor-condicao-print-temporario": [COM_PRINT_TEMPORARIO, card("Decisão")],
+    "editor-autocompletar": [COM_VARIAVEIS, card("Digitar"), AUTOCOMPLETAR],
+    "editor-fluxo-valores": [COM_VALORES, card("Conferir estoque")],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],
@@ -367,6 +391,8 @@ def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, c
         pagina.wait_for_selector("html[data-theme][data-pronto]")
     elif tela in TELAS_DO_EDITOR:  # a segunda janela: a página do editor, com o fluxo (ou vazia)
         item = lambda nome, velocidade, ciclos: {"nome": nome, "velocidade": velocidade, "ciclos": ciclos}  # noqa: E731
+        if tela == "editor-fluxo-valores":
+            assert salvar(app, "Conferir estoque", [{"tipo": "texto", "texto": "{cliente}"}], variaveis=VALORES) is None
         salvar(app, "Fechamento do dia", [item("Abrir planilha", 1, 1), item("Relatório", 2.5, 3), item("Baixar notas", 1, None), item("Abrir planilha", 0.5, 2)], "Fechamento do dia", "bolt")
         pagina = abrir_editor(EDITOR[tela], color_scheme=modo)
         pagina.wait_for_selector("html[data-theme]")

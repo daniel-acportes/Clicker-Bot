@@ -1,4 +1,4 @@
-"""Só a decisão dos atalhos: sem hooks e sem enviar nada ao Windows."""
+"""Sem hooks e sem enviar nada ao Windows: a decisão dos atalhos e o recorte do print temporário."""
 
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -144,3 +144,34 @@ def test_esperar_soltar_nao_trava_com_um_ctrl_que_a_execucao_soltou_e_o_usuario_
     enviar_ctrl(aparelho, windows, False)  # nenhum soltar do usuário chega ao app
     fio, _ = espera_em_segundo_plano(aparelho)
     assert solta_em(fio, 1)
+
+
+# ---- o recorte do print temporário ----
+
+
+def bitmap(largura, altura, vermelho=None):
+    """Um Bitmap branco, com o retângulo `vermelho` ([x, y, largura, altura]) pintado."""
+    import clr
+
+    clr.AddReference("System.Drawing")
+    from System.Drawing import Bitmap, Color
+
+    imagem = Bitmap(largura, altura)
+    for x in range(largura):
+        for y in range(altura):
+            dentro = vermelho and vermelho[0] <= x < vermelho[0] + vermelho[2] and vermelho[1] <= y < vermelho[1] + vermelho[3]
+            imagem.SetPixel(x, y, Color.Red if dentro else Color.White)
+    return imagem
+
+
+@pytest.mark.parametrize("origem", [(-10, -5), (0, 0)])
+def test_o_print_temporario_e_recortado_a_partir_da_origem_da_tela_virtual(monkeypatch, tmp_path, origem):
+    """Com um monitor à esquerda ou acima do principal, a tela virtual (e o print) começa em coordenadas negativas."""
+    area = [2, 3, 4, 4]
+    arquivo = tmp_path / "print.png"
+    imagem = bitmap(30, 20, [area[0] - origem[0], area[1] - origem[1], 4, 4])
+    imagem.Save(str(arquivo))
+    imagem.Dispose()
+    monkeypatch.setattr(modulo.user32, "GetSystemMetrics", lambda indice: {76: origem[0], 77: origem[1]}[indice], raising=False)
+    monkeypatch.setattr(modulo.Dispositivo, "_recorte", staticmethod(lambda a: bitmap(a[2], a[3], [0, 0, a[2], a[3]])))
+    assert modulo.Dispositivo().semelhanca_do_print(arquivo, area, 10) == 1.0

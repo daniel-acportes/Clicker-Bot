@@ -276,6 +276,7 @@ const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [], renomeadas: {} }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
+let selecao = new Set(); // a Seleção de vários blocos (a caixa do botão direito); com ela, `selecionado` é null e o painel fica fechado
 let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
 let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
@@ -368,8 +369,9 @@ function atualizarCartao(li, b) {
   const cartao = li.querySelector(".cartao");
   li.querySelector(".resumo-bloco").textContent = resumoDe(b);
   li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
-  cartao.toggleAttribute("data-selecionado", b.id === selecionado);
-  li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", b.id === selecionado);
+  const marcado = b.id === selecionado || selecao.has(b.id);
+  cartao.toggleAttribute("data-selecionado", marcado);
+  li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", marcado);
   const ausente = b.tipo === "gravacao" && !existentes.has(b.nome) || b.tipo === "fluxo" && !fluxosExistentes.has(b.nome);
   li.querySelector(".texto-ausente").textContent = b.tipo === "fluxo" ? "Esse fluxo não existe mais." : "Essa gravação não existe mais.";
   cartao.classList.toggle("ausente", ausente);
@@ -491,6 +493,7 @@ function desenhar(novos = []) {
 function selecionar(id, { abrirPainel = true } = {}) {
   cancelarEscolhaDeTeclas();
   selecionado = id;
+  selecao = new Set();
   ramoSelecionado = null;
   marcarRamos();
   for (const b of percorrer()) {
@@ -1302,7 +1305,7 @@ area.addEventListener("pointerdown", (evento) => {
 
 /* arrastar um cartão (§2.14): começa ao mover mais de 10px, Esc cancela, as bordas rolam a vista, o alvo ganha contorno tracejado.
    O alvo é "uma posição numa fila"; cada fila é um [data-fila] com o caminho dela na árvore: [] é a principal, [2, "entao"] um ramo. */
-let arrasto = null; // { li, id, x0, y0, x, y, mundo0, ativo, quadro, alvo }
+let arrasto = null; // { li, lis (os cartões que vão juntos), grupo (se leva a Seleção), id, x0, y0, x, y, mundo0, ativo, quadro, alvo }
 let acabouDeArrastar = false; // o clique que sobra do soltar não seleciona
 
 /** A lista de blocos de uma fila, a partir do caminho: pares (posição do bloco, nome do ramo). */
@@ -1315,7 +1318,8 @@ function listaDe(caminho) {
 fila.addEventListener("pointerdown", (evento) => {
   const li = evento.target.closest(".cartao")?.closest(".bloco"); // pegar pelo ramo ou pelas linhas não arrasta a decisão
   if (evento.button !== 0 || arrasto || !li || evento.target.closest(".mais-bloco")) return;
-  arrasto = { li, id: Number(li.dataset.id), x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
+  const id = Number(li.dataset.id), grupo = selecao.has(id);
+  arrasto = { li, lis: grupo ? [...topos()].map((b) => cartaoDe(b.id)) : [li], grupo, id, x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
   document.addEventListener("pointermove", moverArrasto);
   document.addEventListener("pointerup", soltarArrasto);
   document.addEventListener("pointercancel", soltarArrasto);
@@ -1328,32 +1332,32 @@ function moverArrasto(evento) {
     if (Math.hypot(arrasto.x - arrasto.x0, arrasto.y - arrasto.y0) <= 10) return;
     arrasto.ativo = true;
     fecharMenu();
-    arrasto.li.classList.add("arrastando");
+    for (const l of arrasto.lis) l.classList.add("arrastando");
     document.body.classList.add("arrastando-bloco");
-    arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+    arrasto.quadro = requestAnimationFrame(() => rolarNasBordas(arrasto, atualizarArrasto));
   }
   atualizarArrasto();
 }
 
 function atualizarArrasto() {
   const a = arrasto, [wx, wy] = paraOMundo(a.x, a.y);
-  a.li.style.translate = `${wx - a.mundo0[0]}px ${wy - a.mundo0[1]}px`;
+  for (const l of a.lis) l.style.translate = `${wx - a.mundo0[0]}px ${wy - a.mundo0[1]}px`;
   a.alvo = alvoDeSoltura(wx, wy);
   for (const f of document.querySelectorAll("[data-fila]")) f.classList.toggle("alvo-queda", f === a.alvo.fila);
   marcador.classList.toggle("visivel", Boolean(a.alvo.marca));
   if (a.alvo.marca) Object.assign(marcador.style, { left: `${a.alvo.marca.left}px`, width: `${a.alvo.marca.width}px`, top: `${a.alvo.marca.top}px` });
 }
 
-/** A fila mais perto do ponto (nunca uma de dentro do próprio cartão) e o índice onde o cartão entra nela (sem contar o próprio cartão). */
+/** A fila mais perto do ponto (nunca uma de dentro dos cartões arrastados) e o índice onde eles entram nela (sem contar eles). */
 function alvoDeSoltura(wx, wy) {
-  const filas = [...document.querySelectorAll("[data-fila]")].filter((f) => !arrasto.li.contains(f));
+  const filas = [...document.querySelectorAll("[data-fila]")].filter((f) => !arrasto.lis.some((l) => l.contains(f)));
   const distancia = (f) => {
     const [x, y] = naFila(f);
     return Math.hypot(Math.max(x - wx, 0, wx - x - f.offsetWidth), Math.max(y - wy, 0, wy - y - f.offsetHeight));
   };
   const el = filas.reduce((a, b) => (distancia(b) <= distancia(a) ? b : a)); // num empate vence a de dentro: vem depois no documento
   const [ex] = naFila(el);
-  const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => li !== arrasto.li);
+  const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => !arrasto.lis.includes(li));
   const topo = (li) => naFila(li)[1], fim = (li) => topo(li) + li.offsetHeight;
   const achado = cartoesDaFila.findIndex((li) => wy < topo(li) + li.offsetHeight / 2);
   const indice = achado < 0 ? cartoesDaFila.length : achado;
@@ -1364,22 +1368,22 @@ function alvoDeSoltura(wx, wy) {
   }
   const caminho = JSON.parse(el.dataset.fila);
   const atual = listaDe(caminho).findIndex((b) => b.id === arrasto.id);
-  return { fila: el, caminho, indice, marca, mudou: atual !== indice };
+  return { fila: el, caminho, indice, marca, mudou: arrasto.grupo || atual !== indice };
 }
 
-/** Perto da borda da área a vista anda sozinha (§2.14). */
-function rolarNasBordas() {
+/** Perto da borda da área a vista anda sozinha (§2.14), no arrastar de cartões e na caixa da seleção. `gesto`: { x, y, quadro }. */
+function rolarNasBordas(gesto, atualizar) {
   const r = area.getBoundingClientRect(), zona = 70;
   const empurrao = (v, a, b) => (v < a + zona ? (a + zona - v) : v > b - zona ? -(v - b + zona) : 0);
-  const dx = empurrao(arrasto.x, r.left, r.right), dy = empurrao(arrasto.y, r.top, r.bottom);
+  const dx = empurrao(gesto.x, r.left, r.right), dy = empurrao(gesto.y, r.top, r.bottom);
   if (dx || dy) {
     const passo = (d) => Math.sign(d) * Math.min(18, 3 + Math.abs(d) / 3);
     vista.x += passo(dx);
     vista.y += passo(dy);
     aplicarVista();
-    atualizarArrasto();
+    atualizar();
   }
-  arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+  gesto.quadro = requestAnimationFrame(() => rolarNasBordas(gesto, atualizar));
 }
 
 function soltarArrasto(evento, cancelar = false) {
@@ -1399,17 +1403,22 @@ function soltarArrasto(evento, cancelar = false) {
   for (const f of document.querySelectorAll("[data-fila]")) f.classList.remove("alvo-queda");
   const desfeito = cancelar || evento?.type === "pointercancel";
   if (!desfeito && a.alvo?.mudou) {
-    const destino = listaDe(a.alvo.caminho), { lista, indice } = achar(a.id); // o destino antes de tirar o cartão: o caminho conta posições
-    const [movido] = lista.splice(indice, 1);
-    destino.splice(a.alvo.indice, 0, movido);
-    a.li.classList.remove("arrastando");
-    desenhar(); // o FLIP parte de onde o cartão foi solto
+    const destino = listaDe(a.alvo.caminho), movidos = a.grupo ? [...topos()] : [bloco(a.id)]; // o destino antes de tirar os cartões: o caminho conta posições
+    for (const b of movidos) {
+      const { lista, indice } = achar(b.id);
+      lista.splice(indice, 1);
+    }
+    destino.splice(a.alvo.indice, 0, ...movidos);
+    for (const l of a.lis) l.classList.remove("arrastando");
+    desenhar(); // o FLIP parte de onde os cartões foram soltos
     return;
   }
-  const de = a.li.style.translate;
-  a.li.classList.remove("arrastando");
-  a.li.style.translate = "";
-  a.li.animate({ translate: [de, "0 0"] }, { duration: ms(400), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+  for (const l of a.lis) {
+    const de = l.style.translate;
+    l.classList.remove("arrastando");
+    l.style.translate = "";
+    l.animate({ translate: [de, "0 0"] }, { duration: ms(400), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+  }
 }
 
 fila.addEventListener("click", (evento) => {
@@ -1418,11 +1427,88 @@ fila.addEventListener("click", (evento) => {
   evento.preventDefault();
 }, true);
 document.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Escape" || !arrasto?.ativo) return;
+  if (evento.key !== "Escape" || !arrasto?.ativo && !caixa?.ativo) return;
   evento.preventDefault();
   evento.stopPropagation();
-  soltarArrasto(null, true);
+  if (arrasto) soltarArrasto(null, true);
+  else soltarCaixa(null, true);
 }, true);
+
+/* a caixa da Seleção: arrastar com o botão direito no fundo. Começa ao mover mais de 10px; toca um cartão, mesmo em parte, e ele entra;
+   Ctrl soma à seleção de antes; Esc cancela; as bordas rolam a vista. */
+const caixaSelecao = $("#caixa-selecao");
+let caixa = null; // { x0, y0, x, y (px da tela), mundo0 (o começo, preso ao quadro), base (a seleção somada), ids, ativo, quadro }
+/** Os ids marcados agora: a Seleção, ou o bloco selecionado sozinho. */
+const marcados = () => (selecao.size ? selecao : new Set(selecionado === null ? [] : [selecionado]));
+function marcarCartoes(ids) {
+  for (const li of fila.querySelectorAll(".bloco")) {
+    const sim = ids.has(Number(li.dataset.id));
+    li.querySelector(".cartao").toggleAttribute("data-selecionado", sim);
+    li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", sim);
+  }
+}
+/** Os blocos da Seleção que não estão dentro de outro selecionado, na ordem do fluxo: são eles que se movem e se apagam. */
+function* topos(lista = estado.blocos) {
+  for (const b of lista) {
+    if (selecao.has(b.id)) yield b;
+    else for (const f of FILAS) if (b[f]) yield* topos(b[f]);
+  }
+}
+
+area.addEventListener("contextmenu", (evento) => evento.preventDefault());
+area.addEventListener("pointerdown", (evento) => {
+  if (evento.button !== 2 || arrasto || caixa || evento.target.closest(".cartao")) return;
+  const base = evento.ctrlKey ? new Set(marcados()) : new Set();
+  caixa = { x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), base, ids: base, ativo: false };
+  document.addEventListener("pointermove", moverCaixa);
+  document.addEventListener("pointerup", soltarCaixa);
+  document.addEventListener("pointercancel", soltarCaixa);
+});
+
+function moverCaixa(evento) {
+  caixa.x = evento.clientX;
+  caixa.y = evento.clientY;
+  if (!caixa.ativo) {
+    if (Math.hypot(caixa.x - caixa.x0, caixa.y - caixa.y0) <= 10) return;
+    caixa.ativo = true;
+    fecharMenu();
+    caixaSelecao.classList.add("visivel");
+    caixa.quadro = requestAnimationFrame(() => rolarNasBordas(caixa, atualizarCaixa));
+  }
+  atualizarCaixa();
+}
+
+function atualizarCaixa() {
+  const c = caixa, r = area.getBoundingClientRect();
+  const ax = c.mundo0[0] * vista.z + vista.x + r.left, ay = c.mundo0[1] * vista.z + vista.y + r.top;
+  const esq = Math.min(ax, c.x), dir = Math.max(ax, c.x), topo = Math.min(ay, c.y), baixo = Math.max(ay, c.y);
+  Object.assign(caixaSelecao.style, { left: `${esq - r.left}px`, top: `${topo - r.top}px`, width: `${dir - esq}px`, height: `${baixo - topo}px` });
+  c.ids = new Set(c.base);
+  for (const li of fila.querySelectorAll(".bloco")) {
+    const k = li.querySelector(".cartao").getBoundingClientRect();
+    if (k.right >= esq && k.left <= dir && k.bottom >= topo && k.top <= baixo) c.ids.add(Number(li.dataset.id));
+  }
+  marcarCartoes(c.ids);
+}
+
+function soltarCaixa(evento, cancelar = false) {
+  const c = caixa;
+  caixa = null;
+  document.removeEventListener("pointermove", moverCaixa);
+  document.removeEventListener("pointerup", soltarCaixa);
+  document.removeEventListener("pointercancel", soltarCaixa);
+  if (!c.ativo) return;
+  cancelAnimationFrame(c.quadro);
+  caixaSelecao.classList.remove("visivel");
+  if (cancelar || evento?.type === "pointercancel") return marcarCartoes(marcados());
+  if (c.ids.size === 1) selecionar([...c.ids][0], { abrirPainel: !painel.inert });
+  else {
+    selecionar(null);
+    selecao = c.ids;
+    marcarCartoes(selecao);
+  }
+  $("#anuncio-selecao").textContent = c.ids.size ? `${c.ids.size} ${c.ids.size === 1 ? "bloco selecionado" : "blocos selecionados"}` : "Nenhum bloco selecionado";
+}
 
 /* adicionar, duplicar e apagar */
 function adicionar(modelo, { abrirPainel = false } = {}) {
@@ -1465,7 +1551,19 @@ async function apagar(id) {
   const achado = achar(id);
   if (!achado) return;
   achado.lista.splice(achado.indice, 1);
-  if (selecionado !== null && !bloco(selecionado) || ramoSelecionado && !bloco(ramoSelecionado.id)) selecionar(null); // o apagado, ou algo dentro dele, estava selecionado
+  if (selecionado !== null && !bloco(selecionado) || ramoSelecionado && !bloco(ramoSelecionado.id) || [...selecao].some((id) => !bloco(id))) selecionar(null); // o apagado, ou algo dentro dele, estava selecionado
+  desenhar();
+}
+
+/** Apaga a Seleção de uma vez, sem perguntar. */
+async function apagarSelecao() {
+  const apagados = [...topos()];
+  selecionar(null);
+  await Promise.all(apagados.map((b) => cartaoDe(b.id)?.animate({ opacity: [1, 0], transform: ["none", "scale(.9)"] }, { duration: ms(250), easing: "ease-in-out", fill: "forwards" }).finished));
+  for (const b of apagados) {
+    const achado = achar(b.id);
+    achado?.lista.splice(achado.indice, 1);
+  }
   desenhar();
 }
 
@@ -1767,15 +1865,16 @@ addEventListener("keydown", (evento) => {
     else if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
     else if (!painelVariaveis.inert) fecharVariaveis();
-    else if (selecionado !== null || ramoSelecionado) selecionar(null);
-  } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {
-    apagar(selecionado);
+    else if (selecionado !== null || ramoSelecionado || selecao.size) selecionar(null);
+  } else if (evento.key === "Delete" && (selecionado !== null || selecao.size) && !evento.target.closest("input, textarea, select, [contenteditable]")) {
+    if (selecao.size) apagarSelecao();
+    else apagar(selecionado);
   }
 });
 document.addEventListener("pointerdown", (evento) => {
   if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
-  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #sugestoes, #cabecalho, dialog, #aviso")) selecionar(null);
+  if (evento.button === 0 && (selecionado !== null || ramoSelecionado || selecao.size) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #sugestoes, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));

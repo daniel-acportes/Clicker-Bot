@@ -41,6 +41,13 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
   position: absolute; z-index: 5; height: 5px; border-radius: 999px; background: var(--primary-color); box-shadow: var(--glow-strong); pointer-events: none;
   opacity: 0; visibility: hidden; transition: opacity .25s var(--ease-in-out), visibility 0s .25s, top .2s var(--ease-out);
 }
+/* a caixa da seleção (botão direito no fundo): em px da tela, dentro do #area */
+#caixa-selecao {
+  position: absolute; z-index: 7; border: 2px dashed rgba(var(--ink-rgb), .55); border-radius: 12px; background: rgba(var(--ink-rgb), .04); pointer-events: none;
+  opacity: 0; visibility: hidden; transition: opacity .25s var(--ease-in-out), visibility 0s .25s;
+}
+#caixa-selecao.visivel { opacity: 1; visibility: visible; transition: opacity .2s var(--ease-out), visibility 0s; }
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #marcador-bloco.visivel { opacity: 1; visibility: visible; transition: opacity .3s var(--ease-out), visibility 0s, top .2s var(--ease-out); }
 .bloco.arrastando { z-index: 6; }
 .bloco.arrastando .cartao {

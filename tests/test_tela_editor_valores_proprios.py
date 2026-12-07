@@ -140,3 +140,18 @@ def test_valor_proprio_invalido_recusa_o_salvar_dizendo_o_bloco_e_a_variavel(abr
     expect(pagina.locator("#aviso")).to_have_class("perigo")
     expect(pagina.locator(".cartao.recusado")).to_have_count(1)
     assert fluxo_salvo(tmp_path, "A")["blocos"] == [{"tipo": "fluxo", "nome": "B"}]
+
+
+def test_renomear_a_variavel_no_editor_leva_o_valor_proprio_dos_outros_fluxos(abrir_editor, app, tmp_path):
+    preparar(app, editavel(fixa("n", 5)), valores={"n": {"valor": 9}})
+    pagina = pronto(abrir_editor("B"), "B")
+    abrir_variaveis(pagina)
+    p = painel(pagina)
+    for antigo, novo in (("n", "x"), ("x", "m")):  # renomear de novo segue o nome de quando abriu
+        p.get_by_role("button", name=f"Editar {antigo}").click()
+        p.get_by_label("Nome da variável").fill(novo)
+        p.get_by_role("button", name="Salvar variável").click()
+        expect(p.locator(".variavel").first).to_contain_text(novo)
+    menu_do_editor(pagina, "Salvar")
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert fluxo_salvo(tmp_path, "A")["blocos"] == [com_valores("B", m={"valor": 9})]

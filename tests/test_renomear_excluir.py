@@ -218,3 +218,20 @@ def test_fluxo_que_nao_abre_ao_renomear_tambem_e_avisado(app, criar, criar_fluxo
     notificadas()
     assert app.renomear("a", "z") is None
     assert [e for e, d in notificadas() if "Preso" in d] == ["aviso"]
+
+
+def test_salvar_um_fluxo_sem_renomear_nao_avisa_de_outro_que_nao_abre(app, criar, criar_fluxo, notificadas, monkeypatch):
+    criar("a")
+    criar_fluxo("Livre", gravacoes=("a",))
+    criar_fluxo("Preso", gravacoes=("a",))
+    ler = clicker_bot_app.ler_fluxo
+
+    def em_uso(arquivo):
+        if arquivo.stem == "Preso":
+            raise PermissionError("em uso")
+        return ler(arquivo)
+
+    monkeypatch.setattr(clicker_bot_app, "ler_fluxo", em_uso)
+    notificadas()
+    assert app.salvar_fluxo("Livre", [{"tipo": "gravacao", "nome": "a", "velocidade": 1, "ciclos": 1}], "Livre") is None
+    assert [e for e, d in notificadas() if e == "aviso"] == []

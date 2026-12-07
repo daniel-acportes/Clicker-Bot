@@ -797,7 +797,7 @@ def recusa_dos_temporarios(blocos, caminho=(), tirados=None):
         aqui = [*caminho, i]
         for c in b.get("condicoes", ()):
             if c["tipo"] == "imagem" and c.get("temporario", "") not in tirados | {""}:
-                return {"motivo": f'Nenhuma ação "Print guardado" do fluxo tira o print temporário {c["temporario"]}.', "caminho": aqui}
+                return {"motivo": f'Nenhuma ação "Print temporário" do fluxo tira o print temporário {c["temporario"]}.', "caminho": aqui}
         for f in FILAS:
             if recusa := recusa_dos_temporarios(b.get(f, ()), [*aqui, f], tirados):
                 return recusa
@@ -868,7 +868,7 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
 
     return [
         b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
-        else b | {"resolucao": resolucao} if b["tipo"] == "clique"
+        else b | {"resolucao": resolucao} if b["tipo"] == "clique" or b["tipo"] == "print" and "temporario" in b and resolucao
         else ponto(b) if b["tipo"] == "clicar_em"
         else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else {})
         for b in blocos
@@ -1752,7 +1752,8 @@ class App:
             try:
                 fluxo = ler_fluxo(arquivo)
             except OSError:  # em uso por outro programa: pode ter ficado com o nome antigo
-                falharam.append(arquivo.stem)
+                if variaveis is None or nome != novo:  # salvar sem renomear não precisa mexer em quem não dá para ler
+                    falharam.append(arquivo.stem)
                 continue
             except ERROS_DE_LEITURA:  # o danificado já é avisado em listar_fluxos
                 continue
@@ -3044,7 +3045,7 @@ class App:
         finally:
             ex.pilha.pop()
             for foto in self._prints.values():
-                foto.unlink(missing_ok=True)
+                foto[0].unlink(missing_ok=True)
             self._variaveis, self._prints = fora, prints_fora
             if registro:
                 registro.sair_do_fluxo()
@@ -3151,7 +3152,7 @@ class App:
         if "temporario" in condicao:
             if not (foto := self._prints.get(condicao["temporario"])):
                 raise RuntimeError(f"O print temporário {condicao['temporario']} ainda não foi tirado.")
-            return dispositivo.semelhanca_do_print(foto, area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
+            return dispositivo.semelhanca_do_print(foto[0], area, TOLERANCIA_DA_IMAGEM, foto[1]) >= condicao["semelhanca"] / 100
         if condicao.get("modo") == "existe":
             return dispositivo.procurar_imagem(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM, condicao["semelhanca"] / 100) is not None
         return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
@@ -3253,10 +3254,11 @@ class App:
     def _acao_print(self, bloco, ex):
         if "temporario" in bloco:  # a tela inteira, num arquivo da execução: o mesmo nome troca o anterior
             if antigo := self._prints.pop(bloco["temporario"], None):
-                antigo.unlink(missing_ok=True)
+                antigo[0].unlink(missing_ok=True)
             self._temporarios.mkdir(parents=True, exist_ok=True)
-            self._dispositivo.guardar_print(foto := self._temporarios / f"{next(self._numeros)}.png")
-            self._prints[bloco["temporario"]] = foto
+            if "resolucao" in bloco and bloco["resolucao"] != self._dispositivo.resolucao():  # a mesma que a condição vai usar
+                self._dispositivo.trocar_resolucao(*bloco["resolucao"])
+            self._prints[bloco["temporario"]] = (foto := self._temporarios / f"{next(self._numeros)}.png"), self._dispositivo.guardar_print(foto)
             return
         pasta = (self._documentos or self._dispositivo.documentos()).joinpath(*PRINTS, ex.pilha[-1])  # o fluxo que tem o bloco, como se rodasse sozinho
         pasta.mkdir(parents=True, exist_ok=True)

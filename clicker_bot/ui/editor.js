@@ -584,6 +584,7 @@ function mostrarDestinoDoPrint(b) {
   $("#print-pasta").hidden = temporario;
   $("#print-temporario").hidden = !temporario;
   $("#nome-temporario").value = b.temporario ?? "";
+  $("#nome-print").value = b.nome ?? "";
 }
 for (const r of painel.querySelectorAll("[name=destino-print]")) r.onchange = () => {
   const b = bloco(selecionado);
@@ -922,7 +923,7 @@ function fecharFormulario() {
 const lerTexto = (bruto, campo, tipo) => {
   if (campo === "passo" || ehNumero(tipo)) {
     const t = bruto.trim().replace(",", ".");
-    return t === "" ? null : Number(t);
+    return t === "" ? null : isNaN(t) ? t : Number(t); // o que não é número segue como texto, para o app recusar com o motivo
   }
   return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
 };
@@ -939,6 +940,13 @@ async function mostrarValoresProprios(b) {
   const vez = ++vezDosValores, raiz = $("#valores-proprios");
   const editaveis = await api().variaveis_editaveis(b.nome);
   if (vez !== vezDosValores) return;
+  const nomes = new Set(editaveis.map((v) => v.nome.toLowerCase()));
+  const sobraram = Object.keys(b.valores ?? {}).filter((n) => !nomes.has(n.toLowerCase()));
+  if (sobraram.length) { // de variável que sumiu ou deixou de ser editável: o salvar as recusaria para sempre
+    for (const n of sobraram) delete b.valores[n];
+    if (!Object.keys(b.valores).length) delete b.valores;
+    atualizarCartao(cartaoDe(b.id), b);
+  }
   if (!editaveis.length) {
     raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem variáveis editáveis." }));
     return;
@@ -947,6 +955,7 @@ async function mostrarValoresProprios(b) {
 }
 
 function secaoDoValorProprio(b, v, indice) {
+  const id = b.id;
   const proprio = b.valores?.[v.nome], campos = v.regra === "lista" ? ["itens"] : CAMPOS_DA_REGRA[v.regra];
   const secao = document.createElement("section");
   secao.className = "valor-proprio";
@@ -978,6 +987,8 @@ function secaoDoValorProprio(b, v, indice) {
   const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
   marcar(proprio ? "proprio" : "fluxo");
   const guardar = (campos_alterados) => {
+    const b = bloco(id); // o do editor de agora: renomear uma variável troca `estado.blocos`
+    if (!b) return;
     const valores = { ...b.valores };
     if (campos_alterados && Object.keys(campos_alterados).length) valores[v.nome] = campos_alterados;
     else delete valores[v.nome];

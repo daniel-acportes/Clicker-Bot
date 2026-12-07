@@ -47,8 +47,9 @@ def muda_depois_do_print(dispositivo):
     tirar = dispositivo.guardar_print
 
     def guardar(arquivo_):
-        tirar(arquivo_)
+        area = tirar(arquivo_)
         dispositivo.recortes[tuple(AREA)] = MUDOU
+        return area
 
     dispositivo.guardar_print = guardar
 
@@ -122,7 +123,7 @@ def test_a_semelhanca_minima_vale(rodar, dispositivo, esperar_fim, muda_depois_d
     dispositivo.recortes[tuple(AREA)] = b"tela"
     # a tela de agora tem 3 de 5 bytes iguais ao print ("tela" x "telas"): 60%
     tirar = dispositivo.guardar_print
-    dispositivo.guardar_print = lambda a: (tirar(a), dispositivo.recortes.__setitem__(tuple(AREA), b"tel!!"))[0]
+    dispositivo.guardar_print = lambda a: (area := tirar(a), dispositivo.recortes.__setitem__(tuple(AREA), b"tel!!"), area)[2]
     assert decidir(rodar, dispositivo, esperar_fim, comparar(semelhanca=60)) == "E"
 
 
@@ -142,8 +143,9 @@ def test_o_print_dura_entre_as_repeticoes_da_execucao(app, dispositivo, esperar_
     tirar = dispositivo.guardar_print
 
     def guardar(arquivo_):
-        tirar(arquivo_)
+        area = tirar(arquivo_)
         dispositivo.abertos = ["notepad.exe"]  # da segunda repetição em diante
+        return area
 
     dispositivo.guardar_print = guardar
     assert salvar(app, "f", [{"tipo": "decisao", "juncao": "e", "condicoes": [aberto()], "entao": [decisao(comparar(), "E", "S")], "senao": [print_()]}], resolucao=ATUAL) is None
@@ -161,6 +163,27 @@ def test_a_condicao_respeita_a_resolucao_do_fluxo(app, dispositivo, esperar_fim)
     dispositivo.ao_atalho("executar")
     esperar_fim()
     assert [t[0] for t in dispositivo.trocas] == [MENOR, "restaurar"] and digitado(dispositivo) == "E"
+
+
+def test_o_print_e_tirado_na_resolucao_da_condicao(app, dispositivo, esperar_fim):
+    dispositivo.aceitos = [ATUAL, MENOR]
+    tirar, tamanhos = dispositivo.guardar_print, []
+    dispositivo.guardar_print = lambda a: (tamanhos.append(list(dispositivo.tela)), tirar(a))[1]
+    assert salvar(app, "f", [print_(), decisao(comparar(), "E", "S")], resolucao=MENOR) is None
+    app.selecionar_fluxo("f")
+    dispositivo.ao_atalho("executar")
+    esperar_fim()
+    assert tamanhos == [MENOR]
+
+
+def test_a_condicao_recorta_com_a_area_que_o_print_devolveu(rodar, dispositivo, esperar_fim):
+    tirar, comparar_com = dispositivo.guardar_print, dispositivo.semelhanca_do_print
+    dispositivo.guardar_print = lambda a: (tirar(a), [-10, -5, 30, 20])[1]
+    recebidas = []
+    dispositivo.semelhanca_do_print = lambda *a: (recebidas.append(a[3:]), comparar_com(*a[:3]))[1]
+    rodar(print_(), decisao(comparar(), "E", "S"))
+    esperar_fim()
+    assert recebidas == [([-10, -5, 30, 20],)]
 
 
 # ---- os fluxos de dentro ----
@@ -221,7 +244,7 @@ def test_salva_a_condicao_com_o_print_tirado_no_mesmo_fluxo(app, tmp_path):
 
 def test_salvar_recusa_o_print_que_nenhuma_acao_do_fluxo_tira_com_o_motivo(app, tmp_path):
     recusa = salvar(app, "f", [print_("a"), decisao(comparar("b"))], resolucao=ATUAL)
-    assert recusa["caminho"] == [1] and "b" in recusa["motivo"] and not (tmp_path / "fluxos" / "f.json").exists()
+    assert recusa["caminho"] == [1] and recusa["motivo"].startswith('Nenhuma ação "Print temporário"') and "b" in recusa["motivo"] and not (tmp_path / "fluxos" / "f.json").exists()
 
 
 def test_o_print_tirado_so_no_fluxo_de_dentro_nao_vale(app):

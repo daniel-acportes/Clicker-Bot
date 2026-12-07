@@ -133,7 +133,7 @@ class DispositivoFalso:
         antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
-    def semelhanca_do_print(self, arquivo, area, tolerancia):
+    def semelhanca_do_print(self, arquivo, area, tolerancia, tirado=None):
         """Como `semelhanca`, com o print de tela inteira `arquivo`: compara com o que a tela mostrava na área quando o print foi tirado."""
         antes, agora = self.telas_tiradas[arquivo].get(tuple(area), b"tela"), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))

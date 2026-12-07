@@ -174,4 +174,4 @@ def test_o_print_temporario_e_recortado_a_partir_da_origem_da_tela_virtual(monke
     imagem.Dispose()
     monkeypatch.setattr(modulo.user32, "GetSystemMetrics", lambda indice: {76: origem[0], 77: origem[1]}[indice], raising=False)
     monkeypatch.setattr(modulo.Dispositivo, "_recorte", staticmethod(lambda a: bitmap(a[2], a[3], [0, 0, a[2], a[3]])))
-    assert modulo.Dispositivo().semelhanca_do_print(arquivo, area, 10) == 1.0
+    assert modulo.Dispositivo().semelhanca_do_print(arquivo, area, 10, [*origem, 30, 20]) == 1.0

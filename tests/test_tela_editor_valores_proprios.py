@@ -155,3 +155,32 @@ def test_renomear_a_variavel_no_editor_leva_o_valor_proprio_dos_outros_fluxos(ab
     menu_do_editor(pagina, "Salvar")
     expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
     assert fluxo_salvo(tmp_path, "A")["blocos"] == [com_valores("B", m={"valor": 9})]
+
+
+def test_valor_proprio_de_variavel_que_sumiu_sai_do_bloco_e_nao_trava_o_salvar(abrir_editor, app, tmp_path):
+    preparar(app, editavel(fixa("e", 7)))
+    pagina = pronto(abrir_editor("A"), "A")
+    pagina.evaluate('estado.blocos[0].valores = { fantasma: { valor: 1 } }')
+    abrir_bloco(pagina)
+    expect(cartao(pagina, "B").locator(".resumo-bloco")).to_have_text("Fluxo")
+    menu_do_editor(pagina, "Salvar")
+    expect(pagina.locator("#aviso")).to_contain_text("Fluxo salvo")
+    assert fluxo_salvo(tmp_path, "A")["blocos"] == [{"tipo": "fluxo", "nome": "B"}]
+
+
+def test_valor_proprio_numerico_com_texto_invalido_e_recusado_com_o_motivo_do_texto(abrir_editor, app):
+    preparar(app, editavel(fixa("e", 7)))
+    pagina = pronto(abrir_editor("A"), "A")
+    abrir_bloco(pagina)
+    secao(pagina, "e").get_by_role("radio", name="Valor próprio").check()
+    secao(pagina, "e").get_by_label("Valor", exact=True).fill("abc")
+    assert pagina.evaluate("estado.blocos[0].valores.e.valor") == "abc"
+
+
+def test_editar_o_valor_proprio_depois_de_renomear_a_variavel_vai_para_o_bloco_de_agora(abrir_editor, app, tmp_path):
+    preparar(app, editavel(fixa("n", 5)), valores={"n": {"valor": 9}})
+    pagina = pronto(abrir_editor("A"), "A")
+    abrir_bloco(pagina)
+    pagina.evaluate("""async () => { estado.blocos = await api().renomear_variavel(estado.blocos, "n", "n"); }""")
+    secao(pagina, "n").get_by_label("Valor", exact=True).fill("11")
+    assert pagina.evaluate("estado.blocos[0].valores.n.valor") == 11

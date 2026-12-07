@@ -125,3 +125,13 @@ def test_voltar_para_a_referencia_tira_o_print_temporario(abrir_editor):
     expect(painel.get_by_role("radio", name="A área é igual")).to_be_visible()
     expect(painel.get_by_role("button", name=re.compile("print"))).to_be_visible()
     assert "temporário" not in resumos(pagina)[1]
+
+
+def test_voltar_para_guardar_na_pasta_limpa_o_campo_do_nome(abrir_editor):
+    pagina = pronto(abrir_editor())
+    adicionar_acao(pagina, "Print guardado")
+    pagina.locator("#fila .resumo-bloco").click()
+    pagina.get_by_label("Nome do arquivo (opcional)").fill("antigo")
+    pagina.get_by_role("radio", name="Temporário").check()
+    pagina.get_by_role("radio", name="Guardar na pasta").check()
+    expect(pagina.get_by_label("Nome do arquivo (opcional)")).to_have_value("")

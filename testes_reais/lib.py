@@ -6,6 +6,7 @@ u=ctypes.windll.user32
 S=os.path.dirname(os.path.abspath(__file__))
 SAIDA=tempfile.mkdtemp()
 sys.path.insert(0,os.path.dirname(S))
+sys.stdout.reconfigure(errors="replace"); sys.stderr.reconfigure(errors="replace")  # no terminal em cp1252, um "≥" derrubava o print
 class LII(ctypes.Structure): _fields_=[('cb',w.UINT),('t',w.DWORD)]
 def ocioso():
     l=LII(8); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount()-l.t)&0xFFFFFFFF)/1000

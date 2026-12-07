@@ -1279,13 +1279,12 @@ def test_gravar_entra_e_sai_animado(abrir):
     pagina = abrir()
     gravar = pagina.locator("#gravar")
     expect(gravar).to_have_css("opacity", "1")
+    meio = "() => { const o = +getComputedStyle(document.querySelector('#gravar')).opacity; return 0 < o && o < 1 }"
     aba(pagina, "Fluxos").click()
-    pagina.wait_for_timeout(60)
-    assert 0 < float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda saindo
+    pagina.wait_for_function(meio, polling="raf")  # ainda saindo; espera fixa falhava com o navegador frio
     expect(gravar).to_be_hidden()
     aba(pagina, "Gravações").click()
-    pagina.wait_for_timeout(60)
-    assert float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda entrando
+    pagina.wait_for_function(meio, polling="raf")  # ainda entrando
     expect(gravar).to_have_css("opacity", "1")
 
 

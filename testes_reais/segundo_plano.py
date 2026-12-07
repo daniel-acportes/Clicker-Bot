@@ -52,7 +52,7 @@ def teste():
         jan.evaluate_js("document.querySelector('#nomear').close('ok')"); app.descartar(); fechar()
         dados.update(resolucao=app._dispositivo.resolucao(),duracao=30,etapas=[dict(tempo=.1,tipo='tecla',vk=0xA2,scan=0x1D,estendida=False,pressionar=True)]); (pasta/'gravacoes'/'um.json').write_text(json.dumps(dados),encoding='utf8')
         lib.toque(F9); time.sleep(1); confere('Ctrl preso pela execucao',bool(lib.u.GetAsyncKeyState(lib.CTRL)&0x8000))
-        m.icone.ContextMenuStrip.Items[1].PerformClick(); [time.sleep(.1) for _ in range(100) if lib.u.IsWindow(h)]; confere('Sair para a execucao, solta o Ctrl e fecha',not lib.u.GetAsyncKeyState(lib.CTRL)&0x8000 and not lib.u.IsWindow(h),'Ctrl',bool(lib.u.GetAsyncKeyState(lib.CTRL)&0x8000),'janela',bool(lib.u.IsWindow(h)))
+        subprocess.run([sys.executable,'-m','clicker_bot','--sair'],cwd=lib.os.path.dirname(lib.S),timeout=30); [time.sleep(.1) for _ in range(100) if lib.u.IsWindow(h)]; confere('--sair para a execucao, solta o Ctrl e fecha',not lib.u.GetAsyncKeyState(lib.CTRL)&0x8000 and not lib.u.IsWindow(h),'Ctrl',bool(lib.u.GetAsyncKeyState(lib.CTRL)&0x8000),'janela',bool(lib.u.IsWindow(h)))
     except BaseException: traceback.print_exc(); confere('sem erro',False)
     finally:
         if alvo: alvo.kill()

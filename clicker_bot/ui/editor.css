@@ -206,7 +206,7 @@ body[data-painel] #torre { right: 392px; }
 #torre.saindo .item-torre { animation: gota-sair .25s var(--ease-in-out) forwards; animation-delay: calc(var(--i) * 25ms); }
 #lista-acoes, #lista-lacos { flex-direction: column; flex-wrap: nowrap; max-height: none; padding: 4px 0 0; margin: 0; gap: 6px; mask-image: none; }
 #lista-acoes .opcao, #lista-lacos .opcao { width: 100%; flex: none; height: 44px; border-radius: 16px; }
-#torre :is(.gravacoes, .acoes, .lacos):not([hidden]) { animation: entrar .4s var(--ease-spring); padding: 4px 6px 6px; }
+#torre :is(.gravacoes, .fluxos, .acoes, .lacos):not([hidden]) { animation: entrar .4s var(--ease-spring); padding: 4px 6px 6px; }
 .topo-torre { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 20px; }
 .voltar {
   display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent; color: var(--secondary-color);

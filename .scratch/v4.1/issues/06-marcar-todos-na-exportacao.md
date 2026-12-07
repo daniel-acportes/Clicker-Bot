@@ -18,4 +18,4 @@
 
 ## Comments
 
-- Fechado no commit seguinte a e3daf0b (Opus inline), "Fecha o ticket 06". Um botão `role="checkbox"` (`.marcar-todos`) no `legend` de cada grupo, com `aria-checked` true/false/mixed e ícone `check_box`/`check_box_outline_blank`/`indeterminate_check_box`; nome acessível "Marcar todas as gravações" e "Marcar todos os fluxos". Age só nos `.opcao` visíveis e se recalcula ao filtrar e a cada item marcado. `App.exportar` não mudou. 4 testes novos em `tests/test_tela_exportar.py`; suíte 2012 passed.
+- Fechado no commit a043d60 (Opus inline). Um botão `role="checkbox"` (`.marcar-todos`) no `legend` de cada grupo, com `aria-checked` true/false/mixed e ícone `check_box`/`check_box_outline_blank`/`indeterminate_check_box`; nome acessível "Marcar todas as gravações" e "Marcar todos os fluxos". Age só nos `.opcao` visíveis e se recalcula ao filtrar e a cada item marcado. `App.exportar` não mudou. 4 testes novos em `tests/test_tela_exportar.py`; suíte 2012 passed.

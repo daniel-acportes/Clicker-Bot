@@ -49,6 +49,7 @@ class Registro:
         self._arquivos = deque()  # (nome, bytes) das fotos que ainda existem, da mais antiga
         self._n = 0
         self._linhas = deque(maxlen=LINHAS_GUARDADAS)  # as decisões da execução, gravadas no execucao.json ao terminar; num laço longo, só as últimas
+        self._recuo = 0  # quantos fluxos de dentro estão rodando: o recuo das linhas
         self._ultima = None  # tempo da última foto tentada
         self._atual = None  # nome da última foto que deu certo: a que recebe os cliques
         self.thread = None
@@ -62,15 +63,26 @@ class Registro:
             self._fila.put((self._tempo(), x, y))
             self._acordar.set()
 
+    def _linha(self, texto, resultado, ramo):
+        self._linhas.append({"tempo": self._tempo(), "texto": texto, "resultado": resultado, "ramo": ramo} | ({"recuo": self._recuo} if self._recuo else {}))
+
+    def fluxo(self, nome):
+        """Anota que o bloco Fluxo começou: as linhas seguintes ficam recuadas até `sair_do_fluxo`."""
+        self._linha(f"Fluxo {nome}", None, "fluxo")
+        self._recuo += 1
+
+    def sair_do_fluxo(self):
+        self._recuo -= 1
+
     def decisao(self, condicoes, resultado, ramo):
         """Anota uma decisão: só guarda na memória, como `clique`."""
         nome = "ENTÃO" if ramo == "entao" else "SENÃO"
         verdade = "verdadeiro" if resultado else "falso"
-        self._linhas.append({"tempo": self._tempo(), "texto": f"Decisão: {condicoes} → {verdade}, seguiu pelo {nome}", "resultado": resultado, "ramo": ramo})
+        self._linha(f"Decisão: {condicoes} → {verdade}, seguiu pelo {nome}", resultado, ramo)
 
     def laco(self, texto):
         """Anota a saída ou o limite de um "Repetir até"."""
-        self._linhas.append({"tempo": self._tempo(), "texto": texto, "resultado": None, "ramo": None})
+        self._linha(texto, None, None)
 
     def passo(self):
         """Fotografa se passou 1 s ou se houve clique (e a última foto tem mais de 1/FOTOS_POR_SEGUNDO s), e anota os cliques."""

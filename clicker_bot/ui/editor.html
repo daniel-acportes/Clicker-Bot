@@ -120,6 +120,9 @@
       <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
       <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
     </div>
+    <div data-tipo="fluxo" hidden>
+      <p class="dica">Roda o fluxo escolhido uma vez, com as variáveis dele, e segue para o próximo bloco. Para repetir, ponha o bloco dentro de um laço.</p>
+    </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
     </div>
@@ -183,11 +186,12 @@
 
   <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
     <div class="categorias">
-      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 4"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" style="--i: 3"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 2"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
-      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 1"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 5"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" style="--i: 4"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 3"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 2"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
       <hr>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="fluxos" style="--i: 1"><span class="caixa icone" aria-hidden="true">account_tree</span><span class="titulo">Fluxos</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
     </div>
     <div class="decisoes" data-de="decisoes" hidden>
@@ -210,6 +214,14 @@
         <strong>Ações</strong>
       </div>
       <div id="lista-acoes" class="salvas"></div>
+    </div>
+    <div class="fluxos" data-de="fluxos" hidden>
+      <div class="topo-torre">
+        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
+        <strong>Fluxos</strong>
+      </div>
+      <div id="lista-fluxos" class="salvas rolavel"></div>
+      <p id="sem-fluxos" class="dica" hidden>Nenhum outro fluxo salvo para pôr aqui. Fluxos que já usam este não aparecem.</p>
     </div>
     <div class="gravacoes" data-de="gravacoes" hidden>
       <div class="topo-torre">

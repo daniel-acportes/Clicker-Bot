@@ -273,7 +273,7 @@ def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resoluc
     que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados; `variaveis`: as do fluxo."""
     blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
     for bloco in todos(blocos) if isinstance(blocos, list) else ():
-        arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
+        arquivo = isinstance(bloco, dict) and bloco.get("tipo") != "fluxo" and app._arquivo(bloco.get("nome"))  # o nome do bloco Fluxo é de um fluxo, não de uma gravação
         if arquivo and not arquivo.exists():
             arquivo.parent.mkdir(exist_ok=True)
             arquivo.write_text(json.dumps({"resolucao": [1920, 1080], "duracao": 1, "ajustes": {"velocidade": 1, "ciclos": None}, "etapas": ETAPAS}), encoding="utf-8")

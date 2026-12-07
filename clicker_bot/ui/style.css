@@ -930,7 +930,7 @@ dialog footer .excluir-agendamento {
   border-radius: 12px; border: 1px solid var(--border-soft); background: rgba(var(--ink-rgb), .05);
   font-size: 16px; line-height: 1.5; color: var(--secondary-color);
 }
-.linhas-execucao li { display: flex; align-items: baseline; gap: 10px; }
+.linhas-execucao li { display: flex; align-items: baseline; gap: 10px; padding-left: calc(var(--recuo, 0) * 24px); }
 .linhas-execucao .icone { align-self: center; font-size: 18px; color: var(--primary-color); }
 .linhas-execucao [data-ramo="senao"] .icone { color: var(--terciary-color); }
 .tempo-linha { flex: none; min-width: 3.2em; color: var(--terciary-color); font-variant-numeric: tabular-nums; }

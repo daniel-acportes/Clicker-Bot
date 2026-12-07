@@ -5,7 +5,7 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -227,7 +227,7 @@ const CONDICOES = {
     },
   },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
+const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
@@ -238,6 +238,7 @@ let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o 
 let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
+let fluxosExistentes = new Set(); // idem, dos fluxos
 let ofertas = []; // { opcao, nome (sem acento) } da torre
 
 /** Todos os blocos da fila, em qualquer profundidade, na ordem do fluxo. */
@@ -279,6 +280,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome }) => (nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
+  fluxo: () => "Fluxo",
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -298,7 +300,7 @@ function criarCartao(b) {
     <button type="button" class="selecionar-bloco">
       <span class="tipo-bloco" aria-hidden="true"><span class="icone"></span></span>
       <span class="textos-bloco"><span class="titulo-bloco"></span><span class="resumo-bloco"></span>
-        <span class="nota-ausente"><span class="icone" aria-hidden="true">warning</span>Essa gravação não existe mais.</span></span>
+        <span class="nota-ausente"><span class="icone" aria-hidden="true">warning</span><span class="texto-ausente">Essa gravação não existe mais.</span></span></span>
     </button>
     <button type="button" class="mais-bloco icone" aria-haspopup="menu" aria-expanded="false" aria-label="Ações do bloco">more_horiz</button>
   </div>`;
@@ -323,7 +325,8 @@ function atualizarCartao(li, b) {
   li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
   cartao.toggleAttribute("data-selecionado", b.id === selecionado);
   li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", b.id === selecionado);
-  const ausente = b.tipo === "gravacao" && !existentes.has(b.nome);
+  const ausente = b.tipo === "gravacao" && !existentes.has(b.nome) || b.tipo === "fluxo" && !fluxosExistentes.has(b.nome);
+  li.querySelector(".texto-ausente").textContent = b.tipo === "fluxo" ? "Esse fluxo não existe mais." : "Essa gravação não existe mais.";
   cartao.classList.toggle("ausente", ausente);
   li.querySelector(".nota-ausente").hidden = !ausente;
 }
@@ -457,7 +460,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   marcarPaineis();
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço" }[b.tipo] ?? "Ação";
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo" }[b.tipo] ?? "Ação";
   for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = !parte.dataset.tipo.split(" ").includes(b.tipo);
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;
@@ -1298,6 +1301,12 @@ torre.querySelector("[data-categoria=gravacoes]").onclick = async () => {
   filtrarGravacoes();
   $("#busca-gravacoes").focus();
 };
+torre.querySelector("[data-categoria=fluxos]").onclick = async () => {
+  await lerGravacoes();
+  torre.querySelector(".categorias").hidden = true;
+  torre.querySelector(".fluxos").hidden = false;
+  $("#lista-fluxos .opcao")?.focus();
+};
 for (const voltar of torre.querySelectorAll(".voltar")) {
   voltar.onclick = () => {
     const categoria = voltar.closest("[data-de]").dataset.de;
@@ -1346,10 +1355,27 @@ $("#busca-gravacoes").onkeydown = (evento) => {
   if (evento.key === "Enter") ofertas.find((o) => !o.opcao.hidden)?.opcao.click();
 };
 
-/** Lê as gravações que existem agora: a torre as oferece e os cartões apontam a que sumiu. */
+/** Lê as gravações e os fluxos que existem agora: a torre os oferece e os cartões apontam o que sumiu. */
 async function lerGravacoes() {
-  const { gravacoes } = await api().listar();
+  const [{ gravacoes }, { fluxos }, oferecidos] = await Promise.all([api().listar(), api().listar_fluxos(), api().fluxos_para_o_bloco(estado.original)]);
   existentes = new Set(gravacoes.map((g) => g.nome));
+  fluxosExistentes = new Set(fluxos.map((f) => f.nome));
+  $("#lista-fluxos").replaceChildren(...oferecidos.map(({ nome, icone }) => {
+    const opcao = document.createElement("button");
+    opcao.type = "button";
+    opcao.className = "opcao";
+    opcao.setAttribute("aria-label", `Adicionar ${nome}`);
+    opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
+    opcao.querySelector(".icone").textContent = icone || "account_tree";
+    opcao.querySelector(".texto").textContent = nome;
+    opcao.onclick = () => {
+      fecharTorre({ foco: true });
+      adicionar({ tipo: "fluxo", nome }, { abrirPainel: false });
+    };
+    return opcao;
+  }));
+  $("#lista-fluxos").hidden = !oferecidos.length;
+  $("#sem-fluxos").hidden = oferecidos.length > 0;
   ofertas = gravacoes.map(({ nome, icone }) => {
     const opcao = document.createElement("button");
     opcao.type = "button";
@@ -1487,7 +1513,7 @@ async function iniciar() {
   estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [] };
   campoNome.value = dados.nome;
   mostrarIcone();
-  await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); });
+  await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });
   desenhar();
   centralizar({ animar: false });
   nenhumaAlteracao = serializar();

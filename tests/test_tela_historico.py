@@ -586,6 +586,18 @@ def test_a_execucao_mostra_as_linhas_das_decisoes_e_dos_lacos_com_o_instante(exe
     expect(lista.get_by_role("listitem").nth(1)).to_contain_text("3 voltas")
 
 
+def test_as_linhas_de_um_fluxo_de_dentro_aparecem_recuadas_abaixo_da_linha_do_fluxo(execucao_aberta):
+    linhas = [
+        {"tempo": 1.0, "texto": "Fluxo B", "resultado": None, "ramo": "fluxo"},
+        {"tempo": 1.5, "texto": "Decisão: notepad.exe aberto → verdadeiro, seguiu pelo ENTÃO", "resultado": True, "ramo": "entao", "recuo": 1},
+    ]
+    pagina = execucao_aberta(fotos_a_cada_segundo(2), linhas=linhas, tipo="fluxo")
+    itens = janela(pagina).get_by_role("list", name="Decisões e laços").get_by_role("listitem")
+    expect(itens.nth(0)).to_contain_text("Fluxo B")
+    recuos = [itens.nth(i).evaluate("e => parseFloat(getComputedStyle(e).paddingLeft)") for i in (0, 1)]
+    assert recuos[0] == 0 and recuos[1] > 0
+
+
 def test_execucao_sem_linhas_nao_mostra_a_lista(execucao_aberta):
     pagina = execucao_aberta(fotos_a_cada_segundo(2))
     expect(janela(pagina).locator(".linhas-execucao")).to_be_hidden()

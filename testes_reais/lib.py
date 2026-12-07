@@ -6,6 +6,7 @@ u=ctypes.windll.user32
 S=os.path.dirname(os.path.abspath(__file__))
 SAIDA=tempfile.mkdtemp()
 sys.path.insert(0,os.path.dirname(S))
+sys.stdout.reconfigure(errors="replace"); sys.stderr.reconfigure(errors="replace")  # no terminal em cp1252, um "≥" derrubava o print
 class LII(ctypes.Structure): _fields_=[('cb',w.UINT),('t',w.DWORD)]
 def ocioso():
     l=LII(8); u.GetLastInputInfo(ctypes.byref(l)); return ((ctypes.windll.kernel32.GetTickCount()-l.t)&0xFFFFFFFF)/1000
@@ -19,7 +20,7 @@ def exigir_pc_livre(parado=15,limite=300):
 exigir_pc_livre()
 def titulo():
     b=ctypes.create_unicode_buffer(200); u.GetWindowTextW(u.GetForegroundWindow(),b,200); return b.value
-NOSSAS={'Clicker-Bot','Editor de fluxos','Marcar na tela','ALVO-TESTE','OCR'}
+NOSSAS={'Clicker-Bot','Editor de fluxos','Marcar na tela','ALVO-TESTE','OCR','ALVO-TEXTO'}
 BANDEJA={'Shell_TrayWnd','NotifyIconOverflowWindow','TopLevelWindowForOverflowXamlIsland'}
 u.WindowFromPoint.restype=u.GetAncestor.restype=w.HWND
 def sob_o_mouse():

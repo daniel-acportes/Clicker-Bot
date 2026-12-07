@@ -14,8 +14,8 @@ AREA = [10, 20, 5, 4]
 TELA = bytes(range(100))  # um byte faz as vezes de um pixel
 
 
-def imagem(referencia, semelhanca=95, negar=False, area=AREA):
-    return {"tipo": "imagem", "x": area[0], "y": area[1], "largura": area[2], "altura": area[3], "referencia": referencia, "semelhanca": semelhanca, "negar": negar}
+def imagem(referencia, semelhanca=95, negar=False, area=AREA, **modo):
+    return {"tipo": "imagem", "x": area[0], "y": area[1], "largura": area[2], "altura": area[3], "referencia": referencia, "semelhanca": semelhanca, "negar": negar} | modo
 
 
 def decisao(condicao, entao="E", senao="S"):
@@ -116,6 +116,32 @@ def test_testar_agora_espera_o_editor_sumir_e_o_mostra_de_novo(app, dispositivo,
 def test_testar_agora_diz_o_motivo_se_a_referencia_sumiu(app):
     app.abrir_editor()
     assert "motivo" in app.testar_condicao(imagem("0123456789abcdef.png"))
+
+
+# ---- existe na área ----
+
+
+@pytest.mark.parametrize("achado,esperado", [((12, 21, 1.0), True), ((12, 21, 0.95), True), ((12, 21, 0.94), False), (None, False)])
+def test_existe_na_area_e_verdadeira_com_a_referencia_em_qualquer_lugar_dela(app, dispositivo, tirar, achado, esperado):
+    nome = tirar()
+    dispositivo.recortes[tuple(AREA)] = bytes(reversed(TELA))  # a área não é igual à referência
+    dispositivo.achados[tuple(AREA)] = achado
+    assert app.testar_condicao(imagem(nome, modo="existe")) == {"resultado": esperado}
+    assert app.testar_condicao(imagem(nome, modo="existe", negar=True)) == {"resultado": not esperado}
+
+
+def test_o_modo_igual_e_o_de_sem_modo_comparam_a_area_inteira(app, dispositivo, tirar):
+    nome = tirar()
+    dispositivo.achados[tuple(AREA)] = None  # a busca não acharia: o modo igual não a usa
+    assert app.testar_condicao(imagem(nome, modo="igual")) == {"resultado": True}
+    assert app.testar_condicao(imagem(nome)) == {"resultado": True}
+
+
+def test_salva_o_modo_e_recusa_um_modo_que_nao_existe(app, tmp_path, tirar):
+    nome = tirar()
+    assert salvar(app, "f", [decisao(imagem(nome, modo="existe"))], resolucao=ATUAL) is None
+    assert json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))["blocos"][0]["condicoes"][0]["modo"] == "existe"
+    assert salvar(app, "f", [decisao(imagem(nome, modo="perto"))], original="f", resolucao=ATUAL) is not None
 
 
 # ---- salvar ----
@@ -249,6 +275,15 @@ def test_a_execucao_vai_pelo_senao_quando_a_tela_mudou(app, dispositivo, tirar, 
     rodar(decisao(imagem(nome)))
     esperar_fim()
     assert digitado(dispositivo) == "S"
+
+
+def test_existe_na_area_na_execucao_e_no_historico(app, dispositivo, tirar, rodar, esperar_fim):  # noqa: F811
+    nome = tirar()
+    dispositivo.achados[tuple(AREA)] = (11, 22, 1.0)
+    rodar(decisao(imagem(nome, modo="existe")), decisao(imagem(nome, modo="existe", negar=True), "!", "."))
+    esperar_fim()
+    assert digitado(dispositivo) == "E."
+    assert "imagem existe na área" in linhas(app)[0]["texto"] and "imagem não existe na área" in linhas(app)[1]["texto"]
 
 
 # ---- exportar e importar ----

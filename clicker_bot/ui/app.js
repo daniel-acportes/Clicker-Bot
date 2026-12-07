@@ -187,6 +187,10 @@ async function excluir(nome, tipo = "gravacao") {
     const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.gravacoes.some((g) => g.nome === nome));
     if (usam.length) nota = `Ela também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
   }
+  if (tipo === "fluxo") {
+    const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.fluxos.some((n) => n.toLowerCase() === nome.toLowerCase()));
+    if (usam.length) nota = `${nota} O bloco Fluxo dele também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
+  }
   if (tipo === "gravacao" || tipo === "fluxo") {
     const saem = (await api().agendamentos()).filter((a) => a.tipo === tipo && a.nome.toLowerCase() === nome.toLowerCase());
     if (saem.length) {

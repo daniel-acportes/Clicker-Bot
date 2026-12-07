@@ -74,6 +74,10 @@ EDITOR = {
     "editor-torre-acoes": None,
     "editor-acoes": "Fechamento do dia",
     "editor-clique": "Fechamento do dia",
+    "editor-clicar-em": None,
+    "editor-clicar-em-texto": None,
+    "editor-torre-fluxos": None,
+    "editor-fluxo": None,
     "editor-torre-decisoes": None,
     "editor-decisao": "Fechamento do dia",
     "editor-decisao-ramo": "Fechamento do dia",
@@ -109,6 +113,16 @@ COM_CLIQUE = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.blocos.push(comId({ tipo: "clique", botao: "right", duplo: true, x: 640, y: 300 }));
       estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
 )
+COM_CLICAR_EM = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(comId({ tipo: "clicar_em", modo: "imagem", x: 100, y: 200, largura: 400, altura: 300, referencia: null, semelhanca: 95, botao: "left", duplo: false, prazo: 10 }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+COM_CLICAR_EM_TEXTO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.push(comId({ tipo: "clicar_em", modo: "texto", texto: "Salvar como", onde: "area", x: 100, y: 200, largura: 400, altura: 300, botao: "left", duplo: false, prazo: 10 }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+FLUXOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Fluxos", exact=True).click()  # noqa: E731
+COM_FLUXO = lambda pagina: (MAIS(pagina), FLUXOS_DA_TORRE(pagina), pagina.get_by_role("button", name="Adicionar Fechamento do dia", exact=True).click())  # noqa: E731
 COM_DECISAO = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { const g = (nome, velocidade = 1, ciclos = 1) => comId({ tipo: "gravacao", nome, velocidade, ciclos });
       estado.blocos.splice(1, 0, comId({ tipo: "decisao", juncao: "ou", condicoes: [{ tipo: "app", app: "excel.exe", negar: false }, { tipo: "app", app: "outlook.exe", negar: true }],
@@ -149,6 +163,10 @@ EDITOR_TELAS = {
     "editor-torre-acoes": [MAIS, ACOES_DA_TORRE],
     "editor-acoes": [COM_ACOES, card("Teclas")],
     "editor-clique": [COM_CLIQUE, card("Clique")],
+    "editor-clicar-em": [COM_CLICAR_EM, card("Clicar em")],
+    "editor-clicar-em-texto": [COM_CLICAR_EM_TEXTO, card("Clicar em")],
+    "editor-torre-fluxos": [MAIS, FLUXOS_DA_TORRE],
+    "editor-fluxo": [COM_FLUXO, card("Fechamento do dia")],
     "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
     "editor-decisao": [COM_DECISAO, card("Decisão")],
     "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],
@@ -227,6 +245,7 @@ TELAS = {
     "historico-execucao": [HISTORICO, ".execucao:has-text('Fechamento do dia')"],
     "historico-sem-fotos": [HISTORICO, ".execucao:has-text('Relatório')"],
     "exportar": ["#abrir-exportar", "#exportar .opcao", "#exportar .opcao >> nth=4", ("#exportar input[name=nome]", "Rotinas da loja")],
+    "exportar-todos": ["#abrir-exportar", "#exportar .marcar-todos"],
     "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
     "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],

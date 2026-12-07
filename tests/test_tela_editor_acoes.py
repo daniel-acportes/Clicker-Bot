@@ -22,12 +22,12 @@ def salvar(pagina):
     pagina.keyboard.press("Control+s")
 
 
-def test_a_categoria_acoes_oferece_as_seis_acoes(abrir_editor):
+def test_a_categoria_acoes_oferece_as_sete_acoes(abrir_editor):
     pagina = pronto(abrir_editor())
     pagina.get_by_role("button", name="Adicionar bloco").click()
     pagina.get_by_role("menuitem", name="Ações", exact=True).click()
     assert [o.strip() for o in pagina.locator("#lista-acoes .opcao").all_inner_texts()] == [
-        "mouse\nClique", "keyboard\nCombinação de teclas", "text_fields\nDigitar texto", "timer\nEsperar", "swap_vert\nRolar", "screenshot_monitor\nPrint guardado",
+        "mouse\nClique", "touch_app\nClicar em", "keyboard\nCombinação de teclas", "text_fields\nDigitar texto", "timer\nEsperar", "swap_vert\nRolar", "screenshot_monitor\nPrint guardado",
     ]
     pagina.get_by_role("button", name="Voltar às categorias").click()
     expect(pagina.get_by_role("menuitem", name="Ações", exact=True)).to_be_visible()

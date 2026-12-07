@@ -24,12 +24,18 @@ INICIO_COM_O_WINDOWS = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SW_MINIMIZE, SW_SHOWMINNOACTIVE = 6, 7
 WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
 ERROR_ALREADY_EXISTS = 183
+EVENT_MODIFY_STATE = 0x0002
 TITULO = "Clicker-Bot"
 user32, kernel32 = ctypes.windll.user32, ctypes.WinDLL("kernel32", use_last_error=True)
 
 
 def unica_copia():
     """Devolve o evento que pede para mostrar a janela. Se o app já está aberto, aciona-o e encerra esta cópia."""
+    if "--sair" in sys.argv:  # o mesmo que o "Sair" do ícone na cópia aberta; sem cópia aberta, não faz nada
+        evento = kernel32.OpenEventW(EVENT_MODIFY_STATE, False, TITULO + " sair")
+        if evento:
+            kernel32.SetEvent(evento)
+        sys.exit()
     evento = kernel32.CreateEventW(None, False, False, TITULO)
     if evento and ctypes.get_last_error() != ERROR_ALREADY_EXISTS:
         return evento
@@ -313,6 +319,11 @@ def ouvir_outras_copias():
     kernel32.CloseHandle(pedido_de_abrir)  # daqui em diante, abrir o app abre uma cópia nova
 
 
+def ouvir_pedido_de_sair():
+    while kernel32.WaitForSingleObject(pedido_de_sair, -1) == 0 and not saindo:
+        sair()
+
+
 def mostrar_com_tema():
     """O WebView2 pinta um fundo próprio antes da página: a janela só aparece depois do tema."""
     limite = time.monotonic() + 3
@@ -323,6 +334,7 @@ def mostrar_com_tema():
 
 
 pedido_de_abrir = unica_copia()
+pedido_de_sair = kernel32.CreateEventW(None, False, False, TITULO + " sair")
 saindo, icone, instalador, balao_de_agendamento, editor, marcador = False, None, None, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
@@ -343,6 +355,7 @@ janela.events.restored += app.janela_voltou
 janela.events.maximized += app.janela_voltou
 ouvinte = Thread(target=ouvir_outras_copias, daemon=True)
 ouvinte.start()
+Thread(target=ouvir_pedido_de_sair, daemon=True).start()
 if INSTALADO:
     Thread(target=procurar_atualizacoes, daemon=True).start()
 webview.start()

@@ -111,3 +111,71 @@ def test_esc_e_o_x_fecham(abrir_parado, criar, criar_fluxo):
 def test_sem_nada_salvo_convida_a_gravar(abrir_parado):
     modal = abrir_exportar(abrir_parado())
     expect(modal).to_contain_text("Nenhuma gravação nem fluxo")
+
+
+def todos(modal, grupo):
+    return modal.get_by_role("checkbox", name=f"Marcar {grupo}", exact=True)
+
+
+def test_caixa_do_grupo_marca_e_desmarca_todos(abrir_parado, criar, criar_fluxo):
+    montar(criar, criar_fluxo)
+    modal = abrir_exportar(abrir_parado())
+    gravacoes = todos(modal, "todas as gravações")
+    expect(gravacoes).to_have_attribute("aria-checked", "false")
+    gravacoes.click()
+    for nome in ("Abrir planilha", "Baixar notas", "Relatório"):
+        expect(caixa(modal, nome)).to_be_checked()
+    expect(caixa(modal, "Fechamento")).not_to_be_checked()
+    expect(gravacoes).to_have_attribute("aria-checked", "true")
+    gravacoes.click()
+    expect(modal.locator(".opcao[aria-checked=true]")).to_have_count(0)
+    expect(gravacoes).to_have_attribute("aria-checked", "false")
+
+
+def test_caixa_do_grupo_fica_intermediaria_e_acompanha_os_itens(abrir_parado, criar, criar_fluxo):
+    montar(criar, criar_fluxo)
+    modal = abrir_exportar(abrir_parado())
+    gravacoes = todos(modal, "todas as gravações")
+    caixa(modal, "Baixar notas").click()
+    expect(gravacoes).to_have_attribute("aria-checked", "mixed")
+    gravacoes.click()  # intermediária marca todos
+    expect(gravacoes).to_have_attribute("aria-checked", "true")
+    caixa(modal, "Relatório").click()
+    expect(gravacoes).to_have_attribute("aria-checked", "mixed")
+    caixa(modal, "Relatório").click()
+    expect(gravacoes).to_have_attribute("aria-checked", "true")
+    fluxos = todos(modal, "todos os fluxos")
+    caixa(modal, "Fechamento").click()
+    expect(fluxos).to_have_attribute("aria-checked", "true")  # o único fluxo
+
+
+def test_caixa_do_grupo_age_so_nos_visiveis(abrir_parado, criar, criar_fluxo, app):
+    montar(criar, criar_fluxo)
+    app.renomear("Abrir planilha", "Abrir planilha", None, "Trabalho")
+    app.renomear("Relatório", "Relatório", None, "Trabalho")
+    modal = abrir_exportar(abrir_parado())
+    gravacoes = todos(modal, "todas as gravações")
+    modal.get_by_label("Filtrar por partição", exact=True).select_option("Trabalho")
+    gravacoes.click()
+    expect(gravacoes).to_have_attribute("aria-checked", "true")
+    modal.get_by_label("Filtrar por partição", exact=True).select_option("")
+    expect(caixa(modal, "Baixar notas")).not_to_be_checked()
+    expect(gravacoes).to_have_attribute("aria-checked", "mixed")
+    modal.get_by_role("searchbox", name="Buscar").fill("baixar")
+    expect(gravacoes).to_have_attribute("aria-checked", "false")  # só a visível conta
+    gravacoes.click()
+    modal.get_by_role("searchbox", name="Buscar").fill("")
+    for nome in ("Abrir planilha", "Baixar notas", "Relatório"):
+        expect(caixa(modal, nome)).to_be_checked()
+
+
+def test_caixa_do_grupo_pelo_teclado(abrir_parado, criar, criar_fluxo):
+    montar(criar, criar_fluxo)
+    modal = abrir_exportar(abrir_parado())
+    fluxos = todos(modal, "todos os fluxos")
+    fluxos.focus()
+    fluxos.press("Space")
+    expect(caixa(modal, "Fechamento")).to_be_checked()
+    fluxos.press("Enter")
+    expect(caixa(modal, "Fechamento")).not_to_be_checked()
+    expect(modal).to_be_visible()  # Enter não exporta

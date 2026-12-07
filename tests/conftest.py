@@ -62,7 +62,9 @@ class DispositivoFalso:
         self.falhar_na_cor = False
         self.recortes = {}  # (x, y, largura, altura) -> bytes do que a tela mostra nessa área; o que não está aqui é b"tela"
         self.falhar_no_recorte = False
+        self.achados = {}  # (x, y, largura, altura) -> (x, y, semelhança) da referência achada nessa área; o que não está aqui não acha
         self.textos = {}  # (x, y, largura, altura), ou None para a tela inteira -> o texto que o OCR lê ali; o que não está aqui é ""
+        self.linhas = {}  # (x, y, largura, altura), ou None para a tela inteira -> as linhas que o OCR lê ali, cada uma uma lista de (texto, x, y, largura, altura)
         self.sem_ocr = False  # o Windows não tem o idioma do OCR
 
     def agora(self):
@@ -129,10 +131,19 @@ class DispositivoFalso:
         antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
+    def procurar_imagem(self, arquivo, area, tolerancia, minimo):
+        achado = self.achados.get(tuple(area))
+        return achado if achado and achado[2] >= minimo else None
+
     def ler_texto(self, area):
         if self.sem_ocr:
             raise SemOcr(SemOcr.MOTIVO)
         return self.textos.get(area and tuple(area), "")
+
+    def ler_linhas(self, area):
+        if self.sem_ocr:
+            raise SemOcr(SemOcr.MOTIVO)
+        return self.linhas.get(area and tuple(area), [])
 
     def cor_do_pixel(self, x, y):
         if self.falhar_na_cor:
@@ -273,7 +284,7 @@ def salvar(app, nome, itens, original=None, icone=None, particao=MANTER, resoluc
     que faltam em disco são criadas, e `particao` (o editor não a escolhe) é posta no fluxo depois de salvo. `resolucao`: a dos pontos marcados; `variaveis`: as do fluxo."""
     blocos = [{"tipo": "gravacao"} | i for i in itens] if isinstance(itens, list) else itens
     for bloco in todos(blocos) if isinstance(blocos, list) else ():
-        arquivo = isinstance(bloco, dict) and app._arquivo(bloco.get("nome"))
+        arquivo = isinstance(bloco, dict) and bloco.get("tipo") != "fluxo" and app._arquivo(bloco.get("nome"))  # o nome do bloco Fluxo é de um fluxo, não de uma gravação
         if arquivo and not arquivo.exists():
             arquivo.parent.mkdir(exist_ok=True)
             arquivo.write_text(json.dumps({"resolucao": [1920, 1080], "duracao": 1, "ajustes": {"velocidade": 1, "ciclos": None}, "etapas": ETAPAS}), encoding="utf-8")

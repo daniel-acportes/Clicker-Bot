@@ -5,10 +5,11 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
+  clicar_em: { titulo: "Clicar em", oferta: "Clicar em", novo: () => ({ tipo: "clicar_em", modo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, botao: "left", duplo: false, prazo: 10 }) },
   teclas: { titulo: "Teclas", oferta: "Combinação de teclas", novo: () => ({ tipo: "teclas", atalho: null }) },
   texto: { titulo: "Digitar", oferta: "Digitar texto", novo: () => ({ tipo: "texto", texto: "" }) },
   esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
@@ -93,14 +94,29 @@ const CONDICOES = {
     },
   },
   imagem: {
-    descricao: (c) => (c.referencia ? `área ${c.negar ? "não " : ""}igual à referência ≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}` : "imagem (marque a área)"),
+    descricao: (c) => {
+      if (!c.referencia) return "imagem (marque a área)";
+      const nao = c.negar ? "não " : "", onde = `≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}`;
+      return c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`;
+    },
     titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
-    html: () => `<div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+    html: () => {
+      const grupo = `modo-${proximaCondicao++}`;
+      return `<div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="${grupo}" value="igual"><span class="icone" aria-hidden="true">crop_free</span>A área é igual</label>
+          <label class="chip"><input type="radio" name="${grupo}" value="existe"><span class="icone" aria-hidden="true">image_search</span>Existe na área</label>
+        </div>
+      <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
         <img class="miniatura-referencia" alt="Print de referência da área" hidden>
         <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>
-      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`,
+      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`;
+    },
     ligar(div, c, mudou, b) {
       const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia");
+      for (const r of div.querySelectorAll("[type=radio]")) {
+        r.checked = r.value === (c.modo ?? "igual"); // sem modo: o de antes da v4.1
+        r.onchange = () => { c.modo = r.value; mudou(); };
+      }
       div.querySelector(".ponto-cor").textContent = c.referencia ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
       div.querySelector(".rotulo-marcar").textContent = c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
       if (c.referencia) {
@@ -227,7 +243,7 @@ const CONDICOES = {
     },
   },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
+const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
@@ -238,6 +254,7 @@ let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o 
 let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
+let fluxosExistentes = new Set(); // idem, dos fluxos
 let ofertas = []; // { opcao, nome (sem acento) } da torre
 
 /** Todos os blocos da fila, em qualquer profundidade, na ordem do fluxo. */
@@ -249,7 +266,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
   variaveis: estado.variaveis,
@@ -272,6 +289,9 @@ const numero = (n) => String(n).replace(".", ",");
 const BOTAO_DO_CLIQUE = { left: "esquerdo", right: "direito", middle: "do meio" };
 const RESUMOS = {
   clique: ({ botao, duplo, x, y }) => (x === null ? "Marque o ponto" : `Clique${duplo ? " duplo" : ""} ${BOTAO_DO_CLIQUE[botao]} em ${x}, ${y}`),
+  clicar_em: ({ modo, texto, onde, referencia, x, y }) => (modo === "texto"
+    ? (!texto ? "Escreva o texto" : onde === "tela" ? `Clicar em "${texto}" na tela` : x === null ? "Marque a área de procura" : `Clicar em "${texto}" na área em ${x}, ${y}`)
+    : referencia && x !== null ? `Clicar na imagem na área em ${x}, ${y}` : "Marque a área e tire o print"),
   gravacao: ({ velocidade, ciclos }) => `Gravação · ${numero(velocidade)}× · ${ciclos === null ? "até avançar" : `${ciclos} ${ciclos === 1 ? "ciclo" : "ciclos"}`}`,
   teclas: ({ atalho }) => atalho?.nome ?? "Escolha as teclas",
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
@@ -279,6 +299,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome }) => (nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
+  fluxo: () => "Fluxo",
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -298,7 +319,7 @@ function criarCartao(b) {
     <button type="button" class="selecionar-bloco">
       <span class="tipo-bloco" aria-hidden="true"><span class="icone"></span></span>
       <span class="textos-bloco"><span class="titulo-bloco"></span><span class="resumo-bloco"></span>
-        <span class="nota-ausente"><span class="icone" aria-hidden="true">warning</span>Essa gravação não existe mais.</span></span>
+        <span class="nota-ausente"><span class="icone" aria-hidden="true">warning</span><span class="texto-ausente">Essa gravação não existe mais.</span></span></span>
     </button>
     <button type="button" class="mais-bloco icone" aria-haspopup="menu" aria-expanded="false" aria-label="Ações do bloco">more_horiz</button>
   </div>`;
@@ -323,7 +344,8 @@ function atualizarCartao(li, b) {
   li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
   cartao.toggleAttribute("data-selecionado", b.id === selecionado);
   li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", b.id === selecionado);
-  const ausente = b.tipo === "gravacao" && !existentes.has(b.nome);
+  const ausente = b.tipo === "gravacao" && !existentes.has(b.nome) || b.tipo === "fluxo" && !fluxosExistentes.has(b.nome);
+  li.querySelector(".texto-ausente").textContent = b.tipo === "fluxo" ? "Esse fluxo não existe mais." : "Essa gravação não existe mais.";
   cartao.classList.toggle("ausente", ausente);
   li.querySelector(".nota-ausente").hidden = !ausente;
 }
@@ -457,7 +479,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   marcarPaineis();
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço" }[b.tipo] ?? "Ação";
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo" }[b.tipo] ?? "Ação";
   for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = !parte.dataset.tipo.split(" ").includes(b.tipo);
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;
@@ -467,6 +489,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   for (const r of painel.querySelectorAll("[name=botao]")) r.checked = r.value === b.botao;
   $("#duplo").checked = b.duplo === true;
   mostrarPonto(b);
+  if (b.tipo === "clicar_em") mostrarClicarEm(b);
   $("#texto").value = b.texto ?? "";
   $("#nome-print").value = b.nome ?? "";
   $("#dica-proximo").textContent = b.tipo === "proximo" ? `Avança ${b.variavel} para o próximo valor da regra dela. Só este bloco muda a variável.` : "";
@@ -854,6 +877,66 @@ let buscaDaMarcacao = null;
 function mostrarPonto(b) {
   $("#ponto-clique").textContent = b.x === null || b.x === undefined ? "Nenhum ponto marcado" : `X ${b.x} · Y ${b.y}`;
 }
+
+function mostrarClicarEm(b) {
+  for (const r of painel.querySelectorAll("[name=procurar]")) r.checked = r.value === b.modo;
+  for (const r of painel.querySelectorAll("[name=onde-clicar]")) r.checked = r.value === b.onde;
+  $("#clicar-texto").hidden = b.modo !== "texto";
+  $("#clicar-imagem").hidden = b.modo !== "imagem";
+  $("#area-de-procura").hidden = b.modo === "texto" && b.onde !== "area";
+  $("#texto-clicar").value = b.texto ?? "";
+  $("#area-clicar").textContent = b.x === null || b.x === undefined ? "Nenhuma área marcada" : `X ${b.x} · Y ${b.y} · ${b.largura}×${b.altura}`;
+  $("#tirar-print-clicar .rotulo-marcar").textContent = b.referencia ? "Tirar outro print" : "Tirar o print do elemento";
+  const miniatura = $("#miniatura-clicar");
+  miniatura.hidden = true;
+  if (b.referencia) api().imagem_da_referencia(b.referencia).then((url) => { if (url && selecionado === b.id && b.referencia) { miniatura.src = url; miniatura.hidden = false; } });
+  $("#semelhanca-clicar").value = b.semelhanca ?? "";
+  $("#prazo-clicar").value = b.prazo ?? "";
+}
+
+for (const r of painel.querySelectorAll("[name=procurar]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "clicar_em" || b.modo === r.value) return;
+  const { id, botao, duplo, prazo } = b;
+  for (const k of Object.keys(b)) delete b[k];
+  Object.assign(b, r.value === "texto" ? { tipo: "clicar_em", modo: "texto", texto: null, onde: "tela" } : ACOES.clicar_em.novo(), { id, botao, duplo, prazo });
+  atualizarCartao(cartaoDe(id), b);
+  mostrarClicarEm(b);
+};
+for (const r of painel.querySelectorAll("[name=onde-clicar]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "clicar_em" || b.onde === r.value) return;
+  b.onde = r.value;
+  if (b.onde === "area") Object.assign(b, { x: null, y: null, largura: null, altura: null });
+  else delete b.x, delete b.y, delete b.largura, delete b.altura;
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarClicarEm(b);
+};
+$("#texto-clicar").oninput = () => ajustar({ texto: $("#texto-clicar").value.trim() === "" ? null : $("#texto-clicar").value });
+$("#marcar-area-clicar").onclick = () => marcarNaTela(false, (marcado) => {
+  const alvo = bloco(selecionado);
+  if (alvo?.tipo !== "clicar_em") return;
+  if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
+  [alvo.x, alvo.y, alvo.largura, alvo.altura] = marcado.area;
+  atualizarCartao(cartaoDe(alvo.id), alvo);
+  mostrarClicarEm(alvo);
+});
+$("#tirar-print-clicar").onclick = () => marcarNaTela(false, (marcado) => {
+  const alvo = bloco(selecionado);
+  if (alvo?.tipo !== "clicar_em") return;
+  alvo.referencia = marcado.referencia;
+  atualizarCartao(cartaoDe(alvo.id), alvo);
+  mostrarClicarEm(alvo);
+}, true);
+$("#semelhanca-clicar").oninput = () => {
+  const n = $("#semelhanca-clicar").value === "" ? NaN : Number($("#semelhanca-clicar").value);
+  if (Number.isInteger(n) && n >= 1 && n <= 100) ajustar({ semelhanca: n });
+};
+$("#prazo-clicar").oninput = () => {
+  const n = Math.round(Number($("#prazo-clicar").value) * 10) / 10;
+  if ($("#prazo-clicar").value !== "" && n >= 0 && n <= 3600) ajustar({ prazo: n });
+};
+for (const campo of [$("#semelhanca-clicar"), $("#prazo-clicar")]) campo.onblur = () => { campo.value = bloco(selecionado)?.[campo.id === "prazo-clicar" ? "prazo" : "semelhanca"] ?? ""; };
 
 /** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto).
  * `referencia`: só vale uma área, e o App tira o print dela (o nome vem em `referencia`). */
@@ -1298,6 +1381,12 @@ torre.querySelector("[data-categoria=gravacoes]").onclick = async () => {
   filtrarGravacoes();
   $("#busca-gravacoes").focus();
 };
+torre.querySelector("[data-categoria=fluxos]").onclick = async () => {
+  await lerGravacoes();
+  torre.querySelector(".categorias").hidden = true;
+  torre.querySelector(".fluxos").hidden = false;
+  $("#lista-fluxos .opcao")?.focus();
+};
 for (const voltar of torre.querySelectorAll(".voltar")) {
   voltar.onclick = () => {
     const categoria = voltar.closest("[data-de]").dataset.de;
@@ -1346,10 +1435,27 @@ $("#busca-gravacoes").onkeydown = (evento) => {
   if (evento.key === "Enter") ofertas.find((o) => !o.opcao.hidden)?.opcao.click();
 };
 
-/** Lê as gravações que existem agora: a torre as oferece e os cartões apontam a que sumiu. */
+/** Lê as gravações e os fluxos que existem agora: a torre os oferece e os cartões apontam o que sumiu. */
 async function lerGravacoes() {
-  const { gravacoes } = await api().listar();
+  const [{ gravacoes }, { fluxos }, oferecidos] = await Promise.all([api().listar(), api().listar_fluxos(), api().fluxos_para_o_bloco(estado.original)]);
   existentes = new Set(gravacoes.map((g) => g.nome));
+  fluxosExistentes = new Set(fluxos.map((f) => f.nome));
+  $("#lista-fluxos").replaceChildren(...oferecidos.map(({ nome, icone }) => {
+    const opcao = document.createElement("button");
+    opcao.type = "button";
+    opcao.className = "opcao";
+    opcao.setAttribute("aria-label", `Adicionar ${nome}`);
+    opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
+    opcao.querySelector(".icone").textContent = icone || "account_tree";
+    opcao.querySelector(".texto").textContent = nome;
+    opcao.onclick = () => {
+      fecharTorre({ foco: true });
+      adicionar({ tipo: "fluxo", nome }, { abrirPainel: false });
+    };
+    return opcao;
+  }));
+  $("#lista-fluxos").hidden = !oferecidos.length;
+  $("#sem-fluxos").hidden = oferecidos.length > 0;
   ofertas = gravacoes.map(({ nome, icone }) => {
     const opcao = document.createElement("button");
     opcao.type = "button";
@@ -1487,7 +1593,7 @@ async function iniciar() {
   estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [] };
   campoNome.value = dados.nome;
   mostrarIcone();
-  await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); });
+  await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });
   desenhar();
   centralizar({ animar: false });
   nenhumaAlteracao = serializar();

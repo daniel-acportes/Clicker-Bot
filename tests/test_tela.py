@@ -1137,8 +1137,7 @@ def test_modal_de_temas_fecha_com_animacao_de_saida_mesmo_trocando_o_tema(abrir,
     modal = abrir_temas(pagina)
     modal.get_by_role("radio", name="Claro").check(force=True)
     modal.get_by_role("button", name="Cancelar").click()  # desfaz a prévia ao fechar
-    pagina.wait_for_timeout(60)
-    assert float(estilo(pagina, "#temas", "opacity")) > 0  # ainda saindo, não sumiu de repente
+    pagina.wait_for_function("() => { const o = +getComputedStyle(document.querySelector('#temas')).opacity; return 0 < o && o < 1 }", polling="raf")  # ainda saindo, não sumiu de repente
     expect(modal).to_be_hidden()
     expect(pagina.locator("html")).to_have_attribute("data-theme", "dark")
 
@@ -1279,13 +1278,12 @@ def test_gravar_entra_e_sai_animado(abrir):
     pagina = abrir()
     gravar = pagina.locator("#gravar")
     expect(gravar).to_have_css("opacity", "1")
+    meio = "() => { const o = +getComputedStyle(document.querySelector('#gravar')).opacity; return 0 < o && o < 1 }"
     aba(pagina, "Fluxos").click()
-    pagina.wait_for_timeout(60)
-    assert 0 < float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda saindo
+    pagina.wait_for_function(meio, polling="raf")  # ainda saindo; espera fixa falhava com o navegador frio
     expect(gravar).to_be_hidden()
     aba(pagina, "Gravações").click()
-    pagina.wait_for_timeout(60)
-    assert float(estilo(pagina, "#gravar", "opacity")) < 1  # ainda entrando
+    pagina.wait_for_function(meio, polling="raf")  # ainda entrando
     expect(gravar).to_have_css("opacity", "1")
 
 
@@ -1301,9 +1299,8 @@ def test_executar_na_aba_de_fluxos_usa_a_gravacao_selecionada(abrir_parado, cria
 def test_troca_de_aba_anima_a_saida_e_a_entrada(abrir):
     pagina = abrir()
     aba(pagina, "Fluxos").click()
-    pagina.wait_for_timeout(60)
     painel = pagina.locator("#aba-gravacoes")
-    assert 0 < float(painel.evaluate("e => getComputedStyle(e).opacity")) < 1  # não some de repente
+    pagina.wait_for_function("() => { const o = +getComputedStyle(document.querySelector('#aba-gravacoes')).opacity; return 0 < o && o < 1 }", polling="raf")  # não some de repente
     expect(painel).to_be_hidden()
     expect(pagina.get_by_text("Nenhum fluxo ainda")).to_be_visible()
 

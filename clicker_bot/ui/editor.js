@@ -376,6 +376,7 @@ function atualizarCartao(li, b) {
   li.querySelector(".texto-ausente").textContent = b.tipo === "fluxo" ? "Esse fluxo não existe mais." : "Essa gravação não existe mais.";
   cartao.classList.toggle("ausente", ausente);
   li.querySelector(".nota-ausente").hidden = !ausente;
+  notar();
 }
 
 const cartaoDe = (id) => fila.querySelector(`.bloco[data-id="${id}"]`);
@@ -486,6 +487,59 @@ function desenhar(novos = []) {
     const agora = li.getBoundingClientRect();
     const dx = (velho.left - agora.left) / vista.z, dy = (velho.top - agora.top) / vista.z; // a tela mede em pixels da tela; o translate, nos do quadro
     if (dx || dy) li.animate({ translate: [`${dx}px ${dy}px`, "0 0"] }, { duration: ms(500), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }
+  notar();
+}
+
+/* o Desfazer: uma cópia do fluxo antes de cada mudança, até 10. Toda mudança passa por notar(), que compara o fluxo com a última cópia
+   depois de cada evento (input, change, click) e de cada desenho da fila ou de um cartão: nenhuma mudança precisa de código à parte. */
+const MAXIMO_DE_COPIAS = 10;
+let copias = [], fotoAtual = null, campoDaFoto = null, campoPendente = null, agendado = false;
+const foto = () => JSON.stringify({ blocos: estado.blocos, variaveis: estado.variaveis, resolucao: estado.resolucao, renomeadas: estado.renomeadas, icone: estado.icone });
+/** Confere, depois do evento em curso, se o fluxo mudou. `campo`: onde se digitou (a digitação seguida no mesmo campo é um passo só). */
+function notar(campo = null) {
+  if (campo) campoPendente = campo;
+  if (!agendado) {
+    agendado = true;
+    setTimeout(conferir);
+  }
+}
+function conferir() {
+  agendado = false;
+  const agora = foto(), campo = campoPendente;
+  campoPendente = null;
+  if (fotoAtual === null) return; // o fluxo ainda não chegou
+  if (agora !== fotoAtual && (!campo || campo !== campoDaFoto)) {
+    copias.push(fotoAtual);
+    if (copias.length > MAXIMO_DE_COPIAS) copias.shift();
+  }
+  fotoAtual = agora;
+  campoDaFoto = campo;
+}
+addEventListener("input", (evento) => notar(evento.target));
+addEventListener("change", () => notar());
+addEventListener("click", () => notar());
+
+/** Volta o fluxo à cópia anterior; o painel aberto mostra os valores dela, ou fecha se o bloco sumiu. Não grava nada. */
+function desfazer() {
+  if (agendado) conferir(); // a mudança que ainda não foi conferida entra antes
+  const anterior = copias.pop();
+  if (!anterior) return;
+  Object.assign(estado, JSON.parse(anterior));
+  fotoAtual = anterior;
+  campoDaFoto = null;
+  mostrarIcone();
+  desenhar();
+  if (selecionado !== null) selecionar(bloco(selecionado) ? selecionado : null, { abrirPainel: !painel.inert });
+  else {
+    const ficam = new Set([...selecao].filter((id) => bloco(id)));
+    selecionar(null);
+    selecao = ficam;
+    marcarCartoes(selecao);
+  }
+  if (!painelVariaveis.inert) {
+    fecharFormulario();
+    mostrarVariaveis();
   }
 }
 
@@ -854,6 +908,7 @@ function fecharVariaveis() {
 }
 
 function mostrarVariaveis() {
+  notar();
   recusaVariavel.hidden = true;
   $("#sem-variaveis").hidden = estado.variaveis.length > 0;
   $("#lista-variaveis").replaceChildren(...estado.variaveis.map((v, i) => {
@@ -1823,8 +1878,11 @@ async function salvar() {
     }
     return false;
   }
+  if (agendado) conferir(); // a mudança ainda não conferida entra no Desfazer antes da foto do salvo
   estado.original = campoNome.value = nome;
   estado.renomeadas = {}; // o fluxo salvo é o novo ponto de partida dos nomes
+  copias = copias.map((f) => JSON.stringify({ ...JSON.parse(f), renomeadas: {} })); // desfazer depois de salvar não refaz a troca de nomes já gravada
+  fotoAtual = foto();
   nenhumaAlteracao = serializar();
   avisar("Fluxo salvo.");
   return true;
@@ -1860,6 +1918,9 @@ addEventListener("keydown", (evento) => {
   if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
     evento.preventDefault();
     salvar();
+  } else if ((evento.ctrlKey || evento.metaKey) && !evento.shiftKey && evento.key.toLowerCase() === "z" && !document.querySelector("dialog[open]")) {
+    evento.preventDefault(); // também num campo: o desfazer do campo não age à parte
+    desfazer();
   } else if (evento.key === "Escape" && !document.querySelector("dialog[open]") && !evento.target.closest(CAMPO_DE_TEXTO)) {
     if (cancelarEscolhaDeTeclas()) mostrarTeclas(bloco(selecionado));
     else if (ancoraDoMenu) fecharMenu({ foco: true });
@@ -1894,6 +1955,7 @@ async function iniciar() {
   await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });
   desenhar();
   centralizar({ animar: false });
+  fotoAtual = foto();
   nenhumaAlteracao = serializar();
   if (!dados.original) campoNome.focus();
 }

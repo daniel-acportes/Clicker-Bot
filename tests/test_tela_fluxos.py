@@ -428,6 +428,19 @@ def test_excluir_gravacao_lista_os_fluxos_que_a_usam(abrir_parado, criar, criar_
     expect(modal.locator(".nota-excluir")).not_to_contain_text("Outro")
 
 
+def test_excluir_fluxo_lista_os_fluxos_que_o_usam(abrir_parado, criar_fluxo, tmp_path):
+    criar_fluxo("B")
+    criar_fluxo("Um", gravacoes=())
+    (tmp_path / "fluxos" / "Um.json").write_text(json.dumps({"versao": 2, "repeticao": 1, "blocos": [{"tipo": "fluxo", "nome": "B"}]}), encoding="utf-8")
+    criar_fluxo("Outro")
+    pagina = abrir_fluxos(abrir_parado)
+    tile(pagina, "B").get_by_role("button", name="B 1 gravação").click(button="right")
+    pagina.get_by_role("menuitem", name="Excluir").click()
+    nota = pagina.get_by_role("dialog", name="Excluir fluxo").locator(".nota-excluir")
+    expect(nota).to_contain_text("Um")
+    expect(nota).not_to_contain_text("Outro")
+
+
 def test_excluir_gravacao_sem_fluxos_fica_como_na_v1(abrir_parado, criar, criar_fluxo):
     criar("a")
     criar("b")

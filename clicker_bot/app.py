@@ -698,12 +698,13 @@ def usos_de_fluxos(blocos):
     return [b["nome"] for b in blocos_de(blocos, "fluxo")]
 
 
-def trocar_gravacao(blocos, nome, novo):
-    """A fila com os blocos da gravação `nome` passados a `novo` (None: tirados), em qualquer profundidade."""
+def trocar_gravacao(blocos, nome, novo, tipo="gravacao"):
+    """A fila com os blocos de `tipo` (gravação ou fluxo) `nome` passados a `novo` (None: tirados), em qualquer profundidade."""
+    é = lambda b: b["tipo"] == tipo and b["nome"].casefold() == nome.casefold()  # noqa: E731
     return [
-        b | {"nome": novo} if b["tipo"] == "gravacao" and b["nome"] == nome else b | {f: trocar_gravacao(b[f], nome, novo) for f in FILAS if f in b}
+        b | {"nome": novo} if é(b) else b | {f: trocar_gravacao(b[f], nome, novo, tipo) for f in FILAS if f in b}
         for b in blocos
-        if novo or b["tipo"] != "gravacao" or b["nome"] != nome
+        if novo or not é(b)
     ]
 
 
@@ -1053,7 +1054,7 @@ class App:
                     {"nome": arquivo.stem}
                     | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["fluxo"])
                     | (fluxo := ler_fluxo(arquivo))
-                    | {"gravacoes": [{k: g[k] for k in ("nome", "velocidade", "ciclos")} for g in gravacoes_de(fluxo["blocos"])]}
+                    | {"gravacoes": [{k: g[k] for k in ("nome", "velocidade", "ciclos")} for g in gravacoes_de(fluxo["blocos"])], "fluxos": usos_de_fluxos(fluxo["blocos"])}
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
@@ -1571,8 +1572,8 @@ class App:
             if self._selecao == ("gravacao", nome):
                 self._selecao = ("gravacao", novo)
 
-    def _atualizar_fluxos(self, nome, novo):
-        """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação. Avisa os que não conseguir atualizar."""
+    def _atualizar_fluxos(self, nome, novo, tipo="gravacao"):
+        """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação (ou, com `tipo` "fluxo", o fluxo). Avisa os que não conseguir atualizar."""
         falharam = []
         for arquivo in sorted(self._fluxos.glob("*.json")):
             try:
@@ -1582,9 +1583,9 @@ class App:
                 continue
             except ERROS_DE_LEITURA:  # o danificado já é avisado em listar_fluxos
                 continue
-            if not any(g["nome"] == nome for g in gravacoes_de(fluxo["blocos"])):
+            if not any(g["nome"].casefold() == nome.casefold() for g in blocos_de(fluxo["blocos"], tipo)):
                 continue
-            fluxo["blocos"] = trocar_gravacao(fluxo["blocos"], nome, novo)
+            fluxo["blocos"] = trocar_gravacao(fluxo["blocos"], nome, novo, tipo)
             try:
                 escrever_json(arquivo, fluxo)
             except OSError:
@@ -1878,6 +1879,8 @@ class App:
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
             self._guardar_referencias(nome, original, blocos)
+            if trocou:
+                self._atualizar_fluxos(original, nome, "fluxo")
             if original:
                 self._apagar_ponto(original)
             self._apagar_ponto(nome)
@@ -2018,6 +2021,8 @@ class App:
             else:
                 erro = None
             self._apagar_ponto(nome)
+            if not erro:
+                self._atualizar_fluxos(nome, None, "fluxo")
             shutil.rmtree(self._fluxos / nome, ignore_errors=True)  # as imagens de referência
             with suppress(OSError):
                 self._organizar("fluxo", lambda itens, _: tirar_item(itens, nome))
@@ -2039,10 +2044,16 @@ class App:
         dados_dos_fluxos, dados_das_gravacoes, escolhidas, dados_das_imagens = {}, {}, {}, {}  # nome -> bytes do arquivo; casefold -> nome; "fluxo/arquivo.png" -> bytes
         lendo = None
         try:
-            for n in fluxos:
-                lendo = n
+            pendentes, vistos = list(fluxos), set()
+            while pendentes:  # os marcados e, em qualquer profundidade, os que eles usam
+                lendo = n = pendentes.pop(0)
                 arquivo = self._arquivo(n, self._fluxos)
                 fluxo = ler_fluxo(arquivo)
+                n = next((e.stem for e in self._fluxos.glob("*.json") if e.stem.casefold() == n.casefold()), n)  # o nome como está no disco
+                if n.casefold() in vistos:
+                    continue
+                vistos.add(n.casefold())
+                pendentes += usos_de_fluxos(fluxo["blocos"])
                 dados_dos_fluxos[n] = json.dumps(fluxo, indent=1)
                 for imagem in referencias_de(fluxo["blocos"]):
                     dados_das_imagens[f"{n}/{imagem}"] = (self._fluxos / n / imagem).read_bytes()
@@ -2114,6 +2125,10 @@ class App:
         for nome, dados in pacote["fluxos"].items():
             if any(g["nome"] not in pacote["gravacoes"] and g["nome"] not in existentes for g in gravacoes_de(dados["blocos"])):
                 raise ValueError(f"o fluxo {nome} usa uma gravação que não veio nem existe")
+        presentes = {n.casefold() for n in pacote["fluxos"]} | {a.stem.casefold() for a in self._fluxos.glob("*.json")}
+        for nome, dados in pacote["fluxos"].items():
+            if any(f.casefold() not in presentes for f in usos_de_fluxos(dados["blocos"])):
+                raise ValueError(f"o fluxo {nome} usa um fluxo que não veio nem existe")
         return pacote
 
     def _conflitos(self, pacote):
@@ -2197,9 +2212,8 @@ class App:
                     arquivo.unlink() if bytes_antigos is None else arquivo.write_bytes(bytes_antigos)
             return {"erro": "Não foi possível importar. Nada foi alterado."}
         for tipo, antigo, nome in trocados:
-            if tipo == "gravacao":
-                self._atualizar_fluxos(antigo, nome)
-            else:
+            self._atualizar_fluxos(antigo, nome, tipo)
+            if tipo == "fluxo":
                 self._apagar_ponto(antigo)
             self._renomear_agendamentos(tipo, antigo, nome)
         for nome in pacote["fluxos"]:

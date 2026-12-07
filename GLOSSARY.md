@@ -32,18 +32,22 @@ Por quanto tempo uma execução continua começando ciclos novos, como alternati
 _Avoid_: Duração (é o tamanho de uma gravação), timer
 
 **Fluxo**:
-Um fluxograma de blocos montado no editor de fluxos e executado do primeiro ao último bloco, seguindo os ramos das decisões e as voltas dos laços.
+Um fluxograma de blocos montado no editor de fluxos e executado do primeiro ao último bloco, seguindo os ramos das decisões e as voltas dos laços. Pode conter outros fluxos, mas nunca a si mesmo, nem por outro fluxo.
 
 **Bloco**:
-Uma peça do fluxo: uma gravação, uma ação, uma decisão, um laço ou um "próximo valor" de uma variável.
+Uma peça do fluxo: uma gravação, outro fluxo, uma ação, uma decisão, um laço ou um "próximo valor" de uma variável.
 _Avoid_: Nó, passo, item
 
 **Ação**:
-Um único comando montado no editor, sem ter sido gravado: um clique, uma combinação de teclas, digitar um texto, esperar, rolar ou tirar um print guardado.
+Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar ou tirar um print guardado.
 _Avoid_: Etapa (é o que se grava), comando
 
 **Condição**:
-Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência, ou o valor de uma variável.
+Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência ou a contém em qualquer lugar, ou o valor de uma variável.
+
+**Área**:
+Um retângulo marcado na tela, onde uma condição ou uma ação olha.
+_Avoid_: Intervalo, região
 
 **Decisão**:
 Um bloco que testa uma ou mais condições (todas com "e" ou todas com "ou") e segue pelo ramo ENTÃO, se o teste der verdadeiro, ou pelo SENÃO.

@@ -354,6 +354,12 @@ body[data-painel] #torre { right: 392px; }
 #form-variavel select.campo { appearance: auto; }
 #form-variavel textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
 #form-variavel select.campo option { background: var(--option-bg-color); color: var(--text-color); }
+.valores-proprios { display: grid; gap: 12px; margin-top: 12px; }
+.valor-proprio { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-color); border-radius: 16px; }
+.valor-proprio .titulo-valor { font-size: 19px; font-weight: 700; }
+.valor-proprio .resumo-valor { font-size: 14px; opacity: .8; }
+.valor-proprio .campo-valor { display: grid; gap: 6px; }
+.valor-proprio textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
 .erro-variavel:empty { display: none; }
 .erro-variavel, .recusa-variavel { display: block; margin: 0 0 12px; }
 .recusa-variavel p { margin: 0 0 6px; }

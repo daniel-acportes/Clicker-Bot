@@ -165,6 +165,7 @@
     </div>
     <div data-tipo="fluxo" hidden>
       <p class="dica">Roda o fluxo escolhido uma vez, com as variáveis dele, e segue para o próximo bloco. Para repetir, ponha o bloco dentro de um laço.</p>
+      <div id="valores-proprios" class="valores-proprios"></div>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
@@ -208,6 +209,7 @@
       <label class="rotulo-campo" data-regras="juncao">Arrays a juntar<input type="text" id="v-arrays" class="campo" autocomplete="off" spellcheck="false"></label>
       <label class="rotulo-campo" data-regras="percorrer">Array<select id="v-array" class="campo" aria-label="Array"></select></label>
       <label class="rotulo-campo" data-regras="percorrer">Ordem<select id="v-ordem" class="campo" aria-label="Ordem"><option value="progressivo">Progressiva (do primeiro ao último)</option><option value="regressivo">Regressiva (do último ao primeiro)</option><option value="aleatorio">Aleatória (pode repetir)</option></select></label>
+      <label class="chip chip-duplo" data-regras="fixo progressivo regressivo aleatorio lista"><input type="checkbox" id="v-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por outro fluxo</label>
       <p id="dica-regra" class="dica"></p>
       <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
       <div class="acoes-condicao">

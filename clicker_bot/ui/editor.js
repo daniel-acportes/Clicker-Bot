@@ -325,7 +325,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
-  fluxo: () => "Fluxo",
+  fluxo: ({ valores }) => (valores ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -524,6 +524,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   $("#cliques").value = b.cliques ?? "";
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
   mostrarTeclas(b);
+  if (b.tipo === "fluxo") mostrarValoresProprios(b);
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);
@@ -860,7 +861,7 @@ function mostrarVariaveis() {
       <button type="button" class="acao-variavel editar-variavel icone">edit</button>
       <button type="button" class="acao-variavel apagar-variavel icone">delete</button>`;
     item.querySelector(".titulo-bloco").textContent = v.nome;
-    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}${v.editavel ? " · editável" : ""}`;
     const proximo = item.querySelector(".proximo-da-variavel");
     proximo.hidden = v.regra === "fixo" || ehArray(v); // a fixa e o array não mudam: não têm "Próximo valor"
     proximo.setAttribute("aria-label", `Adicionar Próximo valor de ${v.nome}`);
@@ -882,6 +883,7 @@ function mostrarCamposDaRegra() {
   $("#v-array").value = escolhido;
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
   for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
+  $("#v-editavel").closest("label").hidden = !$("#v-editavel").closest("label").dataset.regras.split(" ").includes(regra);
   $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
 }
 
@@ -896,6 +898,7 @@ function abrirFormulario(indice) {
   $("#v-itens").value = (v.itens ?? []).map(mostrarValor).join("\n");
   $("#v-arrays").value = (v.arrays ?? []).join(", ");
   $("#v-ordem").value = v.ordem ?? "progressivo";
+  $("#v-editavel").checked = v.editavel === true;
   erroVariavel.textContent = "";
   $("#v-array").replaceChildren(new Option(v.array ?? "", v.array ?? "")); // a lista de arrays se refaz em mostrarCamposDaRegra
   $("#v-array").value = v.array ?? "";
@@ -915,18 +918,83 @@ function fecharFormulario() {
   $("#nova-variavel").hidden = false;
 }
 
-const lerNumero = (campo) => {
-  const t = $(`#v-${campo}`).value.trim().replace(",", ".");
-  return t === "" ? null : Number(t);
-};
-const lerCampo = (campo, tipo) => {
-  if (campo === "passo" || ehNumero(tipo)) return lerNumero(campo);
-  const bruto = $(`#v-${campo}`).value;
+/** O texto de um campo da regra como valor do arquivo: número, texto ou null (em branco). Serve ao formulário da variável e ao valor próprio do bloco. */
+const lerTexto = (bruto, campo, tipo) => {
+  if (campo === "passo" || ehNumero(tipo)) {
+    const t = bruto.trim().replace(",", ".");
+    return t === "" ? null : Number(t);
+  }
   return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
 };
+const lerCampo = (campo, tipo) => lerTexto($(`#v-${campo}`).value, campo, tipo);
 
 /** Um item por linha (linha em branco não conta); o número que não é número segue como texto, para o app recusar com o motivo. */
-const lerItens = (tipo) => $("#v-itens").value.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+const lerItens = (tipo, texto = $("#v-itens").value) => texto.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+
+/* o painel do bloco do fluxo de dentro: as variáveis editáveis dele e o valor próprio de cada uma (só o que mudou vai no bloco) */
+const ROTULO_DO_CAMPO = { valor: "Valor", inicial: "Valor inicial", passo: "Passo", limite: "Limite (opcional)", minimo: "Mínimo", maximo: "Máximo", itens: "Itens" };
+let vezDosValores = 0; // a resposta do App que chega depois de outro bloco ser aberto é descartada
+
+async function mostrarValoresProprios(b) {
+  const vez = ++vezDosValores, raiz = $("#valores-proprios");
+  const editaveis = await api().variaveis_editaveis(b.nome);
+  if (vez !== vezDosValores) return;
+  if (!editaveis.length) {
+    raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem variáveis editáveis." }));
+    return;
+  }
+  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)));
+}
+
+function secaoDoValorProprio(b, v, indice) {
+  const proprio = b.valores?.[v.nome], campos = v.regra === "lista" ? ["itens"] : CAMPOS_DA_REGRA[v.regra];
+  const secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor"></div>`;
+  secao.querySelector(".titulo-valor").textContent = v.nome;
+  secao.querySelector(".resumo-valor").textContent = `${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+  const area = secao.querySelector(".campo-valor"), entradas = {};
+  const unidade = v.tipo === "date" ? " (dias)" : v.tipo === "time" ? ` (${v.unidade})` : "";
+  for (const campo of campos) {
+    const rotulo = document.createElement("label");
+    rotulo.className = "rotulo-campo";
+    const entrada = document.createElement(campo === "itens" ? "textarea" : "input");
+    entrada.className = "campo";
+    entrada.autocomplete = "off";
+    entrada.spellcheck = false;
+    if (campo === "itens") entrada.rows = 5;
+    const atual = proprio && campo in proprio ? proprio[campo] : v[campo];
+    entrada.value = campo === "itens" ? atual.map(mostrarValor).join("\n") : mostrarValor(atual ?? "");
+    entrada.oninput = atualizar;
+    entradas[campo] = entrada;
+    rotulo.append(`${ROTULO_DO_CAMPO[campo]}${campo === "passo" ? unidade : ""}`, entrada);
+    area.append(rotulo);
+  }
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(proprio ? "proprio" : "fluxo");
+  const guardar = (campos_alterados) => {
+    const valores = { ...b.valores };
+    if (campos_alterados && Object.keys(campos_alterados).length) valores[v.nome] = campos_alterados;
+    else delete valores[v.nome];
+    if (Object.keys(valores).length) b.valores = valores; else delete b.valores;
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  function atualizar() {
+    const mudados = {};
+    for (const [campo, entrada] of Object.entries(entradas)) {
+      const lido = campo === "itens" ? lerItens(v.tipo, entrada.value) : lerTexto(entrada.value, campo, v.tipo);
+      if (JSON.stringify(lido) !== JSON.stringify(v[campo])) mudados[campo] = lido;
+    }
+    guardar(mudados);
+  }
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); if (r.value === "fluxo") guardar(null); else atualizar(); };
+  return secao;
+}
 
 formVariavel.onsubmit = async (evento) => {
   evento.preventDefault();
@@ -937,6 +1005,7 @@ formVariavel.onsubmit = async (evento) => {
   if (regra === "juncao") v.arrays = $("#v-arrays").value.split(",").map((n) => n.trim()).filter(Boolean);
   if (regra === "percorrer") Object.assign(v, { array: $("#v-array").value, ordem: $("#v-ordem").value });
   if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
+  if ($("#v-editavel").checked && !$("#v-editavel").closest("label").hidden) v.editavel = true;
   const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao));
   if (motivo) {
     erroVariavel.textContent = motivo;

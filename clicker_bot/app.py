@@ -315,11 +315,13 @@ def motivo_da_variavel(v, outras=()):
     if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
         return "A variável não está no formato esperado."
     unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
-    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade:
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel"}:
         return "A variável não está no formato esperado."
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
         return "O nome da variável começa com uma letra e só tem letras, números e _, até 40 caracteres."
+    if "editavel" in v and (v["editavel"] is not True or v["regra"] in ("juncao", "percorrer")):
+        return f"{nome}: só a variável fixa, progressiva, regressiva, aleatória ou lista pode ser editável por outro fluxo."
     if nome.casefold() in {str(o["nome"] if isinstance(o, dict) and "nome" in o else o).casefold() for o in outras}:
         return f"Já existe uma variável chamada {nome}."
     tipo = v["tipo"]
@@ -352,6 +354,36 @@ def motivo_das_variaveis(variaveis):
     for i, v in enumerate(variaveis):
         if motivo := motivo_da_variavel(v, variaveis[:i] + variaveis[i + 1 :]):
             return motivo
+
+
+VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel"}  # o que um valor próprio nunca muda
+
+
+def motivo_dos_valores(valores, variaveis):
+    """Por que os valores próprios `valores` ({variável: {campo: valor}}) de um bloco não servem às `variaveis` do fluxo de dentro, ou None.
+    Cada um é juntado à variável e passa pela mesma validação de variável."""
+    por_nome = {v["nome"].casefold(): v for v in variaveis}
+    for nome, campos in valores.items():
+        v = por_nome.get(nome.casefold())
+        if v is None:
+            return f"{nome}: o fluxo não tem essa variável."
+        if not v.get("editavel"):
+            return f"{nome}: a variável não é editável por outro fluxo."
+        if campos.keys() & VALOR_FIXO_DA_VARIAVEL:
+            return f"{nome}: só os valores da regra mudam, não o nome, o tipo, a regra nem a opção de editável."
+        if motivo := motivo_da_variavel(v | campos, [o for o in variaveis if o is not v]):
+            return motivo
+
+
+def com_valores_proprios(variaveis, valores):
+    """As `variaveis` do fluxo de dentro com os valores próprios do bloco por cima."""
+    por_nome = {n.casefold(): c for n, c in valores.items()}
+    return [v | por_nome.get(v["nome"].casefold(), {}) for v in variaveis]
+
+
+def valores_validos(valores):
+    """A forma de `valores` num bloco Fluxo: ao menos uma variável, cada uma com ao menos um campo."""
+    return type(valores) is dict and bool(valores) and all(type(n) is str and type(c) is dict and c and all(type(k) is str for k in c) for n, c in valores.items())
 
 
 def com_variaveis(variaveis):
@@ -488,7 +520,10 @@ ACOES = {
         "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço; o do print temporário, de 1 a 40 caracteres.",
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
-    "fluxo": (lambda r: r.keys() == {"nome"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo"), "Escolha o fluxo a executar."),
+    "fluxo": (
+        lambda r: {"nome"} <= r.keys() <= {"nome", "valores"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo") and ("valores" not in r or valores_validos(r["valores"])),
+        "Escolha o fluxo a executar.",
+    ),
 }
 
 
@@ -1796,6 +1831,13 @@ class App:
             except OSError:
                 return None
 
+    def variaveis_editaveis(self, fluxo):
+        """As variáveis editáveis do fluxo `fluxo`, inteiras, com os valores que ele tem agora (o editor mostra o do fluxo e deixa dar um valor próprio); vazio se não dá para ler."""
+        try:
+            return [v for v in ler_fluxo(self._fluxos / f"{fluxo}.json").get("variaveis", []) if v.get("editavel")]
+        except ERROS_DE_LEITURA:
+            return []
+
     def motivo_da_variavel(self, variavel, outras):
         """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""
         return motivo_da_variavel(variavel, outras if isinstance(outras, list) else [])
@@ -1892,6 +1934,13 @@ class App:
                     return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 if bloco["tipo"] == "fluxo" and not (self._fluxos / f"{bloco['nome']}.json").is_file():
                     return {"motivo": f"O fluxo {bloco['nome']} não existe mais.", "caminho": aqui}
+                if bloco["tipo"] == "fluxo" and "valores" in bloco:
+                    try:
+                        motivo = motivo_dos_valores(bloco["valores"], ler_fluxo(self._fluxos / f"{bloco['nome']}.json").get("variaveis", []))
+                    except ERROS_DE_LEITURA:
+                        motivo = "o fluxo está danificado"
+                    if motivo:
+                        return {"motivo": f'Valores próprios do fluxo {bloco["nome"]}: {motivo}', "caminho": aqui}
                 continue
             if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
                 return "Um dos blocos do fluxo não está no formato esperado."
@@ -2944,11 +2993,16 @@ class App:
         passos, aviso = self._abrir(nome, fluxo, ex.pilha)  # a reserva: o arquivo pode ter mudado depois da conferência do começo
         if aviso:
             raise ErroNoFluxo(aviso)  # o aviso já diz o fluxo
+        variaveis = fluxo.get("variaveis", [])
+        if "valores" in bloco:  # o fluxo de dentro pode ter mudado fora do app desde que o bloco foi salvo
+            if motivo := motivo_dos_valores(bloco["valores"], variaveis):
+                raise ErroNoFluxo(f'Valores próprios do fluxo "{nome}": {motivo}')
+            variaveis = com_valores_proprios(variaveis, bloco["valores"])
         registro, fora, prints_fora = self._registro, self._variaveis, self._prints
         if registro:
             registro.fluxo(nome)
         ex.pilha.append(nome)
-        self._variaveis, self._prints = self._variaveis_de(fluxo.get("variaveis", [])), {}
+        self._variaveis, self._prints = self._variaveis_de(variaveis), {}
         try:
             return self._fila(passos, ex)
         except ErroNoFluxo:  # só o fluxo mais de dentro

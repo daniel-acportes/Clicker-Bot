@@ -375,6 +375,28 @@ def motivo_dos_valores(valores, variaveis):
             return motivo
 
 
+def atualizar_valores(blocos, nome, variaveis, renomeadas):
+    """A fila com os valores próprios dos blocos do fluxo `nome` postos em dia com as novas `variaveis` dele (`renomeadas`: nome antigo -> novo).
+    Devolve (fila, perdeu): `perdeu` é verdadeiro se algum valor foi descartado."""
+    troca = {a.casefold(): n for a, n in renomeadas.items()}
+    novos = {n.casefold() for n in troca.values()}
+    perdeu = False
+
+    def um(b):
+        nonlocal perdeu
+        if b["tipo"] == "fluxo" and b["nome"].casefold() == nome.casefold() and "valores" in b:
+            valores = {}
+            for v, c in b["valores"].items():
+                v = troca.get(v.casefold(), v if v.casefold() not in novos else None)  # o nome que outra variável tomou não é mais dele
+                if v and motivo_dos_valores({v: c}, variaveis) is None:
+                    valores[v] = c
+            perdeu = perdeu or len(valores) < len(b["valores"])
+            return {k: x for k, x in b.items() if k != "valores"} | ({"valores": valores} if valores else {})
+        return b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
+
+    return [um(b) for b in blocos], perdeu
+
+
 def com_valores_proprios(variaveis, valores):
     """As `variaveis` do fluxo de dentro com os valores próprios do bloco por cima."""
     por_nome = {n.casefold(): c for n, c in valores.items()}
@@ -1722,9 +1744,10 @@ class App:
             if self._selecao == ("gravacao", nome):
                 self._selecao = ("gravacao", novo)
 
-    def _atualizar_fluxos(self, nome, novo, tipo="gravacao"):
-        """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação (ou, com `tipo` "fluxo", o fluxo). Avisa os que não conseguir atualizar."""
-        falharam = []
+    def _atualizar_fluxos(self, nome, novo, tipo="gravacao", variaveis=None, renomeadas=None):
+        """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação (ou, com `tipo` "fluxo", o fluxo). Com `variaveis` (as novas do fluxo `novo`),
+        põe em dia os valores próprios dos blocos dele, seguindo as `renomeadas`. Avisa os que não conseguir atualizar e os que perderam valores."""
+        falharam, perderam = [], []
         for arquivo in sorted(self._fluxos.glob("*.json")):
             try:
                 fluxo = ler_fluxo(arquivo)
@@ -1735,16 +1758,26 @@ class App:
                 continue
             if not any(g["nome"].casefold() == nome.casefold() for g in blocos_de(fluxo["blocos"], tipo)):
                 continue
-            fluxo["blocos"] = trocar_gravacao(fluxo["blocos"], nome, novo, tipo)
+            blocos = trocar_gravacao(fluxo["blocos"], nome, novo, tipo)
+            if variaveis is not None:
+                blocos, perdeu = atualizar_valores(blocos, novo, variaveis, renomeadas or {})
+                if blocos == fluxo["blocos"]:
+                    continue
+            fluxo["blocos"] = blocos
             try:
                 escrever_json(arquivo, fluxo)
             except OSError:
                 falharam.append(arquivo.stem)
             else:
+                if variaveis is not None and perdeu:
+                    perderam.append(arquivo.stem)
                 if not novo:  # tirar uma gravação desloca as posições: o ponto não vale mais
                     self._apagar_ponto(arquivo.stem)
-        if falharam:  # um aviso só: o seguinte cobriria o anterior
-            self._notificar("aviso", f"Não foi possível atualizar os fluxos: {', '.join(falharam)}.")
+        avisos = ([f"Não foi possível atualizar os fluxos: {', '.join(falharam)}."] if falharam else []) + (
+            [f"Estes fluxos perderam valores próprios do fluxo {novo}: {', '.join(perderam)}."] if perderam else []
+        )
+        if avisos:  # um aviso só: o seguinte cobriria o anterior
+            self._notificar("aviso", " ".join(avisos))
 
     def excluir(self, nome):
         """Apaga uma gravação. Devolve o motivo, se for recusado."""
@@ -1893,12 +1926,12 @@ class App:
             shutil.rmtree(self._rascunho, ignore_errors=True)  # descartar as alterações descarta os prints novos
         self._editor("fechar")
 
-    def salvar_fluxo(self, nome, blocos, original=None, icone=None, resolucao=None, variaveis=None):
+    def salvar_fluxo(self, nome, blocos, original=None, icone=None, resolucao=None, variaveis=None, renomeadas=None):
         """Cria o fluxo `nome` ou, com `original`, edita e renomeia esse fluxo (a partição fica como está; o novo não tem). Sem
-        `icone`, o fluxo novo fica com o padrão e o editado mantém o dele. `blocos`: a árvore do editor; `resolucao`: a da tela em que os pontos dos blocos foram marcados ([L, A]; sem pontos, é ignorada); `variaveis`: as variáveis do fluxo. Devolve o motivo, se for
+        `icone`, o fluxo novo fica com o padrão e o editado mantém o dele. `blocos`: a árvore do editor; `resolucao`: a da tela em que os pontos dos blocos foram marcados ([L, A]; sem pontos, é ignorada); `variaveis`: as variáveis do fluxo; `renomeadas`: {nome que a variável tinha ao abrir: nome de agora}, para os valores próprios dos outros fluxos a seguirem. Devolve o motivo, se for
         recusado: um texto, ou {"motivo", "caminho"} se o problema é de um bloco (`caminho`: índice na fila, e, dentro de um
         bloco, o nome da fila e o índice, como [2, "entao", 0])."""
-        motivo = self._salvar_fluxo(nome, blocos, original, icone, resolucao, variaveis or [])
+        motivo = self._salvar_fluxo(nome, blocos, original, icone, resolucao, variaveis or [], {a: n for a, n in renomeadas.items() if type(a) is str and type(n) is str} if isinstance(renomeadas, dict) else {})
         if motivo is None:
             with self._trava:
                 if self._editando and self._editando["original"] == original:
@@ -1969,7 +2002,7 @@ class App:
             return {"motivo": "Coloque ao menos um bloco dentro do laço.", "caminho": aqui}
         return self._recusar_blocos(bloco["blocos"], [*aqui, "blocos"])
 
-    def _salvar_fluxo(self, nome, blocos, original, icone, resolucao, variaveis):
+    def _salvar_fluxo(self, nome, blocos, original, icone, resolucao, variaveis, renomeadas):
         if not isinstance(nome, str):
             return motivo_do_nome("", "o fluxo")
         nome = nome.strip()
@@ -2047,8 +2080,7 @@ class App:
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
             self._guardar_referencias(nome, original, blocos)
-            if trocou:
-                self._atualizar_fluxos(original, nome, "fluxo")
+            self._atualizar_fluxos(original, nome, "fluxo", variaveis, renomeadas)
             if original:
                 self._apagar_ponto(original)
             self._apagar_ponto(nome)

@@ -273,7 +273,7 @@ const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : 
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
-let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [] }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
+let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [], renomeadas: {} }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
 let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
@@ -1016,6 +1016,8 @@ formVariavel.onsubmit = async (evento) => {
     const antigo = estado.variaveis[emEdicao];
     estado.variaveis[emEdicao] = v;
     if (antigo.nome !== v.nome) {
+      const origem = Object.keys(estado.renomeadas).find((o) => estado.renomeadas[o] === antigo.nome) ?? antigo.nome; // renomeada de novo: segue o nome de quando abriu
+      estado.renomeadas[origem] = v.nome;
       estado.blocos = await api().renomear_variavel(estado.blocos, antigo.nome, v.nome); // blocos, textos e condições
       if (ehArray(antigo)) { // e as junções e as variáveis que o usam
         const troca = (n) => (n.toLowerCase() === antigo.nome.toLowerCase() ? v.nome : n);
@@ -1701,7 +1703,7 @@ function balancar(elemento) {
 /** Salva o fluxo. Devolve se salvou; senão o motivo aparece num aviso e, se é de um bloco, o cartão é destacado. */
 async function salvar() {
   const { nome, icone, blocos, resolucao, variaveis } = JSON.parse(serializar());
-  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis);
+  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis, estado.renomeadas);
   if (recusa) {
     const { motivo, caminho } = typeof recusa === "string" ? { motivo: recusa } : recusa;
     avisar(motivo, true);
@@ -1713,6 +1715,7 @@ async function salvar() {
     return false;
   }
   estado.original = campoNome.value = nome;
+  estado.renomeadas = {}; // o fluxo salvo é o novo ponto de partida dos nomes
   nenhumaAlteracao = serializar();
   avisar("Fluxo salvo.");
   return true;
@@ -1775,7 +1778,7 @@ async function iniciar() {
   try { aplicar(await api().tema()); } catch { /* fica o padrão */ }
   const dados = await api().dados_do_editor();
   if (!dados) return; // aberta sem o App ter pedido: nada a editar
-  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [] };
+  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [], renomeadas: {} };
   campoNome.value = dados.nome;
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });

@@ -508,9 +508,10 @@ TOLERANCIA_DA_IMAGEM = 10  # quanto cada canal de um pixel pode diferir da refer
 
 
 def imagem_valida(r):
-    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo) e a semelhança mínima (1 a 100 %)."""
+    """Os campos de uma condição de imagem: a área marcada, o print de referência dela (uma imagem na pasta do fluxo), a semelhança mínima
+    (1 a 100 %) e, opcional, o modo: "igual" (a área é igual à referência; o de sem modo) ou "existe" (a referência aparece em algum lugar dela)."""
     return (
-        r.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"}
+        r.keys() - {"modo"} == {"x", "y", "largura", "altura", "referencia", "semelhanca"} and r.get("modo", "igual") in ("igual", "existe")
         and coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0
         and type(r["referencia"]) is str and REFERENCIA.fullmatch(r["referencia"]) is not None
         and type(r["semelhanca"]) is int and 1 <= r["semelhanca"] <= 100
@@ -558,7 +559,10 @@ CONDICOES = {
     "imagem": (
         imagem_valida,
         "Marque a área da imagem, tire o print de referência e informe a semelhança de 1 a 100%.",
-        lambda c: f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}",
+        lambda c: (
+            f"imagem {'não ' if c['negar'] else ''}existe na área (≥{c['semelhanca']}%) em {c['x']}, {c['y']}" if c.get("modo") == "existe"
+            else f"área {'não ' if c['negar'] else ''}igual à referência (≥{c['semelhanca']}%) em {c['x']}, {c['y']}"
+        ),
     ),
     "texto": (
         texto_valido,
@@ -2907,11 +2911,14 @@ class App:
         return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
 
     def _condicao_imagem(self, condicao):
-        """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?"""
+        """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?
+        No modo "existe", de um pedaço da área do tamanho da referência, em qualquer lugar dela."""
         dispositivo = self._dispositivo
         if "resolucao" in condicao and condicao["resolucao"] != dispositivo.resolucao():  # só na execução; "Testar agora" olha a tela de agora
             dispositivo.trocar_resolucao(*condicao["resolucao"])
         area = [condicao[k] for k in ("x", "y", "largura", "altura")]
+        if condicao.get("modo") == "existe":
+            return dispositivo.procurar_imagem(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM, condicao["semelhanca"] / 100) is not None
         return dispositivo.semelhanca(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM) >= condicao["semelhanca"] / 100
 
     def _condicao_variavel(self, condicao):

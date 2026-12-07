@@ -131,6 +131,92 @@ def pixels_fisicos():
         user32.SetThreadDpiAwarenessContext(anterior)
 
 
+def _pixels(imagem):
+    """Os bytes BGRA de um Bitmap do System.Drawing, linha a linha (32 bits por pixel: sem sobra no fim da linha)."""
+    import clr  # demora para carregar e só serve aqui
+
+    clr.AddReference("System.Drawing")
+    from System import Array, Byte
+    from System.Drawing import Rectangle
+    from System.Drawing.Imaging import ImageLockMode, PixelFormat
+    from System.Runtime.InteropServices import Marshal
+
+    quadro = imagem.LockBits(Rectangle(0, 0, imagem.Width, imagem.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb)
+    try:
+        bytes_ = Array.CreateInstance(Byte, quadro.Stride * imagem.Height)
+        Marshal.Copy(quadro.Scan0, bytes_, 0, len(bytes_))
+        return bytes(bytes_)
+    finally:
+        imagem.UnlockBits(quadro)
+
+
+AMOSTRA_DA_BUSCA = 32  # pixels da referência que filtram as posições antes da conta completa
+
+
+def procurar(tela, referencia, tolerancia, minimo):
+    """A melhor ocorrência de `referencia` (h, w, 3) em `tela` (H, W, 3), as duas em uint8: (x, y, semelhança) do canto de cima à esquerda,
+    ou None se nenhuma chega a `minimo` (0 a 1). A semelhança é a da condição de imagem: a fração dos pixels com cada canal a no máximo
+    `tolerancia` do da referência. No empate, a primeira em ordem de leitura.
+
+    shortcut: as posições passam antes por uma amostra de pixels da referência (metade das cores mais raras na tela, metade espalhada),
+    com uma folga estatística; uma ocorrência cujas diferenças caiam quase todas na amostra, ou uma fraca (abaixo da melhor achada) feita
+    só de cores comuns, escapa. Se isso aparecer na prática, aumente AMOSTRA_DA_BUSCA ou a folga."""
+    import numpy as np
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    (altura, largura, _), (h, w, _) = tela.shape, referencia.shape
+    if not h or not w or h > altura or w > largura:
+        return None
+    n, pixels = h * w, referencia.reshape(-1, 3)
+    linhas, colunas = altura - h + 1, largura - w + 1
+
+    def cor(rgb):  # 4 bits por canal
+        rgb = rgb.astype(np.int32) >> 4
+        return rgb[..., 0] << 8 | rgb[..., 1] << 4 | rgb[..., 2]
+
+    k = min(n, AMOSTRA_DA_BUSCA)
+    raras = np.argsort(np.bincount(cor(tela).ravel(), minlength=4096)[cor(pixels)], kind="stable")[: k // 2]
+    resto = np.setdiff1d(np.arange(n), raras)
+    amostra = np.concatenate([raras, np.random.default_rng(0).choice(resto, min(len(resto), k - len(raras)), replace=False)])
+    canais = [np.ascontiguousarray(tela[..., c]) for c in range(3)]
+    acertos = np.zeros((linhas, colunas), np.uint8)
+    for i in amostra:
+        dy, dx = divmod(int(i), w)
+        bate = None
+        for c in range(3):
+            v = int(pixels[i, c])
+            baixo, alto = max(v - tolerancia, 0), min(v + tolerancia, 255)
+            # em uint8, o que fica abaixo de `baixo` dá a volta e passa de alto - baixo: um teste só para os dois lados
+            este = canais[c][dy : dy + linhas, dx : dx + colunas] - np.uint8(baixo) <= alto - baixo
+            bate = este if bate is None else bate & este
+        acertos += bate
+
+    janelas = sliding_window_view(tela, (h, w, 3))[:, :, 0]
+    alvo = referencia.astype(np.int16)
+
+    def iguais(ys, xs):
+        return (np.abs(janelas[ys, xs].astype(np.int16) - alvo) <= tolerancia).all(-1).sum((1, 2))
+
+    # as posições que a amostra mais aponta primeiro: a semelhança exata da melhor sobe o mínimo e corta quase todas as outras
+    topo = np.sort(np.argpartition(acertos.ravel(), -64)[-64:] if acertos.size > 64 else np.arange(acertos.size))
+    ys, xs = np.divmod(topo, colunas)
+    contas = iguais(ys, xs)
+    j = int(np.argmax(contas))  # o primeiro máximo: a primeira em ordem de leitura
+    melhor = (int(contas[j]), int(ys[j]), int(xs[j]))
+    m, a = max(minimo, melhor[0] / n), len(amostra)
+    folga = a * (1 - m) + 3 * np.sqrt(a * m * (1 - m)) + 1
+    ys, xs = np.nonzero(acertos >= a - folga)  # em ordem de leitura
+    por_vez = max(1, 4_000_000 // (n * 3))
+    for i in range(0, len(ys), por_vez):
+        y, x = ys[i : i + por_vez], xs[i : i + por_vez]
+        contas = iguais(y, x)
+        j = int(np.argmax(contas))
+        if (-contas[j], y[j], x[j]) < (-melhor[0], melhor[1], melhor[2]):
+            melhor = (int(contas[j]), int(y[j]), int(x[j]))
+        if melhor[0] == n and (melhor[1], melhor[2]) <= (y[-1], x[-1]):
+            break  # nada passa de igual, e o que falta vem depois em ordem de leitura
+    return None if melhor[0] / n < minimo else (melhor[2], melhor[1], melhor[0] / n)
+
 class Dispositivo:
     def __init__(self):
         self._atalhos = {}
@@ -329,28 +415,13 @@ class Dispositivo:
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração (0 a 1) dos pixels da área [x, y, largura, altura] da tela de agora que diferem, em cada canal, no máximo `tolerancia`
         dos do PNG `arquivo`. Um PNG de outro tamanho que a área não se parece com nada: 0."""
-        import clr
-
-        clr.AddReference("System.Drawing")
-        from System import Array, Byte
-        from System.Drawing import Bitmap, Rectangle
-        from System.Drawing.Imaging import ImageLockMode, PixelFormat
-        from System.Runtime.InteropServices import Marshal
-
-        def pixels(imagem):  # BGRA, linha a linha
-            quadro = imagem.LockBits(Rectangle(0, 0, imagem.Width, imagem.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb)
-            try:
-                bytes_ = Array.CreateInstance(Byte, quadro.Stride * imagem.Height)
-                Marshal.Copy(quadro.Scan0, bytes_, 0, len(bytes_))
-                return bytes(bytes_)
-            finally:
-                imagem.UnlockBits(quadro)
+        from System.Drawing import Bitmap
 
         agora, referencia = self._recorte(area), Bitmap(str(arquivo))
         try:
             if (agora.Width, agora.Height) != (referencia.Width, referencia.Height):
                 return 0.0
-            a, b = pixels(agora), pixels(referencia)
+            a, b = _pixels(agora), _pixels(referencia)
         finally:
             agora.Dispose()
             referencia.Dispose()
@@ -359,6 +430,23 @@ class Dispositivo:
             for i in range(0, len(a), 4)
         )
         return iguais / (len(a) // 4)
+
+    def procurar_imagem(self, arquivo, area, tolerancia, minimo):
+        """A melhor ocorrência do PNG `arquivo` em qualquer lugar da área [x, y, largura, altura] da tela de agora: (x, y, semelhança),
+        com x e y do canto de cima à esquerda na tela, ou None se nenhuma chega a `minimo` (0 a 1). Veja `procurar`."""
+        import numpy as np
+        from System.Drawing import Bitmap
+
+        def matriz(imagem):  # BGR, linha a linha
+            return np.frombuffer(_pixels(imagem), np.uint8).reshape(imagem.Height, imagem.Width, 4)[..., :3]
+
+        agora, referencia = self._recorte(area), Bitmap(str(arquivo))
+        try:
+            achado = procurar(matriz(agora), matriz(referencia), tolerancia, minimo)
+        finally:
+            agora.Dispose()
+            referencia.Dispose()
+        return achado and (area[0] + achado[0], area[1] + achado[1], achado[2])
 
     @staticmethod
     def _recorte(area):

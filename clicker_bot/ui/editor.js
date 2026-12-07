@@ -93,14 +93,29 @@ const CONDICOES = {
     },
   },
   imagem: {
-    descricao: (c) => (c.referencia ? `área ${c.negar ? "não " : ""}igual à referência ≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}` : "imagem (marque a área)"),
+    descricao: (c) => {
+      if (!c.referencia) return "imagem (marque a área)";
+      const nao = c.negar ? "não " : "", onde = `≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}`;
+      return c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`;
+    },
     titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
-    html: () => `<div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+    html: () => {
+      const grupo = `modo-${proximaCondicao++}`;
+      return `<div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="${grupo}" value="igual"><span class="icone" aria-hidden="true">crop_free</span>A área é igual</label>
+          <label class="chip"><input type="radio" name="${grupo}" value="existe"><span class="icone" aria-hidden="true">image_search</span>Existe na área</label>
+        </div>
+      <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
         <img class="miniatura-referencia" alt="Print de referência da área" hidden>
         <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>
-      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`,
+      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`;
+    },
     ligar(div, c, mudou, b) {
       const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia");
+      for (const r of div.querySelectorAll("[type=radio]")) {
+        r.checked = r.value === (c.modo ?? "igual"); // sem modo: o de antes da v4.1
+        r.onchange = () => { c.modo = r.value; mudou(); };
+      }
       div.querySelector(".ponto-cor").textContent = c.referencia ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
       div.querySelector(".rotulo-marcar").textContent = c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
       if (c.referencia) {

@@ -104,3 +104,19 @@ def test_a_semelhanca_e_editavel_e_o_testar_agora_mostra_o_resultado(abrir_edito
     expect(painel(pagina).locator(".resultado-teste")).to_have_attribute("data-valor", "true")
     salvar_como(pagina)
     assert fluxo_salvo(tmp_path, "f")["blocos"][0]["condicoes"][0]["semelhanca"] == 80
+
+
+def test_o_modo_existe_na_area_aparece_no_cartao_testa_e_salva(abrir_editor, abrir_marcar, dispositivo, tmp_path):
+    pagina = nova_imagem(abrir_editor)
+    expect(painel(pagina).get_by_role("radio", name="A área é igual")).to_be_checked()
+    marcar_area(pagina, abrir_marcar)
+    expect(painel(pagina).locator(".ponto-cor")).to_have_text("X 50 · Y 30 · 50×40")
+    assert "igual à referência" in resumos(pagina)[0]
+    painel(pagina).get_by_role("radio", name="Existe na área").check()
+    assert "existe na área" in resumos(pagina)[0]
+    dispositivo.recortes[(50, 30, 50, 40)] = b"outra coisa"  # a área inteira não é igual
+    dispositivo.achados[(50, 30, 50, 40)] = (60, 35, 1.0)
+    painel(pagina).get_by_role("button", name="Testar agora").click()
+    expect(painel(pagina).locator(".resultado-teste")).to_have_attribute("data-valor", "true")
+    salvar_como(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"][0]["condicoes"][0]["modo"] == "existe"

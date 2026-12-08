@@ -375,10 +375,21 @@ def motivo_dos_valores(valores, variaveis):
             return motivo
 
 
-def atualizar_valores(blocos, nome, variaveis, renomeadas, dentro=(), renomeados=None):
+def atualizar_valores(blocos, nome, variaveis, renomeadas, dentro=(), renomeados=None, antes=()):
     """A fila com os valores próprios dos blocos do fluxo `nome` postos em dia com as novas `variaveis` e a nova fila `dentro` dele
-    (`renomeadas`: variável antiga -> nova; `renomeados`: o mesmo, dos laços editáveis). Devolve (fila, perdeu): `perdeu` é verdadeiro se algum valor foi descartado."""
+    (`renomeadas`: variável antiga -> nova; `renomeados`: o mesmo, dos laços e condições editáveis; `antes`: a fila de antes, para ver a condição
+    que trocou entre "igual" e "contém"). Devolve (fila, perdeu): `perdeu` é verdadeiro se algum valor foi descartado."""
     perdeu = False
+    troca = {a.casefold(): n.casefold() for a, n in (renomeados or {}).items()}
+    modos = {troca.get(n, n): c.get("modo", "igual") for n, c in condicoes_editaveis(antes).items()}
+    agora = condicoes_editaveis(dentro)
+
+    def motivo_da_condicao_nova(v):
+        if motivo := motivo_das_condicoes(v, dentro):
+            return motivo
+        [n] = v
+        modo = agora[n.casefold()].get("modo", "igual")
+        return "trocou entre igual e contém" if modos.get(n.casefold(), modo) != modo else None
 
     def por_dia(b, campo, trocas, motivo):
         nonlocal perdeu
@@ -398,6 +409,8 @@ def atualizar_valores(blocos, nome, variaveis, renomeadas, dentro=(), renomeados
                 b = por_dia(b, "valores", renomeadas, lambda v: motivo_dos_valores(v, variaveis))
             if "lacos" in b:
                 b = por_dia(b, "lacos", renomeados or {}, lambda v: motivo_dos_lacos(v, dentro))
+            if "imagens" in b:
+                b = por_dia(b, "imagens", renomeados or {}, motivo_da_condicao_nova)
             return b
         return b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
 
@@ -427,13 +440,14 @@ def com_caminhos(blocos, caminho=()):
 
 
 def recusa_dos_editaveis(blocos):
-    """O segundo editável com o nome de outro (sem olhar maiúsculas): {"motivo", "caminho"}, ou None."""
+    """O segundo editável (laço ou condição) com o nome de outro (sem olhar maiúsculas): {"motivo", "caminho"}, ou None."""
     vistos = set()
     for caminho, b in com_caminhos(blocos):
-        if b["tipo"] in LACOS and "editavel" in b:
-            if b["editavel"].casefold() in vistos:
-                return {"motivo": f"Já existe um editável chamado {b['editavel']}: dê outro nome a este.", "caminho": caminho}
-            vistos.add(b["editavel"].casefold())
+        donos = ([b] if b["tipo"] in LACOS else []) + (b["condicoes"] if b["tipo"] in COM_CONDICOES else [])
+        for nome in (x["editavel"] for x in donos if "editavel" in x):
+            if nome.casefold() in vistos:
+                return {"motivo": f"Já existe um editável chamado {nome}: dê outro nome a este.", "caminho": caminho}
+            vistos.add(nome.casefold())
 
 
 def lacos_editaveis(blocos):
@@ -465,6 +479,42 @@ def com_lacos_proprios(blocos, lacos):
         b = b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
         proprio = por_nome.get(b["editavel"].casefold()) if b["tipo"] in LACOS and "editavel" in b else None
         return b if not proprio else b | (proprio if b["tipo"] == "repetir" else {"limite": proprio})
+
+    return [um(b) for b in blocos]
+
+
+CAMPOS_DA_CONDICAO = {"x", "y", "largura", "altura", "referencia"}  # o que o valor próprio de uma condição pode trocar
+
+
+def condicoes_editaveis(blocos):
+    """As condições editáveis da fila, por nome sem maiúsculas."""
+    return {c["editavel"].casefold(): c for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if "editavel" in c}
+
+
+def motivo_das_condicoes(condicoes, blocos):
+    """Por que os valores próprios `condicoes` ({condição: campos da área e "referencia"}) de um bloco não servem às condições editáveis dos `blocos`
+    do fluxo de dentro, ou None. Junto da condição, cada um passa pela validação dela."""
+    por_nome = condicoes_editaveis(blocos)
+    for nome, campos in condicoes.items():
+        condicao = por_nome.get(nome.casefold())
+        if condicao is None:
+            return f"{nome}: o fluxo não tem essa condição editável."
+        if not campos.keys() <= CAMPOS_DA_CONDICAO or not condicao_valida(condicao | campos):
+            return f"{nome}: marque a área e tire o print de referência."
+
+
+def com_condicoes_proprias(blocos, condicoes, imagens):
+    """A fila do fluxo de dentro (já de `com_dados`) com a área e a referência das condições editáveis trocadas pelos valores próprios do bloco
+    (só desta fila); a referência própria vem da pasta `imagens` do fluxo de fora. A resolução continua a do fluxo de dentro."""
+    por_nome = {n.casefold(): c for n, c in condicoes.items()}
+
+    def condicao(c):
+        proprio = por_nome.get(c["editavel"].casefold()) if "editavel" in c else None
+        return c | proprio | ({"arquivo": str(imagens / proprio["referencia"])} if "referencia" in proprio else {}) if proprio else c
+
+    def um(b):
+        b = b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
+        return b | {"condicoes": [condicao(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else b
 
     return [um(b) for b in blocos]
 
@@ -615,8 +665,8 @@ ACOES = {
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
     "fluxo": (
-        lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")
-        and all(valores_validos(r[k]) for k in ("valores", "lacos") if k in r),
+        lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos", "imagens"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")
+        and all(valores_validos(r[k]) for k in ("valores", "lacos", "imagens") if k in r),
         "Escolha o fluxo a executar.",
     ),
 }
@@ -764,15 +814,26 @@ class ErroNoFluxo(RuntimeError):
 
 
 def condicao_valida(condicao):
-    if not isinstance(condicao, dict) or condicao.get("tipo") not in CONDICOES or type(condicao.get("negar")) is not bool:
+    if not isinstance(condicao, dict) or condicao.get("tipo") not in CONDICOES or type(condicao.get("negar")) is not bool or motivo_do_editavel(condicao):
         return False
-    return CONDICOES[condicao["tipo"]][0]({k: v for k, v in condicao.items() if k not in ("tipo", "negar")})
+    return CONDICOES[condicao["tipo"]][0]({k: v for k, v in condicao.items() if k not in ("tipo", "negar", "editavel")})
+
+
+def motivo_do_editavel(condicao):
+    """Por que a condição não pode ser editável por fora como está (só a de imagem com referência, com um nome válido), ou None."""
+    if "editavel" not in condicao:
+        return None
+    if condicao["tipo"] != "imagem" or "temporario" in condicao:
+        return "Só a condição de imagem com imagem de referência pode ser editável por fora; a com print temporário não pode."
+    return None if nome_de_editavel_valido(condicao["editavel"]) else MOTIVO_DO_EDITAVEL
 
 
 def motivo_da_condicao(condicao):
     """Por que a condição não serve, ou None."""
     if condicao_valida(condicao):
         return None
+    if isinstance(condicao, dict) and condicao.get("tipo") in CONDICOES and type(condicao.get("negar")) is bool and (motivo := motivo_do_editavel(condicao)):
+        return motivo
     if isinstance(condicao, dict) and condicao.get("tipo") in CONDICOES and type(condicao.get("negar")) is bool:
         return CONDICOES[condicao["tipo"]][1]
     return "A condição não está no formato esperado."
@@ -881,8 +942,10 @@ def recusa_dos_temporarios(blocos, caminho=(), tirados=None):
 
 
 def referencias_de(blocos):
-    """Os nomes das imagens de referência que as condições e os "Clicar em" da fila usam."""
-    return {c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem" and "referencia" in c} | {b["referencia"] for b in blocos_de(blocos, "clicar_em") if b["modo"] == "imagem"}
+    """Os nomes das imagens de referência que as condições, os "Clicar em" e os valores próprios de condições da fila usam."""
+    return ({c["referencia"] for d in blocos_de(blocos, *COM_CONDICOES) for c in d["condicoes"] if c["tipo"] == "imagem" and "referencia" in c}
+            | {b["referencia"] for b in blocos_de(blocos, "clicar_em") if b["modo"] == "imagem"}
+            | {c["referencia"] for b in blocos_de(blocos, "fluxo") for c in b.get("imagens", {}).values() if "referencia" in c})
 
 
 def tem_pontos(blocos):
@@ -1820,9 +1883,10 @@ class App:
             if self._selecao == ("gravacao", nome):
                 self._selecao = ("gravacao", novo)
 
-    def _atualizar_fluxos(self, nome, novo, tipo="gravacao", variaveis=None, renomeadas=None, dentro=(), editaveis_renomeados=None):
+    def _atualizar_fluxos(self, nome, novo, tipo="gravacao", variaveis=None, renomeadas=None, dentro=(), editaveis_renomeados=None, antes=()):
         """Troca `nome` por `novo` (None: tira) nos fluxos que usam a gravação (ou, com `tipo` "fluxo", o fluxo). Com `variaveis` e `dentro` (as novas variáveis e a
-        nova fila do fluxo `novo`), põe em dia os valores próprios dos blocos dele, seguindo as `renomeadas` e os `editaveis_renomeados`. Avisa os que não conseguir atualizar e os que perderam valores."""
+        nova fila do fluxo `novo`; `antes`: a fila dele antes de salvar), põe em dia os valores próprios dos blocos dele, seguindo as `renomeadas` e os `editaveis_renomeados`.
+        Apaga as imagens que os valores próprios descartados deixam de usar. Avisa os que não conseguir atualizar e os que perderam valores."""
         falharam, perderam = [], []
         for arquivo in sorted(self._fluxos.glob("*.json")):
             try:
@@ -1837,15 +1901,19 @@ class App:
                 continue
             blocos = trocar_gravacao(fluxo["blocos"], nome, novo, tipo)
             if variaveis is not None:
-                blocos, perdeu = atualizar_valores(blocos, novo, variaveis, renomeadas or {}, dentro, editaveis_renomeados)
+                blocos, perdeu = atualizar_valores(blocos, novo, variaveis, renomeadas or {}, dentro, editaveis_renomeados, antes)
                 if blocos == fluxo["blocos"]:
                     continue
+            sobrou = referencias_de(fluxo["blocos"]) - referencias_de(blocos)  # a imagem do valor próprio descartado
             fluxo["blocos"] = blocos
             try:
                 escrever_json(arquivo, fluxo)
             except OSError:
                 falharam.append(arquivo.stem)
             else:
+                for imagem in sobrou:
+                    with suppress(OSError):
+                        (self._fluxos / arquivo.stem / imagem).unlink()
                 if variaveis is not None and perdeu:
                     perderam.append(arquivo.stem)
                 if not novo:  # tirar uma gravação desloca as posições: o ponto não vale mais
@@ -1957,6 +2025,23 @@ class App:
         return [{"nome": b["editavel"], "tipo": b["tipo"]} | ({"vezes": b["vezes"]} if b["tipo"] == "repetir" else {"limite": b["limite"]})
                 for b in blocos_de(blocos, *LACOS) if "editavel" in b]
 
+    def condicoes_editaveis(self, fluxo):
+        """As condições editáveis do fluxo `fluxo`, na ordem do fluxo: {nome, modo, x, y, largura, altura, semelhanca, resolucao (a do fluxo, em que a área
+        própria é marcada), miniatura (a imagem dele, como data URL, ou None)}; vazio se não dá para ler."""
+        try:
+            lido = ler_fluxo(self._fluxos / f"{fluxo}.json")
+        except ERROS_DE_LEITURA:
+            return []
+
+        def miniatura(referencia):
+            try:
+                return f"data:image/png;base64,{base64.b64encode((self._fluxos / fluxo / referencia).read_bytes()).decode()}"
+            except OSError:
+                return None
+
+        return [{"nome": c["editavel"], "modo": c.get("modo", "igual"), "resolucao": lido.get("resolucao"), "miniatura": miniatura(c["referencia"])}
+                | {k: c[k] for k in ("x", "y", "largura", "altura", "semelhanca")} for c in condicoes_editaveis(lido["blocos"]).values()]
+
     def motivo_da_variavel(self, variavel, outras):
         """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""
         return motivo_da_variavel(variavel, outras if isinstance(outras, list) else [])
@@ -2054,15 +2139,18 @@ class App:
                     return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 if bloco["tipo"] == "fluxo" and not (self._fluxos / f"{bloco['nome']}.json").is_file():
                     return {"motivo": f"O fluxo {bloco['nome']} não existe mais.", "caminho": aqui}
-                if bloco["tipo"] == "fluxo" and bloco.keys() & {"valores", "lacos"}:
+                if bloco["tipo"] == "fluxo" and bloco.keys() & {"valores", "lacos", "imagens"}:
                     try:
                         lido = ler_fluxo(self._fluxos / f"{bloco['nome']}.json")
                         motivo = ("valores" in bloco and motivo_dos_valores(bloco["valores"], lido.get("variaveis", []))
-                                  or "lacos" in bloco and motivo_dos_lacos(bloco["lacos"], lido["blocos"]))
+                                  or "lacos" in bloco and motivo_dos_lacos(bloco["lacos"], lido["blocos"])
+                                  or "imagens" in bloco and motivo_das_condicoes(bloco["imagens"], lido["blocos"]))
                     except ERROS_DE_LEITURA:
                         motivo = "o fluxo está danificado"
                     if motivo:
                         return {"motivo": f'Valores próprios do fluxo {bloco["nome"]}: {motivo}', "caminho": aqui}
+                    if any(not self._referencia(r) for r in referencias_de([bloco])):
+                        return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 continue
             if not (isinstance(bloco, dict) and bloco.get("tipo") == "gravacao" and item_com_nome({k: v for k, v in bloco.items() if k != "tipo"})):
                 return "Um dos blocos do fluxo não está no formato esperado."
@@ -2119,14 +2207,14 @@ class App:
         else:
             resolucao = None  # um fluxo sem pontos não tem resolução
         with self._trava:
-            repeticao, tempo = 1, None
+            repeticao, tempo, blocos_antes = 1, None, []
             if original is not None:
                 antigo = self._arquivo(original, self._fluxos)
                 if not antigo or not antigo.is_file():
                     return "Esse fluxo não existe mais."
                 with suppress(*ERROS_DE_LEITURA):
                     antigo_lido = ler_fluxo(antigo)
-                    repeticao, tempo = antigo_lido["repeticao"], antigo_lido.get("tempo")
+                    repeticao, tempo, blocos_antes = antigo_lido["repeticao"], antigo_lido.get("tempo"), antigo_lido["blocos"]
             blocos = arredondar(blocos)
             dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {}) | com_variaveis(variaveis)
             destino = self._fluxos / f"{nome}.json"
@@ -2173,7 +2261,7 @@ class App:
                 self._desfazer(antes)
                 return "Não foi possível salvar o fluxo."
             self._guardar_referencias(nome, original, blocos)
-            self._atualizar_fluxos(original, nome, "fluxo", variaveis, renomeadas, blocos, editaveis_renomeados)
+            self._atualizar_fluxos(original, nome, "fluxo", variaveis, renomeadas, blocos, editaveis_renomeados, blocos_antes)
             if original:
                 self._apagar_ponto(original)
             self._apagar_ponto(nome)
@@ -3130,6 +3218,10 @@ class App:
             if motivo := motivo_dos_lacos(bloco["lacos"], fluxo["blocos"]):
                 raise ErroNoFluxo(f'Valores próprios do fluxo "{nome}": {motivo}')
             passos = com_lacos_proprios(passos, bloco["lacos"])
+        if "imagens" in bloco:
+            if motivo := motivo_das_condicoes(bloco["imagens"], fluxo["blocos"]):
+                raise ErroNoFluxo(f'Valores próprios do fluxo "{nome}": {motivo}')
+            passos = com_condicoes_proprias(passos, bloco["imagens"], self._fluxos / ex.pilha[-1])  # as imagens ficam com o fluxo que tem o bloco
         registro, fora, prints_fora = self._registro, self._variaveis, self._prints
         if registro:
             registro.fluxo(nome)

@@ -98,7 +98,7 @@ const CONDICOES = {
       const nao = c.negar ? "não " : "", onde = `≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}`;
       if ("temporario" in c) return c.temporario && c.x !== null ? `imagem: área ${nao}igual ao print temporário '${c.temporario}' ${onde}` : "imagem (escolha o print temporário e marque a área)";
       if (!c.referencia) return "imagem (marque a área)";
-      return c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`;
+      return (c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`) + (c.editavel !== undefined ? ` (editável: ${c.editavel})` : "");
     },
     titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
     html: () => {
@@ -116,7 +116,12 @@ const CONDICOES = {
       <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
         <img class="miniatura-referencia" alt="Print de referência da área" hidden>
         <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>
-      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`;
+      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>
+      <div class="parte-editavel">
+        <label class="chip chip-duplo"><input type="checkbox" class="condicao-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por fora</label>
+        <label class="rotulo-campo nome-editavel">Nome da condição<input type="text" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
+        <p class="dica nome-editavel">O fluxo que usar este pode dar à condição outra área e outra imagem, achada por esse nome. Começa com uma letra e só tem letras, números e _.</p>
+      </div>`;
     },
     ligar(div, c, mudou, b) {
       const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia"), lista = div.querySelector(".print-temporario");
@@ -129,7 +134,7 @@ const CONDICOES = {
         r.checked = (r.value === "temporario") === temporario;
         r.onchange = () => {
           if ((r.value === "temporario") === ("temporario" in c)) return;
-          for (const k of ["referencia", "modo", "temporario"]) delete c[k];
+          for (const k of ["referencia", "modo", "temporario", "editavel"]) delete c[k]; // o print temporário não é editável por fora
           Object.assign(c, { x: null, y: null, largura: null, altura: null }, r.value === "temporario" ? { temporario: null } : { referencia: null });
           mudou();
           mostrarDecisao(b);
@@ -158,6 +163,7 @@ const CONDICOES = {
       }, !temporario);
       semelhanca.value = c.semelhanca ?? "";
       semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
+      ligarEditavel(div, c, mudou, temporario);
     },
   },
   variavel: {
@@ -326,7 +332,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
-  fluxo: ({ valores, lacos }) => (valores || lacos ? "Fluxo · valores próprios" : "Fluxo"),
+  fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -857,6 +863,46 @@ $("#limite-valor").oninput = () => {
 };
 $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrarLimite(b); };
 
+/** Um nome livre para um editável novo: `base` seguido do primeiro número que nenhum laço nem condição editável usa. */
+function nomeDeEditavel(base) {
+  const usados = new Set([...percorrer()].flatMap((o) => [o, ...(o.condicoes ?? [])]).filter((o) => o.editavel).map((o) => o.editavel.toLowerCase()));
+  let n = 1;
+  while (usados.has(`${base}${n}`)) n++;
+  return `${base}${n}`;
+}
+
+/** O editável trocou de nome: guarda de onde veio, para os valores próprios dos outros fluxos o seguirem. */
+function renomearEditavel(antigo, novo) {
+  const trocas = estado.editaveisRenomeados;
+  const origem = Object.keys(trocas).find((o) => trocas[o] === antigo) ?? antigo; // renomeado de novo: segue o nome de quando abriu
+  trocas[origem] = novo;
+}
+
+/* a condição de imagem editável por fora: como o laço, um nome único entre os editáveis (ADR 0008); a com print temporário não tem */
+function ligarEditavel(div, c, mudou, temporario) {
+  const caixa = div.querySelector(".condicao-editavel"), nome = div.querySelector(".nome-editavel input");
+  const mostrar = () => {
+    caixa.checked = c.editavel !== undefined;
+    for (const e of div.querySelectorAll(".nome-editavel")) e.hidden = !caixa.checked;
+    nome.value = c.editavel ?? "";
+  };
+  div.querySelector(".parte-editavel").hidden = temporario;
+  mostrar();
+  caixa.onchange = () => {
+    if (caixa.checked) c.editavel = nomeDeEditavel("condicao");
+    else delete c.editavel;
+    mostrar();
+    mudou();
+    if (caixa.checked) nome.select();
+  };
+  nome.oninput = () => {
+    const novo = nome.value.trim();
+    renomearEditavel(c.editavel, novo);
+    c.editavel = novo;
+    mudou();
+  };
+}
+
 /* o laço editável por fora: um nome, único entre os editáveis, pelo qual o fluxo de fora acha o laço (ADR 0008) */
 function mostrarEditavelDoLaco(b) {
   $("#parte-laco-editavel").hidden = b.tipo === "repetir_ate" && b.limite === null;
@@ -867,12 +913,8 @@ function mostrarEditavelDoLaco(b) {
 $("#laco-editavel").onchange = () => {
   const b = bloco(selecionado);
   if (!b) return;
-  if ($("#laco-editavel").checked) {
-    const usados = new Set([...percorrer()].filter((o) => o.editavel).map((o) => o.editavel.toLowerCase()));
-    let n = 1;
-    while (usados.has(`laco${n}`)) n++;
-    b.editavel = `laco${n}`;
-  } else delete b.editavel;
+  if ($("#laco-editavel").checked) b.editavel = nomeDeEditavel("laco");
+  else delete b.editavel;
   atualizarCartao(cartaoDe(b.id), b);
   mostrarEditavelDoLaco(b);
   if (b.editavel) $("#laco-editavel-nome").select();
@@ -880,9 +922,7 @@ $("#laco-editavel").onchange = () => {
 $("#laco-editavel-nome").oninput = () => {
   const b = bloco(selecionado), novo = $("#laco-editavel-nome").value.trim();
   if (!b || !("editavel" in b)) return;
-  const trocas = estado.editaveisRenomeados;
-  const origem = Object.keys(trocas).find((o) => trocas[o] === b.editavel) ?? b.editavel; // renomeado de novo: segue o nome de quando abriu
-  trocas[origem] = novo;
+  renomearEditavel(b.editavel, novo);
   ajustar({ editavel: novo });
 };
 
@@ -1032,9 +1072,9 @@ let vezDosValores = 0; // a resposta do App que chega depois de outro bloco ser 
 
 async function mostrarValoresProprios(b) {
   const vez = ++vezDosValores, raiz = $("#valores-proprios");
-  const [editaveis, lacos] = await Promise.all([api().variaveis_editaveis(b.nome), api().lacos_editaveis(b.nome)]);
+  const [editaveis, lacos, imagens] = await Promise.all([api().variaveis_editaveis(b.nome), api().lacos_editaveis(b.nome), api().condicoes_editaveis(b.nome)]);
   if (vez !== vezDosValores) return;
-  for (const [campo, lista] of [["valores", editaveis], ["lacos", lacos]]) {
+  for (const [campo, lista] of [["valores", editaveis], ["lacos", lacos], ["imagens", imagens]]) {
     const nomes = new Set(lista.map((v) => v.nome.toLowerCase()));
     const sobraram = Object.keys(b[campo] ?? {}).filter((n) => !nomes.has(n.toLowerCase()));
     if (!sobraram.length) continue; // de editável que sumiu ou deixou de ser editável: o salvar os recusaria para sempre
@@ -1042,11 +1082,59 @@ async function mostrarValoresProprios(b) {
     if (!Object.keys(b[campo]).length) delete b[campo];
     atualizarCartao(cartaoDe(b.id), b);
   }
-  if (!editaveis.length && !lacos.length) {
+  if (!editaveis.length && !lacos.length && !imagens.length) {
     raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem nada editável." }));
     return;
   }
-  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)), ...lacos.map((l, i) => secaoDoLacoProprio(b, l, editaveis.length + i)));
+  const antes = editaveis.length + lacos.length;
+  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)), ...lacos.map((l, i) => secaoDoLacoProprio(b, l, editaveis.length + i)),
+    ...imagens.map((c, i) => secaoDaCondicaoPropria(b, c, antes + i)));
+}
+
+/** A condição editável do fluxo de dentro: o valor próprio é outra área, marcada na resolução do fluxo de dentro, com o print dela (ADR 0008). */
+function secaoDaCondicaoPropria(b, c, indice) {
+  const id = b.id, secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <img class="miniatura-referencia" alt="Imagem de referência do fluxo" hidden>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+      <img class="miniatura-referencia propria" alt="Imagem de referência própria" hidden>
+      <button type="button" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>`;
+  secao.querySelector(".titulo-valor").textContent = c.nome;
+  secao.querySelector(".resumo-valor").textContent = `Imagem · ${c.modo === "existe" ? "Existe na área" : "A área é igual"} em ${c.x}, ${c.y}`;
+  const doFluxo = secao.querySelector(".miniatura-referencia");
+  if (c.miniatura) Object.assign(doFluxo, { src: c.miniatura, hidden: false });
+  const area = secao.querySelector(".campo-valor"), propria = secao.querySelector(".propria");
+  const mostrar = () => {
+    const p = bloco(id)?.imagens?.[c.nome];
+    secao.querySelector(".ponto-cor").textContent = p ? `X ${p.x} · Y ${p.y} · ${p.largura}×${p.altura}` : "Nenhuma área marcada";
+    secao.querySelector(".rotulo-marcar").textContent = p ? "Tirar outro print" : "Marcar a área e tirar o print";
+    propria.hidden = true;
+    if (p) api().imagem_da_referencia(p.referencia).then((url) => { if (url) Object.assign(propria, { src: url, hidden: false }); });
+  };
+  const guardar = (valor) => {
+    const b = bloco(id);
+    if (!b) return;
+    const imagens = { ...b.imagens };
+    if (valor) imagens[c.nome] = valor; else delete imagens[c.nome];
+    if (Object.keys(imagens).length) b.imagens = imagens; else delete b.imagens;
+    atualizarCartao(cartaoDe(b.id), b);
+    mostrar();
+  };
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(b.imagens?.[c.nome] ? "proprio" : "fluxo");
+  mostrar();
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); if (r.value === "fluxo") guardar(null); };
+  secao.querySelector(".escolher-teclas").onclick = () => marcarNaTela(false, (marcado) => {
+    if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
+    const [x, y, largura, altura] = marcado.area;
+    guardar({ x, y, largura, altura, referencia: marcado.referencia });
+  }, true, c.resolucao);
+  return secao;
 }
 
 /** O laço editável do fluxo de dentro: só o número muda (vezes, ou voltas ou segundos do limite), nunca o tipo do limite. */
@@ -1269,9 +1357,9 @@ for (const campo of [$("#semelhanca-clicar"), $("#prazo-clicar")]) campo.onblur 
 
 /** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto).
  * `referencia`: só vale uma área, e o App tira o print dela (o nome vem em `referencia`). */
-async function marcarNaTela(cor, aoMarcar, referencia = false) {
+async function marcarNaTela(cor, aoMarcar, referencia = false, resolucao = undefined) {
   if (buscaDaMarcacao !== null) return;
-  const motivo = await api().iniciar_marcacao(estado.resolucao, cor, referencia);
+  const motivo = await api().iniciar_marcacao(resolucao ?? estado.resolucao, cor, referencia);
   if (motivo) return avisar(motivo, true);
   buscaDaMarcacao = setInterval(async () => {
     const marcado = await api().marcacao();
@@ -1279,7 +1367,7 @@ async function marcarNaTela(cor, aoMarcar, referencia = false) {
     clearInterval(buscaDaMarcacao);
     buscaDaMarcacao = null;
     if (marcado.cancelada) return marcado.motivo && avisar(marcado.motivo, true);
-    estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo
+    if (resolucao === undefined) estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo; a área própria é do fluxo de dentro
     aoMarcar(marcado);
   }, 100);
 }

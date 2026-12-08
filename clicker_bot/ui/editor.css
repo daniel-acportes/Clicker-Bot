@@ -152,6 +152,7 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
 .botoes-clique { gap: 6px; }
 .botoes-clique .chip { padding: 0 12px 0 6px; gap: 2px; }
 .chip-duplo { width: fit-content; margin-bottom: 22px; }
+#parte-laco-editavel, .parte-editavel { margin: 22px 0 14px; } /* o "Editável por fora" não cola na dica de cima nem no "Negar" de baixo */
 .painel .ponto-clique { display: flex; align-items: center; margin-bottom: 10px; color: var(--secondary-color); font-variant-numeric: tabular-nums; }
 .escolher-teclas { display: flex; align-items: center; gap: 10px; width: 100%; height: 47px; margin-bottom: 14px; justify-content: flex-start; padding: 0 16px; }
 .escolher-teclas .icone { font-size: 22px; }

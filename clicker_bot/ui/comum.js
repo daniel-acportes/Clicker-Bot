@@ -224,9 +224,10 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
     if (antes?.has(nome)) item.style.animation = "none";
     prepararMenu(item);
     prepararArrasto(item, item.querySelector(".selecionar"), tipo, "item");
-    item.querySelector(".selecionar").onclick = () => {
+    item.querySelector(".selecionar").onclick = (evento) => {
       if (pressaoLonga) return void (pressaoLonga = false);
       if (arrastouAgora()) return;
+      if (evento.ctrlKey) return alternarNaSelecao(item);
       return aoSelecionar(item);
     };
     return item;
@@ -242,6 +243,7 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
   const mais = lista.nextElementSibling; // uma partição em criação some com a lista remontada: o "+" volta
   if (mais?.classList.contains("mais-particao")) mais.hidden = false;
   montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
+  marcarItens();
   if (antes) deslizar(lista, antes);
 }
 

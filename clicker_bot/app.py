@@ -2492,29 +2492,32 @@ class App:
                 return "Não foi possível excluir a partição."
 
     def mover_item(self, tipo, nome, particao, indice):
-        """Leva a gravação ou o fluxo `nome` para a partição `particao` (None: nenhuma) e para a posição `indice` dela, contada
-        sem o próprio item. A ordem de todo o destino passa a ficar guardada. Devolve o motivo, se for recusado."""
-        if tipo not in TIPOS or type(indice) is not int or indice < 0:
+        """Leva a gravação ou o fluxo `nome` (ou a lista deles, a Seleção, juntos e nessa ordem) para a partição `particao` (None: nenhuma)
+        e para a posição `indice` dela, contada sem os próprios itens. A ordem de todo o destino passa a ficar guardada.
+        Devolve o motivo, se for recusado."""
+        nomes = [nome] if isinstance(nome, str) else nome
+        if (tipo not in TIPOS or type(indice) is not int or indice < 0 or not isinstance(nomes, list) or not nomes
+                or not all(isinstance(n, str) for n in nomes) or len(set(nomes)) < len(nomes)):
             return "Não foi possível mover."
         with self._trava:
             itens = self.listar()["gravacoes"] if tipo == "gravacao" else self.listar_fluxos()["fluxos"]
-            atual = next((i["nome"] for i in itens if i["nome"] == nome), None)
-            if atual is None:
+            existentes = {i["nome"] for i in itens}
+            if not all(n in existentes for n in nomes):
                 return "Esse item não existe mais."
             destino = None
             if particao is not None:
                 destino, _ = self._particao(tipo, particao)
                 if not destino:
                     return "Essa partição não existe mais."
-            ordem = [i["nome"] for i in itens if i["particao"] == destino and i["nome"] != atual]
-            ordem.insert(min(indice, len(ordem)), atual)
+            ordem = [i["nome"] for i in itens if i["particao"] == destino and i["nome"] not in nomes]
+            ordem[indice:indice] = nomes
 
             def mudar(guardados, _):
                 for posicao, n in enumerate(ordem):
                     chave = next((k for k in guardados if k.casefold() == n.casefold()), n)
                     entrada = guardados[chave] if isinstance(guardados.get(chave), dict) else {}
                     guardados[chave] = entrada | {"posicao": posicao}
-                    if n == atual:
+                    if n in nomes:
                         guardados[chave].pop("particao", None)
                         if destino is not None:
                             guardados[chave]["particao"] = destino

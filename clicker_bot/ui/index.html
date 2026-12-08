@@ -50,6 +50,12 @@
     </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
+  <div id="caixa-selecao" aria-hidden="true"></div>
+  <div id="barra-selecao" role="region" aria-label="Seleção" inert>
+    <span class="contagem" aria-live="polite"></span>
+    <button type="button" class="botao excluir-selecao"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
+    <button type="button" class="fechar icone" aria-label="Limpar seleção">close</button>
+  </div>
   <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
     <form method="dialog">
       <header>
@@ -673,6 +679,7 @@
   <script src="base.js"></script>
   <script src="comum.js"></script>
   <script src="arrastar.js"></script>
+  <script src="selecao.js"></script>
   <script src="gravacoes.js"></script>
   <script src="fluxos.js"></script>
   <script src="exportar.js"></script>

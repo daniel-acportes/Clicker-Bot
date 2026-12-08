@@ -100,6 +100,7 @@ async function trocarAba(nome) {
   if (nome === abaAtual) return;
   const versao = ++versaoDaAba, antiga = abaAtual;
   fecharMenu();
+  limparSelecao();
   ligarRelogioDaAgenda(nome === "agendamentos");
   if (nome === "agendamentos") { // a lista é lida de novo e os cartões entram em cascata
     idsVistos.clear();
@@ -151,11 +152,13 @@ const EXCLUIR = {
     lista: "#lista", recarregar: carregar, excluir: (nome) => api().excluir(nome), titulo: "Excluir gravação",
     antes: "A gravação ", depois: " será excluída e não poderá ser recuperada.", nota: "",
     elemento: (nome) => `#lista .gravacao[data-nome="${CSS.escape(nome)}"]`,
+    lote: { titulo: "Excluir gravações", antes: "As ", nome: "gravações", depois: " selecionadas serão excluídas e não poderão ser recuperadas.", nota: "" },
   },
   fluxo: {
     lista: "#lista-fluxos", recarregar: carregarFluxos, excluir: (nome) => api().excluir_fluxo(nome), titulo: "Excluir fluxo",
     antes: "O fluxo ", depois: " será excluído e não poderá ser recuperado.", nota: "As gravações dele continuam salvas.",
     elemento: (nome) => `#lista-fluxos .gravacao[data-nome="${CSS.escape(nome)}"]`,
+    lote: { titulo: "Excluir fluxos", antes: "Os ", nome: "fluxos", depois: " selecionados serão excluídos e não poderão ser recuperados.", nota: "As gravações deles continuam salvas." },
   },
   particaoGravacao: {
     lista: "#lista", recarregar: carregar, excluir: (nome) => api().excluir_particao("gravacao", nome), titulo: "Excluir partição",
@@ -175,24 +178,26 @@ const EXCLUIR = {
   },
 };
 
+/** `nome` pode ser a lista da Seleção (gravações ou fluxos): uma confirmação só, com a contagem e os avisos de todos. */
 async function excluir(nome, tipo = "gravacao") {
-  const modal = $("#excluir"), alvo = EXCLUIR[tipo];
-  modal.dataset.nome = nome;
+  const modal = $("#excluir"), nomes = [nome].flat(), lote = nomes.length > 1, alvo = EXCLUIR[tipo], textos = lote ? alvo.lote : alvo;
+  const baixos = new Set(nomes.map((n) => String(n).toLowerCase()));
+  modal.nomes = nomes.map(String);
   modal.dataset.tipo = tipo;
-  $("#titulo-excluir").textContent = alvo.titulo;
-  modal.querySelector(".antes").textContent = alvo.antes;
-  modal.querySelector(".depois").textContent = alvo.depois;
-  let nota = alvo.nota;
+  $("#titulo-excluir").textContent = textos.titulo;
+  modal.querySelector(".antes").textContent = textos.antes;
+  modal.querySelector(".depois").textContent = textos.depois;
+  let nota = textos.nota;
   if (tipo === "gravacao") {
-    const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.gravacoes.some((g) => g.nome === nome));
-    if (usam.length) nota = `Ela também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
+    const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.gravacoes.some((g) => nomes.includes(g.nome)));
+    if (usam.length) nota = `${lote ? "Elas também saem" : "Ela também sai"} destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
   }
   if (tipo === "fluxo") {
-    const usam = (await api().listar_fluxos()).fluxos.filter((f) => f.fluxos.some((n) => n.toLowerCase() === nome.toLowerCase()));
-    if (usam.length) nota = `${nota} O bloco Fluxo dele também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
+    const usam = (await api().listar_fluxos()).fluxos.filter((f) => !baixos.has(f.nome.toLowerCase()) && f.fluxos.some((n) => baixos.has(n.toLowerCase())));
+    if (usam.length) nota = `${nota} O bloco Fluxo ${lote ? "deles" : "dele"} também sai destes fluxos: ${usam.map((f) => f.nome).join(", ")}.`;
   }
   if (tipo === "gravacao" || tipo === "fluxo") {
-    const saem = (await api().agendamentos()).filter((a) => a.tipo === tipo && a.nome.toLowerCase() === nome.toLowerCase());
+    const saem = (await api().agendamentos()).filter((a) => a.tipo === tipo && baixos.has(a.nome.toLowerCase()));
     if (saem.length) {
       const lista = saem.map((a) => `${a.hora} (${textoDias(a)})`).join(", ");
       nota = [nota, `${saem.length === 1 ? "Sai junto o agendamento" : "Saem junto os agendamentos"}: ${lista}.`].filter(Boolean).join(" ");
@@ -200,17 +205,17 @@ async function excluir(nome, tipo = "gravacao") {
   }
   modal.querySelector(".nota-excluir").textContent = nota;
   modal.querySelector(".nota-excluir").hidden = !nota;
-  modal.querySelector(".alvo").textContent = alvo.mostrar?.(nome) ?? nome;
-  const item = $(alvo.elemento(nome));
+  modal.querySelector(".alvo").textContent = lote ? `${nomes.length} ${textos.nome}` : alvo.mostrar?.(nome) ?? nome;
+  const itens = nomes.map((n) => $(alvo.elemento(n))).filter(Boolean);
   delete modal.dataset.falhou;
   const confirmado = await abrir(modal) === "ok";
   if (!confirmado && !modal.dataset.falhou) return;
   const antes = posicoes($(alvo.lista));
-  if (confirmado && item) {
-    await item.animate(
+  if (confirmado) {
+    await Promise.all(itens.map((item) => item.animate(
       { opacity: [1, 0], transform: ["none", "scale(.8)"] },
       { duration: ms(250), easing: "ease-in-out", fill: "forwards" },
-    ).finished;
+    ).finished));
   }
   await alvo.recarregar(antes);
   if (tipo === "gravacao") carregarFluxos(posicoes($("#lista-fluxos")));
@@ -220,11 +225,15 @@ async function excluir(nome, tipo = "gravacao") {
 $("#excluir form").onsubmit = async (evento) => {
   evento.preventDefault();
   const modal = $("#excluir");
-  const motivo = await EXCLUIR[modal.dataset.tipo].excluir(modal.dataset.nome);
-  if (motivo) {
-    modal.dataset.falhou = true;
-    recusar(modal, motivo);
-  } else modal.close("ok");
+  while (modal.nomes.length) { // em lote, um por um; o que falhar para e avisa (tentar de novo segue dele), e a lista é relida ao fechar
+    const motivo = await EXCLUIR[modal.dataset.tipo].excluir(modal.nomes[0]);
+    if (motivo) {
+      modal.dataset.falhou = true;
+      return recusar(modal, motivo);
+    }
+    modal.nomes.shift();
+  }
+  modal.close("ok");
 };
 
 const ACOES = {

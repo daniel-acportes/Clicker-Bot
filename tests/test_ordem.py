@@ -132,6 +132,23 @@ def test_mover_fluxo_e_independente_das_gravacoes(app, criar, criar_fluxo):
     assert nomes(app) == ["g"]
 
 
+def test_mover_varios_leva_todos_na_ordem_dada(app, criar):
+    montar(app, criar)
+    # d já está em Casa, antes do ponto de soltar: o índice conta sem nenhum dos movidos
+    assert app.mover_item("gravacao", ["b", "d"], "Casa", 1) is None
+    assert nomes(app, "Casa") == ["c", "b", "d", "e"]
+    assert nomes(app) == ["a"]
+
+
+def test_mover_varios_recusa_lista_quebrada_sem_mudar_nada(app, criar, tmp_path):
+    montar(app, criar)
+    assert app.mover_item("gravacao", ["b", "fantasma"], "Casa", 0) == "Esse item não existe mais."
+    assert app.mover_item("gravacao", [], "Casa", 0)
+    assert app.mover_item("gravacao", ["b", 3], "Casa", 0)
+    assert app.mover_item("gravacao", ["b", "b"], "Casa", 0)
+    assert nomes(app, "Casa") == ["c", "d", "e"]
+
+
 def test_mover_recusa_o_que_nao_existe(app, criar, tmp_path):
     criar("a")
     assert app.mover_item("gravacao", "fantasma", None, 0)

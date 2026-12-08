@@ -1,4 +1,4 @@
-﻿# 03: Seleção por caixa nas abas de gravações e fluxos
+# 03: Seleção por caixa nas abas de gravações e fluxos
 
 **What to build:** arrastar com o botão direito na lista de gravações ou de fluxos desenha a mesma caixa; os itens que ela toca entram na Seleção, que se move para outra partição ou se exclui com uma confirmação só. Spec: `.scratch/v4.3/spec.md`, histórias 17 a 26.
 

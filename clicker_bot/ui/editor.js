@@ -273,7 +273,7 @@ const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : 
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
-let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [], renomeadas: {} }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
+let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [], renomeadas: {}, editaveisRenomeados: {} }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
 let selecao = new Set(); // a Seleção de vários blocos (a caixa do botão direito); com ela, `selecionado` é null e o painel fica fechado
@@ -326,7 +326,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
-  fluxo: ({ valores }) => (valores ? "Fluxo · valores próprios" : "Fluxo"),
+  fluxo: ({ valores, lacos }) => (valores || lacos ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -335,7 +335,7 @@ const RESUMOS = {
   },
 };
 const ehLaco = (b) => b.tipo === "repetir" || b.tipo === "repetir_ate";
-const resumoDe = (b) => RESUMOS[b.tipo](b);
+const resumoDe = (b) => RESUMOS[b.tipo](b) + (ehLaco(b) && "editavel" in b ? ` · editável: ${b.editavel}` : "");
 
 /* a fila de cartões ligados por setas */
 function criarCartao(b) {
@@ -495,7 +495,7 @@ function desenhar(novos = []) {
    depois de cada evento (input, change, click) e de cada desenho da fila ou de um cartão: nenhuma mudança precisa de código à parte. */
 const MAXIMO_DE_COPIAS = 10;
 let copias = [], fotoAtual = null, campoDaFoto = null, campoPendente = null, agendado = false;
-const foto = () => JSON.stringify({ blocos: estado.blocos, variaveis: estado.variaveis, resolucao: estado.resolucao, renomeadas: estado.renomeadas, icone: estado.icone });
+const foto = () => JSON.stringify({ blocos: estado.blocos, variaveis: estado.variaveis, resolucao: estado.resolucao, renomeadas: estado.renomeadas, editaveisRenomeados: estado.editaveisRenomeados, icone: estado.icone });
 /** Confere, depois do evento em curso, se o fluxo mudou. `campo`: onde se digitou (a digitação seguida no mesmo campo é um passo só). */
 function notar(campo = null) {
   if (campo) campoPendente = campo;
@@ -585,6 +585,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);
+  if (TITULO_DO_LACO[b.tipo]) mostrarEditavelDoLaco(b);
   if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
 }
 
@@ -840,7 +841,13 @@ function mostrarLimite(b) {
 for (const r of painel.querySelectorAll("[name=limite]")) {
   r.onchange = () => {
     ajustar({ limite: r.value === "nenhum" ? null : { [r.value]: r.value === "voltas" ? 10 : 60 } });
-    mostrarLimite(bloco(selecionado));
+    const b = bloco(selecionado);
+    if (r.value === "nenhum" && "editavel" in b) { // sem limite não há número para mudar por fora
+      delete b.editavel;
+      atualizarCartao(cartaoDe(b.id), b);
+    }
+    mostrarLimite(b);
+    mostrarEditavelDoLaco(b);
     if (r.value !== "nenhum") $("#limite-valor").focus();
   };
 }
@@ -849,6 +856,35 @@ $("#limite-valor").oninput = () => {
   if (tipo && Number.isInteger(n) && n >= 1 && n <= LIMITES[tipo].max) ajustar({ limite: { [tipo]: n } });
 };
 $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrarLimite(b); };
+
+/* o laço editável por fora: um nome, único entre os editáveis, pelo qual o fluxo de fora acha o laço (ADR 0008) */
+function mostrarEditavelDoLaco(b) {
+  $("#parte-laco-editavel").hidden = b.tipo === "repetir_ate" && b.limite === null;
+  $("#laco-editavel").checked = "editavel" in b;
+  $("#nome-laco-editavel").hidden = !("editavel" in b);
+  $("#laco-editavel-nome").value = b.editavel ?? "";
+}
+$("#laco-editavel").onchange = () => {
+  const b = bloco(selecionado);
+  if (!b) return;
+  if ($("#laco-editavel").checked) {
+    const usados = new Set([...percorrer()].filter((o) => o.editavel).map((o) => o.editavel.toLowerCase()));
+    let n = 1;
+    while (usados.has(`laco${n}`)) n++;
+    b.editavel = `laco${n}`;
+  } else delete b.editavel;
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarEditavelDoLaco(b);
+  if (b.editavel) $("#laco-editavel-nome").select();
+};
+$("#laco-editavel-nome").oninput = () => {
+  const b = bloco(selecionado), novo = $("#laco-editavel-nome").value.trim();
+  if (!b || !("editavel" in b)) return;
+  const trocas = estado.editaveisRenomeados;
+  const origem = Object.keys(trocas).find((o) => trocas[o] === b.editavel) ?? b.editavel; // renomeado de novo: segue o nome de quando abriu
+  trocas[origem] = novo;
+  ajustar({ editavel: novo });
+};
 
 /* o painel de variáveis do fluxo: a lista, o formulário (criar e editar), o "Próximo valor", apagar e renomear */
 const formVariavel = $("#form-variavel"), erroVariavel = $("#erro-variavel"), recusaVariavel = $("#recusa-variavel");
@@ -996,20 +1032,57 @@ let vezDosValores = 0; // a resposta do App que chega depois de outro bloco ser 
 
 async function mostrarValoresProprios(b) {
   const vez = ++vezDosValores, raiz = $("#valores-proprios");
-  const editaveis = await api().variaveis_editaveis(b.nome);
+  const [editaveis, lacos] = await Promise.all([api().variaveis_editaveis(b.nome), api().lacos_editaveis(b.nome)]);
   if (vez !== vezDosValores) return;
-  const nomes = new Set(editaveis.map((v) => v.nome.toLowerCase()));
-  const sobraram = Object.keys(b.valores ?? {}).filter((n) => !nomes.has(n.toLowerCase()));
-  if (sobraram.length) { // de variável que sumiu ou deixou de ser editável: o salvar as recusaria para sempre
-    for (const n of sobraram) delete b.valores[n];
-    if (!Object.keys(b.valores).length) delete b.valores;
+  for (const [campo, lista] of [["valores", editaveis], ["lacos", lacos]]) {
+    const nomes = new Set(lista.map((v) => v.nome.toLowerCase()));
+    const sobraram = Object.keys(b[campo] ?? {}).filter((n) => !nomes.has(n.toLowerCase()));
+    if (!sobraram.length) continue; // de editável que sumiu ou deixou de ser editável: o salvar os recusaria para sempre
+    for (const n of sobraram) delete b[campo][n];
+    if (!Object.keys(b[campo]).length) delete b[campo];
     atualizarCartao(cartaoDe(b.id), b);
   }
-  if (!editaveis.length) {
-    raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem variáveis editáveis." }));
+  if (!editaveis.length && !lacos.length) {
+    raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem nada editável." }));
     return;
   }
-  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)));
+  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)), ...lacos.map((l, i) => secaoDoLacoProprio(b, l, editaveis.length + i)));
+}
+
+/** O laço editável do fluxo de dentro: só o número muda (vezes, ou voltas ou segundos do limite), nunca o tipo do limite. */
+const NUMERO_DO_LACO = { vezes: ["Vezes", 999], voltas: ["Voltas", 99999], segundos: ["Segundos", 86400] };
+function secaoDoLacoProprio(b, l, indice) {
+  const id = b.id, campo = l.tipo === "repetir" ? "vezes" : Object.keys(l.limite)[0];
+  const doFluxo = l.tipo === "repetir" ? l.vezes : l.limite[campo], proprio = b.lacos?.[l.nome]?.[campo];
+  const [rotulo, maximo] = NUMERO_DO_LACO[campo];
+  const secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor"><label class="rotulo-campo"></label></div>`;
+  secao.querySelector(".titulo-valor").textContent = l.nome;
+  secao.querySelector(".resumo-valor").textContent = `Laço · ${l.tipo === "repetir" ? RESUMOS.repetir(l) : `limite de ${doFluxo} ${unidadeDe(doFluxo, campo)}`}`;
+  const area = secao.querySelector(".campo-valor");
+  const entrada = Object.assign(document.createElement("input"), { type: "number", className: "campo", min: 1, max: maximo, step: 1, inputMode: "numeric", value: proprio ?? doFluxo });
+  area.querySelector("label").append(rotulo, entrada);
+  const guardar = (valor) => {
+    const b = bloco(id);
+    if (!b) return;
+    const lacos = { ...b.lacos };
+    if (valor === null || valor === doFluxo) delete lacos[l.nome]; // só o número alterado vai no bloco
+    else lacos[l.nome] = { [campo]: valor };
+    if (Object.keys(lacos).length) b.lacos = lacos; else delete b.lacos;
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  const ler = () => { const t = entrada.value.trim(); return t === "" || isNaN(t) ? t : Number(t); }; // o que não é número segue, para o App recusar com o motivo
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(proprio === undefined ? "fluxo" : "proprio");
+  entrada.oninput = () => guardar(ler());
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); guardar(r.value === "fluxo" ? null : ler()); };
+  return secao;
 }
 
 function secaoDoValorProprio(b, v, indice) {
@@ -1867,7 +1940,7 @@ function balancar(elemento) {
 /** Salva o fluxo. Devolve se salvou; senão o motivo aparece num aviso e, se é de um bloco, o cartão é destacado. */
 async function salvar() {
   const { nome, icone, blocos, resolucao, variaveis } = JSON.parse(serializar());
-  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis, estado.renomeadas);
+  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis, estado.renomeadas, estado.editaveisRenomeados);
   if (recusa) {
     const { motivo, caminho } = typeof recusa === "string" ? { motivo: recusa } : recusa;
     avisar(motivo, true);
@@ -1880,8 +1953,8 @@ async function salvar() {
   }
   if (agendado) conferir(); // a mudança ainda não conferida entra no Desfazer antes da foto do salvo
   estado.original = campoNome.value = nome;
-  estado.renomeadas = {}; // o fluxo salvo é o novo ponto de partida dos nomes
-  copias = copias.map((f) => JSON.stringify({ ...JSON.parse(f), renomeadas: {} })); // desfazer depois de salvar não refaz a troca de nomes já gravada
+  estado.renomeadas = {}; estado.editaveisRenomeados = {}; // o fluxo salvo é o novo ponto de partida dos nomes
+  copias = copias.map((f) => JSON.stringify({ ...JSON.parse(f), renomeadas: {}, editaveisRenomeados: {} })); // desfazer depois de salvar não refaz a troca de nomes já gravada
   fotoAtual = foto();
   nenhumaAlteracao = serializar();
   avisar("Fluxo salvo.");
@@ -1949,7 +2022,7 @@ async function iniciar() {
   try { aplicar(await api().tema()); } catch { /* fica o padrão */ }
   const dados = await api().dados_do_editor();
   if (!dados) return; // aberta sem o App ter pedido: nada a editar
-  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [], renomeadas: {} };
+  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [], renomeadas: {}, editaveisRenomeados: {} };
   campoNome.value = dados.nome;
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });

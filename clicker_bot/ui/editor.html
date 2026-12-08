@@ -149,6 +149,14 @@
       <input type="number" id="limite-valor" class="campo" min="1" step="1" inputmode="numeric" hidden>
       <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
     </div>
+    <div data-tipo="repetir repetir_ate" id="parte-laco-editavel" hidden>
+      <label class="chip chip-duplo"><input type="checkbox" id="laco-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por fora</label>
+      <div id="nome-laco-editavel" hidden>
+        <label class="rotulo-campo" for="laco-editavel-nome">Nome do laço</label>
+        <input type="text" id="laco-editavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false">
+        <p class="dica">O fluxo que usar este pode dar ao laço um número próprio, achado por esse nome. Começa com uma letra e só tem letras, números e _.</p>
+      </div>
+    </div>
     <div data-tipo="print" hidden>
       <div class="campo-ciclos">
         <label class="chip"><input type="radio" name="destino-print" value="pasta"><span class="icone" aria-hidden="true">folder</span>Guardar na pasta</label>

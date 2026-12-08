@@ -79,7 +79,7 @@ def test_editar_uma_variavel_editavel_mostra_a_opcao_ligada(abrir_editor, app):
 def test_sem_variaveis_editaveis_o_painel_diz_isso(abrir_editor, app):
     preparar(app, fixa("n", 5))
     pagina = pronto(abrir_editor("A"), "A")
-    expect(abrir_bloco(pagina)).to_contain_text("Esse fluxo não tem variáveis editáveis.")
+    expect(abrir_bloco(pagina)).to_contain_text("Esse fluxo não tem nada editável.")  # v4.3: também não tem laço nem condição editável
     expect(pagina.locator("#valores-proprios .valor-proprio")).to_have_count(0)
 
 

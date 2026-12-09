@@ -4,7 +4,7 @@
 
 **Blocked by:** 02.
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Toca:** `clicker_bot/ui/editor.js` (dividido em `editor_*.js`), `clicker_bot/ui/editor.html` (os `<script>` e o `max` do "Repetir"), `.githooks/testes.py`, `tests/test_hook.py`, `tests/test_tela_editor_contrato.py` (novo).
 **Não toca:** o visual e o comportamento do editor, o Python.
@@ -14,7 +14,7 @@
 - [x] Um teste de contrato abre o editor e confere contra as constantes do Python: o `max` e o `maxlength` dos campos, os limites dos laços do JS e o `temPontos` do JS contra o `tem_pontos` do Python, numa tabela de blocos que cobre cada caso da regra.
 - [x] O `editor.js` se divide em arquivos por parte, no padrão dos scripts da janela principal (`gravacoes.js`, `fluxos.js`...), carregados em ordem pelo `editor.html`.
 - [x] O hook roda todos os `test_tela_editor*` para qualquer `editor_*.js`.
-- [ ] `v2.py` e `segundo_plano.py` passam.
+- [x] `v2.py` e `segundo_plano.py` passam.
 
 ## Comments
 

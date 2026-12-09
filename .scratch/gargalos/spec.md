@@ -1,6 +1,6 @@
 # Gargalos do code review de 2026-12-09
 
-Status: ready-for-agent
+Status: done
 
 ## Problema
 

@@ -90,6 +90,14 @@ EDITOR = {
     "editor-variavel-array": "Fechamento do dia",
     "editor-variavel-condicao": "Fechamento do dia",
     "editor-variavel-hora": "Fechamento do dia",
+    "editor-print-temporario": "Fechamento do dia",
+    "editor-condicao-print-temporario": "Fechamento do dia",
+    "editor-autocompletar": "Fechamento do dia",
+    "editor-fluxo-valores": "Fechamento do dia",
+    "editor-selecao": "Fechamento do dia",
+    "editor-laco-editavel": "Fechamento do dia",
+    "editor-condicao-editavel": "Fechamento do dia",
+    "editor-fluxo-editaveis": "Fechamento do dia",
     "editor-icone": None,
     "editor": "Fechamento do dia",
     "editor-painel": "Fechamento do dia",
@@ -152,6 +160,67 @@ COM_VARIAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 PAINEL_DE_VARIAVEIS = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="Variáveis").click())  # noqa: E731
 NOVA_VARIAVEL = lambda pagina: (PAINEL_DE_VARIAVEIS(pagina), pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Progressiva").check())  # noqa: E731
+COM_PRINT_TEMPORARIO = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "print", temporario: "antes do envio" }), comId({ tipo: "decisao", juncao: "e",
+        condicoes: [{ tipo: "imagem", x: 100, y: 200, largura: 400, altura: 300, temporario: "antes do envio", semelhanca: 95, negar: true }], entao: [], senao: [] }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+AUTOCOMPLETAR = lambda pagina: (pagina.get_by_label("Texto", exact=True).click(), pagina.keyboard.press("End"), pagina.keyboard.type(" de {"))  # noqa: E731
+# o fluxo de dentro (ver `VALORES`) com valores próprios no bloco
+COM_VALORES = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "fluxo", nome: "Conferir estoque", valores: { cliente: { valor: "Loja Centro" }, quantidade: { minimo: 5, maximo: 20 } } }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+VALORES = [  # as variáveis do fluxo de dentro de "editor-fluxo-valores": duas editáveis e uma não
+    {"nome": "cliente", "tipo": "string", "regra": "fixo", "valor": "Maria", "editavel": True},
+    {"nome": "quantidade", "tipo": "int", "regra": "aleatorio", "minimo": 1, "maximo": 10, "editavel": True},
+    {"nome": "tentativas", "tipo": "int", "regra": "fixo", "valor": 3},
+]
+# o fluxo de dentro de "editor-fluxo-editaveis": um laço e uma condição de imagem editáveis (a imagem é a REFERENCIA, posta por `test_captura`)
+REFERENCIA = "0123456789abcdef.png"
+EDITAVEIS = [
+    {"tipo": "repetir", "vezes": 3, "editavel": "tentativas", "blocos": [{"tipo": "texto", "texto": "ok"}]},
+    {"tipo": "decisao", "juncao": "e", "entao": [], "senao": [],
+     "condicoes": [{"tipo": "imagem", "x": 60, "y": 50, "largura": 200, "altura": 120, "referencia": REFERENCIA, "semelhanca": 95, "negar": False, "editavel": "botao_salvar"}]},
+]
+AJUSTE = lambda pagina: (  # noqa: E731
+    pagina.locator('#lista-fluxos .gravacao[data-nome="Conferir estoque"] .selecionar').click(button="right"),
+    pagina.get_by_role("menuitem", name="Ajuste rápido").click(),
+)
+COM_EDITAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
+    f"""() => {{ estado.blocos.splice(1, 0, comId({{ tipo: "fluxo", nome: "Conferir estoque", lacos: {{ tentativas: {{ vezes: 5 }} }},
+        imagens: {{ botao_salvar: {{ x: 300, y: 220, largura: 200, altura: 120, referencia: "{REFERENCIA}" }} }} }}));
+      desenhar(); centralizar({{ animar: false }}); }}"""
+)
+COM_LACO_EDITAVEL = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "repetir_ate", juncao: "e", condicoes: [{ tipo: "app", app: "excel.exe", negar: true }], limite: { voltas: 20 },
+        editavel: "tentativas", blocos: [comId({ tipo: "esperar", segundos: 1.5 })] }));
+      desenhar(); centralizar({ animar: false }); }"""
+)
+COM_CONDICAO_EDITAVEL = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.blocos.splice(1, 0, comId({ tipo: "decisao", juncao: "e", entao: [], senao: [],
+        condicoes: [{ tipo: "imagem", x: 100, y: 200, largura: 400, altura: 300, referencia: "0123456789abcdef.png", modo: "existe", semelhanca: 95, negar: false, editavel: "botao_salvar" }] }));
+      estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+
+
+def caixa(lista, soltar=False):
+    """Arrasta com o botão direito do canto de cima à esquerda do primeiro item (`lista`: o seletor dos itens) até o meio do segundo; sem soltar,
+    a caixa aparece; soltando, fica a Seleção."""
+
+    def passo(pagina):
+        pagina.wait_for_timeout(400)  # a aba ou o editor terminam de entrar
+        um, dois = (pagina.locator(lista).nth(i).bounding_box() for i in (0, 1))
+        pagina.mouse.move(um["x"] - 30, um["y"] - 24)
+        pagina.mouse.down(button="right")
+        pagina.mouse.move(dois["x"] + dois["width"] / 2, dois["y"] + dois["height"] / 2, steps=8)
+        if soltar:
+            pagina.mouse.up(button="right")
+            pagina.mouse.move(5, 5)
+
+    return passo
+
+
 LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
 RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
 DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
@@ -179,6 +248,15 @@ EDITOR_TELAS = {
     "editor-variavel-array": [COM_VARIAVEIS, PAINEL_DE_VARIAVEIS, lambda pagina: (pagina.get_by_role("button", name="Nova variável").click(), pagina.get_by_role("radio", name="Lista").check()), ("#variavel-nome", "pares"), ("#v-itens", "2\n4\n6")],
     "editor-variavel-condicao": [COM_VARIAVEIS, card("Decisão")],
     "editor-variavel-hora": [COM_VARIAVEIS, NOVA_VARIAVEL, lambda pagina: pagina.get_by_label("Tipo", exact=True).select_option("time"), ("#variavel-nome", "abertura")],
+    "editor-print-temporario": [COM_PRINT_TEMPORARIO, card("Print")],
+    "editor-condicao-print-temporario": [COM_PRINT_TEMPORARIO, card("Decisão")],
+    "editor-autocompletar": [COM_VARIAVEIS, card("Digitar"), AUTOCOMPLETAR],
+    "editor-fluxo-valores": [COM_VALORES, card("Conferir estoque")],
+    "editor-selecao": [caixa("#fila > .bloco > .cartao")],
+    "editor-laco-editavel": [COM_LACO_EDITAVEL, card("Repetir até"), lambda pagina: pagina.locator("#nome-laco-editavel").scroll_into_view_if_needed()],
+    "editor-condicao-editavel": [COM_CONDICAO_EDITAVEL, card("Decisão"), lambda pagina: pagina.locator(".parte-editavel .dica").scroll_into_view_if_needed()],
+    "editor-fluxo-editaveis": [COM_EDITAVEIS, card("Conferir estoque"),
+                               lambda pagina: pagina.locator("#valores-proprios .valor-proprio .escolher-teclas").last.scroll_into_view_if_needed()],
     "editor-icone": ["#trocar-icone"],
     "editor": [],
     "editor-painel": [card("Relatório")],
@@ -216,6 +294,9 @@ TELAS = {
     "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
     "atualizar": [lambda pagina: pagina.evaluate("aoNotificar('atualizacao', { versao: '9.9.0' })"), "#abrir-atualizacao"],
     "fluxos": [FLUXOS, "#lista-fluxos .selecionar"],
+    # com mais fluxos (ver `test_captura`): a caixa do botão direito no meio do arrasto e, solta, a barra da Seleção
+    "fluxos-selecao": [FLUXOS, caixa("#lista-fluxos .gravacao .tile")],
+    "fluxos-barra-selecao": [FLUXOS, caixa("#lista-fluxos .gravacao .tile", soltar=True)],
     # com partições (ver `particionar`): uma gravação sem partição, Trabalho, Casa e Estudos vazia
     "particoes": [GRAVACAO],
     "particoes-trilha": ["#aba-gravacoes .trilha button:has-text('Casa')"],
@@ -249,10 +330,15 @@ TELAS = {
     "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
     "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
+    # com "Conferir estoque" de variáveis, laços e condição editáveis (ver `test_captura`): o popup e, rolado, o fim dele
+    "ajuste-rapido": [FLUXOS, AJUSTE],
+    "ajuste-rapido-fim": [FLUXOS, AJUSTE, "#ajuste .trilha-rolagem button >> nth=-1"],
+    "ajuste-rapido-condicao": [FLUXOS, AJUSTE, "#ajuste .trilha-rolagem button:has-text('botao_salvar')"],
 }
 TELAS |= EDITOR_TELAS | MARCAR
 # Cada janela (<dialog>) do index.html e do editor.html e a tela acima que a mostra.
 JANELAS = {
+    "ajuste": "ajuste-rapido",
     "atualizacao": "atualizar",
     "nomear": "nomear",
     "ajustes": "executar",
@@ -349,6 +435,18 @@ def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, c
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
+    if tela.startswith("ajuste-rapido"):
+        laco = {"tipo": "repetir_ate", "condicoes": [{"tipo": "app", "app": "notepad.exe", "negar": False}], "juncao": "e", "limite": {"segundos": 30}, "editavel": "espera_maxima", "blocos": []}
+        quadro = navegador.new_page(viewport={"width": 1280, "height": 540})
+        quadro.set_content(TELA_FALSA)
+        app._rascunho.mkdir(exist_ok=True)
+        (app._rascunho / REFERENCIA).write_bytes(quadro.screenshot(type="png", clip={"x": 60, "y": 50, "width": 200, "height": 120}))
+        quadro.close()
+        blocos = [{"tipo": "texto", "texto": "{cliente} {quantidade}"}, *EDITAVEIS, laco]
+        assert salvar(app, "Conferir estoque", blocos, resolucao=[1920, 1080], variaveis=VALORES) is None
+    if tela.startswith("fluxos-"):
+        criar_fluxo("Abertura", ["Abrir planilha"])
+        criar_fluxo("Conferir estoque", ["Relatório"])
     if tela in COM_PARTICOES:
         particionar(app, tela)
     if tela == "atalhos-gravar-em":
@@ -367,6 +465,17 @@ def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, c
         pagina.wait_for_selector("html[data-theme][data-pronto]")
     elif tela in TELAS_DO_EDITOR:  # a segunda janela: a página do editor, com o fluxo (ou vazia)
         item = lambda nome, velocidade, ciclos: {"nome": nome, "velocidade": velocidade, "ciclos": ciclos}  # noqa: E731
+        if tela == "editor-fluxo-editaveis":  # a imagem do fluxo de dentro e a do valor próprio, um recorte da tela falsa
+            quadro = navegador.new_page(viewport={"width": 1280, "height": 540})
+            quadro.set_content(TELA_FALSA)
+            recorte = quadro.screenshot(type="png", clip={"x": 60, "y": 50, "width": 200, "height": 120})
+            quadro.close()
+            app._rascunho.mkdir(exist_ok=True)
+            (app._rascunho / REFERENCIA).write_bytes(recorte)
+            assert salvar(app, "Conferir estoque", EDITAVEIS, resolucao=[1920, 1080]) is None
+            (app._rascunho / REFERENCIA).write_bytes(recorte)  # o salvar a levou para a pasta do de dentro
+        if tela == "editor-fluxo-valores":
+            assert salvar(app, "Conferir estoque", [{"tipo": "texto", "texto": "{cliente}"}], variaveis=VALORES) is None
         salvar(app, "Fechamento do dia", [item("Abrir planilha", 1, 1), item("Relatório", 2.5, 3), item("Baixar notas", 1, None), item("Abrir planilha", 0.5, 2)], "Fechamento do dia", "bolt")
         pagina = abrir_editor(EDITOR[tela], color_scheme=modo)
         pagina.wait_for_selector("html[data-theme]")

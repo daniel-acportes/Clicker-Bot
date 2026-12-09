@@ -24,6 +24,14 @@
     </section>
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
+      <div class="painel-pausa">
+        <span class="caixa icone" aria-hidden="true">hourglass_top</span>
+        <div class="texto-fotos">
+          <strong>Pausa entre blocos</strong>
+          <span class="dica">Ao fim de cada bloco, o fluxo espera este tempo antes do próximo.</span>
+        </div>
+        <label class="campo-pausa"><input type="number" id="pausa-entre-blocos" min="0" max="60" step="0.1" inputmode="decimal" aria-label="Pausa entre blocos, em segundos"><span aria-hidden="true">s</span></label>
+      </div>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
       <div id="lista-fluxos" data-itens=".gravacao"></div>
@@ -43,13 +51,19 @@
           <strong>Fotos da tela <span class="estado"></span></strong>
           <span class="dica">As fotos mostram tudo que está na tela, inclusive senhas e dados pessoais.</span>
         </div>
-        <label class="chave"><input type="checkbox" role="switch" aria-label="Fotos da tela"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
+        <label class="chave"><input type="checkbox" id="chave-das-fotos" role="switch" aria-label="Fotos da tela"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
       </div>
       <p id="vazio-historico">Nenhuma execução ainda. Execute uma gravação ou um fluxo e ela aparece aqui, com as fotos da tela.</p>
       <div id="lista-historico" data-itens=".execucao"></div>
     </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
+  <div id="caixa-selecao" aria-hidden="true"></div>
+  <div id="barra-selecao" role="region" aria-label="Seleção" inert>
+    <span class="contagem" aria-live="polite"></span>
+    <button type="button" class="botao excluir-selecao"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
+    <button type="button" class="fechar icone" aria-label="Limpar seleção">close</button>
+  </div>
   <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
     <form method="dialog">
       <header>
@@ -596,11 +610,32 @@
     </form>
   </dialog>
 
+  <dialog id="ajuste" aria-labelledby="titulo-ajuste">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">tune</span>
+        <h2 id="titulo-ajuste">Ajuste rápido</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="dica nome-ajuste"></p>
+      <nav class="trilha" aria-label="Itens editáveis"></nav>
+      <div class="secoes-ajuste"></div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
   <div id="menu" role="menu" aria-label="Ações da gravação" popover="manual">
     <button type="button" role="menuitem" class="acao" data-acao="editar" style="--i: 0">
       <span class="icone" aria-hidden="true">edit</span><span class="titulo">Editar gravação</span>
     </button>
-    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
+    <button type="button" role="menuitem" class="acao" data-acao="ajustar" style="--i: 1" hidden>
+      <span class="icone" aria-hidden="true">tune</span><span class="titulo">Ajuste rápido</span>
+    </button>
+    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 2">
       <span class="icone" aria-hidden="true">delete</span><span class="titulo">Excluir gravação</span>
     </button>
   </div>
@@ -673,6 +708,7 @@
   <script src="base.js"></script>
   <script src="comum.js"></script>
   <script src="arrastar.js"></script>
+  <script src="selecao.js"></script>
   <script src="gravacoes.js"></script>
   <script src="fluxos.js"></script>
   <script src="exportar.js"></script>

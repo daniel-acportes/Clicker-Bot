@@ -39,11 +39,11 @@ Uma peça do fluxo: uma gravação, outro fluxo, uma ação, uma decisão, um la
 _Avoid_: Nó, passo, item
 
 **Ação**:
-Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar ou tirar um print guardado.
+Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar, ou tirar um print guardado ou temporário.
 _Avoid_: Etapa (é o que se grava), comando
 
 **Condição**:
-Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência ou a contém em qualquer lugar, ou o valor de uma variável.
+Uma pergunta sobre a tela, o PC ou uma variável que, na hora, é verdadeira ou falsa: a cor de um ponto, se um app está aberto, se um texto aparece, se uma área da tela está igual a uma imagem de referência ou a contém em qualquer lugar, se uma área está igual à mesma área de um print temporário, ou o valor de uma variável.
 
 **Área**:
 Um retângulo marcado na tela, onde uma condição ou uma ação olha.
@@ -60,12 +60,43 @@ _Avoid_: Loop, while, ciclo (é a passagem por uma gravação)
 **Variável**:
 Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, progressivo, regressivo ou aleatório) e pode ser usado em condições, em textos digitados e no nome de prints.
 
+**Variável editável**:
+Uma variável que um fluxo de fora pode ajustar ao usar o fluxo dela como bloco, só nos valores da regra, nunca no nome, no tipo ou na regra.
+
+**Condição editável**:
+Uma condição de imagem, com nome, cuja área e imagem de referência um fluxo de fora pode trocar ao usar o fluxo dela como bloco.
+
+**Laço editável**:
+Um laço, com nome, cujo número de vezes ou de limite um fluxo de fora pode trocar ao usar o fluxo dele como bloco, nunca o tipo do limite.
+
+**Valor próprio**:
+O valor que um fluxo de fora dá a uma variável, condição ou laço editável de um fluxo de dentro. Vale só quando esse bloco roda; o fluxo de dentro, aberto ou executado sozinho, continua com o valor dele.
+_Avoid_: Sobrescrita, override, herança
+
+**Ajuste rápido**:
+O popup da engrenagem de um fluxo que muda, sem abrir o editor, os valores das variáveis, condições e laços editáveis dele. Muda o próprio fluxo, como o editor; não cria valor próprio.
+
+**Pausa entre blocos**:
+O tempo que todo fluxo espera ao fim de cada ação ou gravação, igual para todos os fluxos (padrão 1 s; 0 desliga). Não soma ao bloco "Esperar" nem ao fim de decisões, laços e fluxos de dentro.
+
+**Seleção**:
+Os blocos do editor, ou os itens de uma lista, marcados juntos para mover ou excluir de uma vez.
+_Avoid_: Grupo (soa como partição)
+
+**Desfazer**:
+Voltar o fluxo aberto no editor ao estado antes da última mudança, até 10 vezes.
+_Avoid_: Undo
+
 **Próximo valor**:
 O bloco que faz uma variável passar ao valor seguinte da sua regra.
 
 **Print guardado**:
 Uma foto da tela tirada por uma ação, guardada numa pasta que o app nunca limpa, ao contrário das fotos do histórico.
 _Avoid_: Captura, screenshot
+
+**Print temporário**:
+Uma foto da tela inteira tirada por uma ação, com um nome, que só existe até o fim da execução do fluxo que a tirou e só serve para condições desse fluxo. Tirar outro com o mesmo nome troca o anterior.
+_Avoid_: Captura, print guardado (esse fica na pasta)
 
 **Avançar**:
 Encerrar a gravação atual de um fluxo e seguir para a próxima.

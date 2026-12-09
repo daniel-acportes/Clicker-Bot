@@ -59,6 +59,7 @@ function abrirMenu(item) {
   item.querySelector(".engrenagem").setAttribute("aria-expanded", "true");
   const fluxo = item.dataset.tipo === "fluxo";
   menu.setAttribute("aria-label", fluxo ? "Ações do fluxo" : "Ações da gravação");
+  menu.querySelector("[data-acao=ajustar]").hidden = !(fluxo && fluxos.find((f) => f.nome === item.dataset.nome)?.ajustavel);
   for (const acao of ["Editar", "Excluir"]) {
     menu.querySelector(`[data-acao=${acao.toLowerCase()}] .titulo`).textContent = `${acao} ${fluxo ? "fluxo" : "gravação"}`;
   }
@@ -224,9 +225,10 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
     if (antes?.has(nome)) item.style.animation = "none";
     prepararMenu(item);
     prepararArrasto(item, item.querySelector(".selecionar"), tipo, "item");
-    item.querySelector(".selecionar").onclick = () => {
+    item.querySelector(".selecionar").onclick = (evento) => {
       if (pressaoLonga) return void (pressaoLonga = false);
       if (arrastouAgora()) return;
+      if (evento.ctrlKey) return alternarNaSelecao(item);
       return aoSelecionar(item);
     };
     return item;
@@ -242,6 +244,7 @@ function montarTiles(tipo, lista, descricoes, particoes, antes) {
   const mais = lista.nextElementSibling; // uma partição em criação some com a lista remontada: o "+" volta
   if (mais?.classList.contains("mais-particao")) mais.hidden = false;
   montarTrilha(lista.parentElement.querySelector(".trilha"), secoes);
+  marcarItens();
   if (antes) deslizar(lista, antes);
 }
 
@@ -271,7 +274,7 @@ function criarSecao(tipo, nome, tiles) {
 const trilhas = new ResizeObserver((entradas) => entradas.forEach(({ target }) => atualizarTrilha(target)));
 const FOLGA_DA_SETA = 40;
 
-function montarTrilha(trilha, secoes) {
+function montarTrilha(trilha, secoes, setas = ["Partições anteriores", "Próximas partições"]) {
   trilha.hidden = !secoes.length;
   trilha.secoes = secoes;
   trilha.escolhida = trilha.atual = null;
@@ -305,7 +308,7 @@ function montarTrilha(trilha, secoes) {
     };
     return botao;
   };
-  trilha.replaceChildren(seta("esq", "chevron_left", "Partições anteriores"), rolagem, seta("dir", "chevron_right", "Próximas partições"));
+  trilha.replaceChildren(seta("esq", "chevron_left", setas[0]), rolagem, seta("dir", "chevron_right", setas[1]));
   rolagem.onscroll = () => atualizarTrilha(trilha);
   trilhas.observe(trilha);
   atualizarTrilha(trilha);

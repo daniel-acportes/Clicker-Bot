@@ -30,10 +30,12 @@ function moverArrasto(evento) {
     arrasto.ativo = true;
     arrasto.lista = arrasto.elemento.closest("[data-itens]");
     arrasto.movel = arrasto.modo === "item" ? arrasto.elemento : arrasto.alca; // da partição, só o título acompanha o ponteiro
+    // um item da Seleção leva a Seleção inteira, na ordem da lista
+    arrasto.grupo = arrasto.elemento.classList.contains("marcado") ? itensDe(arrasto.lista).filter((i) => i.classList.contains("marcado")) : [arrasto.elemento];
     fecharMenu();
     arrasto.elemento.classList.add("arrastando");
     arrasto.lista.classList.add("em-arraste");
-    arrasto.quadro = requestAnimationFrame(rolarAoArrastarLista);
+    arrasto.quadro = requestAnimationFrame(() => rolarNasBordas(arrasto, atualizarArrasto));
   }
   atualizarArrasto();
 }
@@ -49,13 +51,13 @@ function atualizarArrasto() {
 
 /** O contêiner mais perto do ponteiro na vertical (a partição, ou a zona dos sem partição) e a posição do ponteiro entre os tiles dele. */
 function alvoDoItem() {
-  const { elemento, lista, x, y } = arrasto;
+  const { grupo, lista, x, y } = arrasto;
   const distancia = (c) => {
     const r = c.getBoundingClientRect();
     return y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
   };
   const destaque = [...lista.children].filter((c) => c.matches(".sem-particao, .particao")).reduce((a, b) => (distancia(b) < distancia(a) ? b : a));
-  const tiles = [...destaque.querySelectorAll(".gravacao")].filter((t) => t !== elemento);
+  const tiles = [...destaque.querySelectorAll(".gravacao")].filter((t) => !grupo.includes(t));
   const antes = (t) => {
     const r = t.getBoundingClientRect();
     return y < r.top || (y <= r.bottom && x < r.left + r.width / 2);
@@ -100,14 +102,15 @@ function mostrarMarcador(caixa) {
   marcadorQueda.classList.toggle("visivel", Boolean(caixa));
 }
 
-function rolarAoArrastarLista() {
-  const { y } = arrasto, zona = 80, altura = innerHeight;
+/** Perto da borda de cima ou de baixo, a página rola sozinha enquanto o `gesto` (o arrasto ou a caixa) dura. */
+function rolarNasBordas(gesto, atualizar) {
+  const { y } = gesto, zona = 80, altura = innerHeight;
   const empurrao = y < zona ? y - zona : y > altura - zona ? y - altura + zona : 0;
   if (empurrao) {
     scrollBy(0, Math.sign(empurrao) * Math.min(18, 3 + Math.abs(empurrao) / 3));
-    atualizarArrasto();
+    atualizar();
   }
-  arrasto.quadro = requestAnimationFrame(rolarAoArrastarLista);
+  gesto.quadro = requestAnimationFrame(() => rolarNasBordas(gesto, atualizar));
 }
 
 async function soltarArrasto(evento, cancelar = false) {
@@ -126,7 +129,7 @@ async function soltarArrasto(evento, cancelar = false) {
   const antes = posicoes(lista); // o item solto parte de onde o ponteiro o deixou
   const desfeito = cancelar || evento?.type === "pointercancel";
   const mudou = !desfeito && (a.modo === "item"
-    ? alvo.particao !== (elemento.dataset.particao || null) || alvo.indice !== [...elemento.parentElement.querySelectorAll(".gravacao")].indexOf(elemento)
+    ? a.grupo.length > 1 || alvo.particao !== (elemento.dataset.particao || null) || alvo.indice !== [...elemento.parentElement.querySelectorAll(".gravacao")].indexOf(elemento)
     : alvo.ordem.join("\n") !== alvo.atual.join("\n"));
   lista.classList.remove("em-arraste");
   for (const c of lista.querySelectorAll(".alvo-queda")) c.classList.remove("alvo-queda");
@@ -138,7 +141,7 @@ async function soltarArrasto(evento, cancelar = false) {
     return;
   }
   const motivo = await (a.modo === "item"
-    ? api().mover_item(tipo, elemento.dataset.nome, alvo.particao, alvo.indice)
+    ? api().mover_item(tipo, a.grupo.length > 1 ? a.grupo.map(porNome) : elemento.dataset.nome, alvo.particao, alvo.indice)
     : api().ordenar_particoes(tipo, alvo.ordem));
   if (motivo) avisar(motivo, true);
   await (tipo === "gravacao" ? carregar : carregarFluxos)(antes);

@@ -54,6 +54,7 @@ class DispositivoFalso:
         self.falhar_na_foto = False
         self.foto_lenta = None  # Event: cada foto só termina quando ele for acionado
         self.prints = []  # arquivos que `guardar_print` recebeu
+        self.telas_tiradas = {}  # arquivo de `guardar_print` -> cópia de `recortes` na hora: o que a tela mostrava em cada área
         self.imagem = b"png"  # o que `guardar_print` grava: a tela de agora, para marcar
         self.abertos = []  # nomes dos executáveis com janela aberta agora (minimizada ou não)
         self.falhar_ao_listar = False
@@ -111,6 +112,7 @@ class DispositivoFalso:
     def guardar_print(self, arquivo):
         self.prints.append(arquivo)
         arquivo.write_bytes(self.imagem)
+        self.telas_tiradas[arquivo] = dict(self.recortes)
         return [0, 0, *self.tela]
 
     def executaveis_abertos(self):
@@ -129,6 +131,11 @@ class DispositivoFalso:
     def semelhanca(self, arquivo, area, tolerancia):
         """A fração dos bytes do arquivo que batem com os da tela de agora (um byte faz as vezes de um pixel)."""
         antes, agora = arquivo.read_bytes(), self.recortes.get(tuple(area), b"tela")
+        return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
+
+    def semelhanca_do_print(self, arquivo, area, tolerancia, tirado=None):
+        """Como `semelhanca`, com o print de tela inteira `arquivo`: compara com o que a tela mostrava na área quando o print foi tirado."""
+        antes, agora = self.telas_tiradas[arquivo].get(tuple(area), b"tela"), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
     def procurar_imagem(self, arquivo, area, tolerancia, minimo):
@@ -259,15 +266,27 @@ class JanelaDeMarcar(JanelaDoEditor):
     """Faz o papel do __main__ para a janela de marcar na tela: guarda os pedidos ("abrir" ou "fechar")."""
 
 
+@pytest.fixture(autouse=True)
+def sem_pausa(monkeypatch):
+    """Os testes contam o tempo de cada bloco: a pausa ao fim deles só vale onde o teste a liga (test_pausa.py)."""
+    monkeypatch.setattr("clicker_bot.app.PAUSA_PADRAO", 0)
+
+
 @pytest.fixture
 def marcador():
     return JanelaDeMarcar()
 
 
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador):
+def principal():
+    """Faz o papel do __main__ para a janela principal: guarda os pedidos ("esconder" ou "mostrar", para marcar na tela pelo ajuste rápido)."""
+    return JanelaDoEditor()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador, principal):
     documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos)
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos, janela=principal)
 
 
 def todos(blocos):

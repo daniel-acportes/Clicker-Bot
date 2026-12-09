@@ -446,7 +446,30 @@ class Dispositivo:
         clr.AddReference("System.Drawing")
         from System.Drawing import Bitmap
 
-        agora, referencia = self._recorte(area), Bitmap(str(arquivo))
+        return self._semelhante(self._recorte(area), Bitmap(str(arquivo)), tolerancia)
+
+    def semelhanca_do_print(self, arquivo, area, tolerancia, tirado):
+        """Como `semelhanca`, mas `arquivo` é um print da tela inteira (`guardar_print`, que devolveu `tirado`): compara com a mesma área dele. A área está em
+        coordenadas da tela e o print começa na origem da tela virtual (`tirado[:2]`), que pode ser negativa (um monitor à esquerda ou acima do principal)."""
+        import clr  # demora para carregar e só serve aqui
+
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Bitmap, Rectangle
+
+        x, y, largura, altura = area
+        origem = tirado[:2]
+        print_ = Bitmap(str(arquivo))
+        try:
+            recorte = print_.Clone(Rectangle(x - origem[0], y - origem[1], largura, altura), print_.PixelFormat)
+        except Exception:  # a área não cabe no print: a tela mudou de tamanho desde que ele foi tirado
+            print_.Dispose()
+            return 0.0
+        print_.Dispose()
+        return self._semelhante(self._recorte(area), recorte, tolerancia)
+
+    @staticmethod
+    def _semelhante(agora, referencia, tolerancia):
+        """A fração dos pixels dos dois Bitmaps (que a função descarta) que diferem no máximo `tolerancia` em cada canal; de tamanhos diferentes: 0."""
         try:
             if (agora.Width, agora.Height) != (referencia.Width, referencia.Height):
                 return 0.0

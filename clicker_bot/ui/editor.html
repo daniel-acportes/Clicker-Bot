@@ -21,6 +21,8 @@
       <ol id="fila" aria-label="Blocos do fluxo" data-fila="[]"></ol>
       <div id="marcador-bloco" aria-hidden="true"></div>
     </div>
+    <div id="caixa-selecao" aria-hidden="true"></div>
+    <p id="anuncio-selecao" class="so-leitor" aria-live="polite"></p>
   </main>
 
   <div id="vista" role="group" aria-label="Vista">
@@ -147,13 +149,33 @@
       <input type="number" id="limite-valor" class="campo" min="1" step="1" inputmode="numeric" hidden>
       <p class="dica">Ao chegar ao limite sem as condições darem verdadeiro, a execução para com erro. Um agendamento só aceita o fluxo se houver limite. Sem blocos dentro, o laço só espera, olhando a tela duas vezes por segundo.</p>
     </div>
+    <div data-tipo="repetir repetir_ate" id="parte-laco-editavel" hidden>
+      <label class="chip chip-duplo"><input type="checkbox" id="laco-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por fora</label>
+      <div id="nome-laco-editavel" hidden>
+        <label class="rotulo-campo" for="laco-editavel-nome">Nome do laço</label>
+        <input type="text" id="laco-editavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false">
+        <p class="dica">O fluxo que usar este pode dar ao laço um número próprio, achado por esse nome. Começa com uma letra e só tem letras, números e _.</p>
+      </div>
+    </div>
     <div data-tipo="print" hidden>
-      <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
-      <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
-      <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="destino-print" value="pasta"><span class="icone" aria-hidden="true">folder</span>Guardar na pasta</label>
+        <label class="chip"><input type="radio" name="destino-print" value="temporario"><span class="icone" aria-hidden="true">hourglass_empty</span>Temporário</label>
+      </div>
+      <div id="print-pasta">
+        <label class="rotulo-campo" for="nome-print">Nome do arquivo (opcional)</label>
+        <input type="text" id="nome-print" class="campo" maxlength="100" autocomplete="off" spellcheck="false">
+        <p class="dica">Guarda a tela inteira em Documentos\Clicker-Bot\Prints, numa pasta com o nome do fluxo. O app nunca apaga essa pasta. Sem nome, vale a data e a hora; use {nome} para pôr o valor de uma variável.</p>
+      </div>
+      <div id="print-temporario" hidden>
+        <label class="rotulo-campo" for="nome-temporario">Nome do print temporário</label>
+        <input type="text" id="nome-temporario" class="campo" maxlength="40" autocomplete="off" spellcheck="false">
+        <p class="dica">Fotografa a tela inteira só para comparar durante a execução: não vai para a pasta de prints nem para o histórico, e some quando o fluxo termina. Tirar outro com o mesmo nome troca o anterior. O nome é fixo, de 1 a 40 caracteres. Compare numa condição de imagem.</p>
+      </div>
     </div>
     <div data-tipo="fluxo" hidden>
       <p class="dica">Roda o fluxo escolhido uma vez, com as variáveis dele, e segue para o próximo bloco. Para repetir, ponha o bloco dentro de um laço.</p>
+      <div id="valores-proprios" class="valores-proprios"></div>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
@@ -197,6 +219,7 @@
       <label class="rotulo-campo" data-regras="juncao">Arrays a juntar<input type="text" id="v-arrays" class="campo" autocomplete="off" spellcheck="false"></label>
       <label class="rotulo-campo" data-regras="percorrer">Array<select id="v-array" class="campo" aria-label="Array"></select></label>
       <label class="rotulo-campo" data-regras="percorrer">Ordem<select id="v-ordem" class="campo" aria-label="Ordem"><option value="progressivo">Progressiva (do primeiro ao último)</option><option value="regressivo">Regressiva (do último ao primeiro)</option><option value="aleatorio">Aleatória (pode repetir)</option></select></label>
+      <label class="chip chip-duplo" data-regras="fixo progressivo regressivo aleatorio lista"><input type="checkbox" id="v-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por outro fluxo</label>
       <p id="dica-regra" class="dica"></p>
       <output id="erro-variavel" class="erro erro-variavel" role="alert"></output>
       <div class="acoes-condicao">
@@ -332,6 +355,7 @@
   </dialog>
 
 
+  <ul id="sugestoes" role="listbox" aria-label="Variáveis do fluxo"></ul>
   <script src="base.js"></script>
   <script src="aparencia.js"></script>
   <script src="editor.js"></script>

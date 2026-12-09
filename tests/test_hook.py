@@ -25,8 +25,16 @@ def test_a_aba_roda_os_testes_de_tela_dela():
 
 
 @pytest.mark.parametrize("arquivo", ["comum.js", "style.css", "index.html"])
-def test_o_resto_da_tela_roda_os_testes_gerais(arquivo):
-    assert "test_tela.py" in nomes(f"clicker_bot/ui/{arquivo}")
+def test_o_que_toda_a_janela_principal_usa_roda_todas_as_telas_dela(arquivo):
+    telas = {n for n in nomes(f"clicker_bot/ui/{arquivo}") if n.startswith("test_tela")}
+    assert {"test_tela.py", "test_tela_particoes.py", "test_tela_historico.py"} <= telas
+    assert not any(n.startswith(("test_tela_editor", "test_tela_marcar")) for n in telas)
+
+
+@pytest.mark.parametrize("arquivo", ["base.js", "aparencia.js", "tokens.css"])
+def test_o_que_as_tres_janelas_usam_roda_todas_as_telas(arquivo):
+    telas = {n for n in nomes(f"clicker_bot/ui/{arquivo}") if n.startswith("test_tela")}
+    assert {"test_tela.py", "test_tela_editor.py", "test_tela_marcar.py"} <= telas
 
 
 def test_teste_mudado_roda_e_o_apagado_nao():

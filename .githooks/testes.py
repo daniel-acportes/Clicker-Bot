@@ -6,6 +6,7 @@ from pathlib import Path
 
 TESTES = Path("tests")
 MUDAM_TUDO = {"conftest.py", "pytest.ini", "requirements.txt"}
+DAS_TRES_JANELAS = {"base.js", "aparencia.js", "tokens.css"}  # a principal, o editor e a de marcar carregam estes
 
 
 def escolher(arquivos):
@@ -17,7 +18,11 @@ def escolher(arquivos):
         if arquivo.parts[0] == "clicker_bot":  # os testes sem navegador, que são rápidos
             escolhidos |= {t for t in TESTES.glob("test_*.py") if not t.name.startswith("test_tela")}
         if arquivo.parts[:2] == ("clicker_bot", "ui"):  # historico.js: test_tela_historico*.py
-            escolhidos |= set(TESTES.glob(f"test_tela_{arquivo.stem}*.py")) or {TESTES / "test_tela.py"}
+            telas = set(TESTES.glob("test_tela*.py"))
+            if arquivo.name in DAS_TRES_JANELAS:
+                escolhidos |= telas
+            else:  # sem testes com o nome dele (index.html, comum.js, style.css...), toda a janela principal o usa
+                escolhidos |= set(TESTES.glob(f"test_tela_{arquivo.stem}*.py")) or {t for t in telas if not t.name.startswith(("test_tela_editor", "test_tela_marcar"))}
         if arquivo.parent == TESTES:  # capturas.py: test_capturas.py
             escolhidos.add(TESTES / f"test_{arquivo.name.removeprefix('test_')}")
     return sorted(t for t in escolhidos if t.exists())

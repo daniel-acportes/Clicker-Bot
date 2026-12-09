@@ -95,43 +95,75 @@ const CONDICOES = {
   },
   imagem: {
     descricao: (c) => {
-      if (!c.referencia) return "imagem (marque a área)";
       const nao = c.negar ? "não " : "", onde = `≥${c.semelhanca ?? "?"}% em ${c.x}, ${c.y}`;
-      return c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`;
+      if ("temporario" in c) return c.temporario && c.x !== null ? `imagem: área ${nao}igual ao print temporário '${c.temporario}' ${onde}` : "imagem (escolha o print temporário e marque a área)";
+      if (!c.referencia) return "imagem (marque a área)";
+      return (c.modo === "existe" ? `imagem ${nao}existe na área ${onde}` : `área ${nao}igual à referência ${onde}`) + (c.editavel !== undefined ? ` (editável: ${c.editavel})` : "");
     },
     titulo: "Imagem", icone: "image", nova: () => ({ tipo: "imagem", x: null, y: null, largura: null, altura: null, referencia: null, semelhanca: 95, negar: false }),
     html: () => {
-      const grupo = `modo-${proximaCondicao++}`;
+      const grupo = `modo-${proximaCondicao++}`, comparar = `comparar-${proximaCondicao++}`;
       return `<div class="campo-ciclos">
+          <span class="rotulo-campo">Comparar com</span>
+          <label class="chip"><input type="radio" name="${comparar}" value="referencia"><span class="icone" aria-hidden="true">image</span>Imagem de referência</label>
+          <label class="chip"><input type="radio" name="${comparar}" value="temporario"><span class="icone" aria-hidden="true">hourglass_empty</span>Print temporário</label>
+        </div>
+        <label class="rotulo-campo escolher-temporario">Print temporário<select class="campo print-temporario" aria-label="Print temporário"></select></label>
+        <div class="campo-ciclos modo-da-imagem">
           <label class="chip"><input type="radio" name="${grupo}" value="igual"><span class="icone" aria-hidden="true">crop_free</span>A área é igual</label>
           <label class="chip"><input type="radio" name="${grupo}" value="existe"><span class="icone" aria-hidden="true">image_search</span>Existe na área</label>
         </div>
       <div class="ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
         <img class="miniatura-referencia" alt="Print de referência da área" hidden>
         <button type="button" class="botao escolher-teclas marcar-cor"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>
-      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>`;
+      <label class="rotulo-campo">Semelhança mínima (%)<input type="number" class="campo semelhanca" min="1" max="100" step="1" inputmode="numeric"></label>
+      <div class="parte-editavel">
+        <label class="chip chip-duplo"><input type="checkbox" class="condicao-editavel"><span class="icone" aria-hidden="true">edit_note</span>Editável por fora</label>
+        <label class="rotulo-campo nome-editavel">Nome da condição<input type="text" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
+        <p class="dica nome-editavel">O fluxo que usar este pode dar à condição outra área e outra imagem, achada por esse nome. Começa com uma letra e só tem letras, números e _.</p>
+      </div>`;
     },
     ligar(div, c, mudou, b) {
-      const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia");
-      for (const r of div.querySelectorAll("[type=radio]")) {
+      const semelhanca = div.querySelector(".semelhanca"), miniatura = div.querySelector(".miniatura-referencia"), lista = div.querySelector(".print-temporario");
+      const temporario = "temporario" in c, marcada = temporario ? c.x !== null : c.referencia;
+      for (const r of div.querySelectorAll(".modo-da-imagem [type=radio]")) {
         r.checked = r.value === (c.modo ?? "igual"); // sem modo: o de antes da v4.1
         r.onchange = () => { c.modo = r.value; mudou(); };
       }
-      div.querySelector(".ponto-cor").textContent = c.referencia ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
-      div.querySelector(".rotulo-marcar").textContent = c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
-      if (c.referencia) {
+      for (const r of div.querySelectorAll("[name^=comparar-]")) {
+        r.checked = (r.value === "temporario") === temporario;
+        r.onchange = () => {
+          if ((r.value === "temporario") === ("temporario" in c)) return;
+          for (const k of ["referencia", "modo", "temporario", "editavel"]) delete c[k]; // o print temporário não é editável por fora
+          Object.assign(c, { x: null, y: null, largura: null, altura: null }, r.value === "temporario" ? { temporario: null } : { referencia: null });
+          mudou();
+          mostrarDecisao(b);
+        };
+      }
+      div.querySelector(".modo-da-imagem").hidden = temporario; // com o print temporário só há "A área é igual"
+      div.querySelector(".escolher-temporario").hidden = !temporario;
+      const nomes = [...new Set(percorrer().filter((o) => o.tipo === "print" && o.temporario).map((o) => o.temporario))];
+      if (c.temporario && !nomes.includes(c.temporario)) nomes.push(c.temporario); // o App recusa ao salvar
+      lista.replaceChildren(new Option("Escolha o print temporário", ""), ...nomes.map((n) => new Option(n, n)));
+      lista.value = c.temporario ?? "";
+      lista.onchange = () => { c.temporario = lista.value || null; mudou(); };
+      div.querySelector(".ponto-cor").textContent = marcada ? `X ${c.x} · Y ${c.y} · ${c.largura}×${c.altura}` : "Nenhuma área marcada";
+      div.querySelector(".rotulo-marcar").textContent = temporario ? "Marcar a área" : c.referencia ? "Tirar outro print" : "Marcar a área e tirar o print";
+      if (!temporario && c.referencia) {
         api().imagem_da_referencia(c.referencia).then((url) => { if (url) { miniatura.src = url; miniatura.hidden = false; } });
       }
       div.querySelector(".marcar-cor").onclick = () => marcarNaTela(false, (marcado) => {
         const alvo = bloco(b.id);
         if (!alvo?.condicoes.includes(c)) return;
+        if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
         [c.x, c.y, c.largura, c.altura] = marcado.area;
-        c.referencia = marcado.referencia;
+        if (!temporario) c.referencia = marcado.referencia;
         atualizarCartao(cartaoDe(alvo.id), alvo);
         if (selecionado === alvo.id) mostrarDecisao(alvo);
-      }, true);
+      }, !temporario);
       semelhanca.value = c.semelhanca ?? "";
       semelhanca.oninput = () => { c.semelhanca = semelhanca.value === "" ? null : Number(semelhanca.value); mudou(); };
+      ligarEditavel(div, c, mudou, temporario);
     },
   },
   variavel: {
@@ -247,9 +279,10 @@ const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : 
 const LIMITES = { voltas: { max: 99999, unidade: ["volta", "voltas"] }, segundos: { max: 86400, unidade: ["segundo", "segundos"] } };
 const unidadeDe = (n, tipo) => LIMITES[tipo].unidade[n === 1 ? 0 : 1];
 
-let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [] }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
+let estado = { original: null, icone: "account_tree", blocos: [], resolucao: null, variaveis: [], renomeadas: {}, editaveisRenomeados: {} }; // os blocos levam um `id` só da tela; `resolucao`: a da tela em que os pontos foram marcados
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
+let selecao = new Set(); // a Seleção de vários blocos (a caixa do botão direito); com ela, `selecionado` é null e o painel fica fechado
 let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
 let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
@@ -297,9 +330,9 @@ const RESUMOS = {
   texto: ({ texto }) => (texto ? `Digitar '${texto.length > 40 ? `${texto.slice(0, 40)}…` : texto}'` : "Escreva o texto"),
   esperar: ({ segundos }) => `Esperar ${numero(segundos)} s`,
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
-  print: ({ nome }) => (nome ? `Print guardado '${nome}'` : "Print guardado"),
+  print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
-  fluxo: () => "Fluxo",
+  fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
   repetir_ate: (b) => {
@@ -308,7 +341,7 @@ const RESUMOS = {
   },
 };
 const ehLaco = (b) => b.tipo === "repetir" || b.tipo === "repetir_ate";
-const resumoDe = (b) => RESUMOS[b.tipo](b);
+const resumoDe = (b) => RESUMOS[b.tipo](b) + (ehLaco(b) && "editavel" in b ? ` · editável: ${b.editavel}` : "");
 
 /* a fila de cartões ligados por setas */
 function criarCartao(b) {
@@ -342,12 +375,14 @@ function atualizarCartao(li, b) {
   const cartao = li.querySelector(".cartao");
   li.querySelector(".resumo-bloco").textContent = resumoDe(b);
   li.querySelector(".selecionar-bloco").setAttribute("aria-label", `${tituloDe(b)}. ${resumoDe(b)}`);
-  cartao.toggleAttribute("data-selecionado", b.id === selecionado);
-  li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", b.id === selecionado);
+  const marcado = b.id === selecionado || selecao.has(b.id);
+  cartao.toggleAttribute("data-selecionado", marcado);
+  li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", marcado);
   const ausente = b.tipo === "gravacao" && !existentes.has(b.nome) || b.tipo === "fluxo" && !fluxosExistentes.has(b.nome);
   li.querySelector(".texto-ausente").textContent = b.tipo === "fluxo" ? "Esse fluxo não existe mais." : "Essa gravação não existe mais.";
   cartao.classList.toggle("ausente", ausente);
   li.querySelector(".nota-ausente").hidden = !ausente;
+  notar();
 }
 
 const cartaoDe = (id) => fila.querySelector(`.bloco[data-id="${id}"]`);
@@ -459,12 +494,66 @@ function desenhar(novos = []) {
     const dx = (velho.left - agora.left) / vista.z, dy = (velho.top - agora.top) / vista.z; // a tela mede em pixels da tela; o translate, nos do quadro
     if (dx || dy) li.animate({ translate: [`${dx}px ${dy}px`, "0 0"] }, { duration: ms(500), easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
+  notar();
+}
+
+/* o Desfazer: uma cópia do fluxo antes de cada mudança, até 10. Toda mudança passa por notar(), que compara o fluxo com a última cópia
+   depois de cada evento (input, change, click) e de cada desenho da fila ou de um cartão: nenhuma mudança precisa de código à parte. */
+const MAXIMO_DE_COPIAS = 10;
+let copias = [], fotoAtual = null, campoDaFoto = null, campoPendente = null, agendado = false;
+const foto = () => JSON.stringify({ blocos: estado.blocos, variaveis: estado.variaveis, resolucao: estado.resolucao, renomeadas: estado.renomeadas, editaveisRenomeados: estado.editaveisRenomeados, icone: estado.icone });
+/** Confere, depois do evento em curso, se o fluxo mudou. `campo`: onde se digitou (a digitação seguida no mesmo campo é um passo só). */
+function notar(campo = null) {
+  if (campo) campoPendente = campo;
+  if (!agendado) {
+    agendado = true;
+    setTimeout(conferir);
+  }
+}
+function conferir() {
+  agendado = false;
+  const agora = foto(), campo = campoPendente;
+  campoPendente = null;
+  if (fotoAtual === null) return; // o fluxo ainda não chegou
+  if (agora !== fotoAtual && (!campo || campo !== campoDaFoto)) {
+    copias.push(fotoAtual);
+    if (copias.length > MAXIMO_DE_COPIAS) copias.shift();
+  }
+  fotoAtual = agora;
+  campoDaFoto = campo;
+}
+addEventListener("input", (evento) => notar(evento.target));
+addEventListener("change", () => notar());
+addEventListener("click", () => notar());
+
+/** Volta o fluxo à cópia anterior; o painel aberto mostra os valores dela, ou fecha se o bloco sumiu. Não grava nada. */
+function desfazer() {
+  if (agendado) conferir(); // a mudança que ainda não foi conferida entra antes
+  const anterior = copias.pop();
+  if (!anterior) return;
+  Object.assign(estado, JSON.parse(anterior));
+  fotoAtual = anterior;
+  campoDaFoto = null;
+  mostrarIcone();
+  desenhar();
+  if (selecionado !== null) selecionar(bloco(selecionado) ? selecionado : null, { abrirPainel: !painel.inert });
+  else {
+    const ficam = new Set([...selecao].filter((id) => bloco(id)));
+    selecionar(null);
+    selecao = ficam;
+    marcarCartoes(selecao);
+  }
+  if (!painelVariaveis.inert) {
+    fecharFormulario();
+    mostrarVariaveis();
+  }
 }
 
 /* selecionar e o painel lateral */
 function selecionar(id, { abrirPainel = true } = {}) {
   cancelarEscolhaDeTeclas();
   selecionado = id;
+  selecao = new Set();
   ramoSelecionado = null;
   marcarRamos();
   for (const b of percorrer()) {
@@ -492,14 +581,17 @@ function selecionar(id, { abrirPainel = true } = {}) {
   if (b.tipo === "clicar_em") mostrarClicarEm(b);
   $("#texto").value = b.texto ?? "";
   $("#nome-print").value = b.nome ?? "";
+  mostrarDestinoDoPrint(b);
   $("#dica-proximo").textContent = b.tipo === "proximo" ? `Avança ${b.variavel} para o próximo valor da regra dela. Só este bloco muda a variável.` : "";
   $("#segundos").value = b.segundos ?? "";
   $("#cliques").value = b.cliques ?? "";
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
   mostrarTeclas(b);
+  if (b.tipo === "fluxo") mostrarValoresProprios(b);
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);
+  if (TITULO_DO_LACO[b.tipo]) mostrarEditavelDoLaco(b);
   if (abrirPainel) revelar(cartaoDe(id)); // o painel cobre a direita: o cartão não pode ficar atrás dele
 }
 
@@ -550,6 +642,96 @@ painel.querySelector(".fechar").onclick = () => selecionar(null);
 
 /* os campos das ações: o que não é um valor aceito não vale, e fica o último bom */
 $("#texto").oninput = () => ajustar({ texto: $("#texto").value });
+function mostrarDestinoDoPrint(b) {
+  const temporario = b.temporario !== undefined;
+  for (const r of painel.querySelectorAll("[name=destino-print]")) r.checked = (r.value === "temporario") === temporario;
+  $("#print-pasta").hidden = temporario;
+  $("#print-temporario").hidden = !temporario;
+  $("#nome-temporario").value = b.temporario ?? "";
+  $("#nome-print").value = b.nome ?? "";
+}
+for (const r of painel.querySelectorAll("[name=destino-print]")) r.onchange = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "print" || (b.temporario !== undefined) === (r.value === "temporario")) return;
+  delete b.nome, delete b.temporario;
+  if (r.value === "temporario") b.temporario = "";
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarDestinoDoPrint(b);
+};
+/* autocompletar de `{`: uma lista só, ligada aos campos que aceitam {nome} (não aos arrays: o salvar os recusaria) */
+const sugestoes = $("#sugestoes");
+let sugestao = { campo: null, de: 0, itens: [], ativo: 0 };
+function fecharSugestoes() {
+  sugestoes.classList.remove("aberta");
+  sugestao.campo?.setAttribute("aria-expanded", "false");
+  sugestao.campo?.removeAttribute("aria-activedescendant");
+  sugestao.campo = null;
+}
+function marcarSugestao(i) {
+  sugestao.ativo = (i + sugestao.itens.length) % sugestao.itens.length;
+  sugestoes.querySelectorAll("[role=option]").forEach((o, n) => o.setAttribute("aria-selected", n === sugestao.ativo));
+  const ativa = sugestoes.children[sugestao.ativo];
+  sugestao.campo.setAttribute("aria-activedescendant", ativa.id);
+  ativa.scrollIntoView({ block: "nearest" });
+}
+function inserirSugestao(nome) {
+  const { campo, de } = sugestao, fim = campo.selectionStart;
+  campo.focus();
+  campo.setRangeText(`{${nome}}`, de, fim, "end");
+  fecharSugestoes();
+  campo.dispatchEvent(new Event("input", { bubbles: true })); // o bloco recebe o texto como se tivesse sido digitado
+}
+function atualizarSugestoes(campo) {
+  const aberto = /\{([^{}]*)$/.exec(campo.value.slice(0, campo.selectionStart));
+  const itens = aberto ? estado.variaveis.filter((v) => !ehArray(v) && v.nome.toLowerCase().startsWith(aberto[1].toLowerCase())) : [];
+  if (!itens.length) return sugestao.campo === campo && fecharSugestoes();
+  Object.assign(sugestao, { campo, de: aberto.index, itens });
+  sugestoes.replaceChildren(...itens.map((v, i) => {
+    const o = document.createElement("li");
+    o.setAttribute("role", "option");
+    o.id = `sugestao-${i}`;
+    o.style.setProperty("--i", i);
+    o.innerHTML = '<span class="nome-sugestao"></span><span class="tipo-sugestao"></span>';
+    o.firstChild.textContent = v.nome;
+    o.lastChild.textContent = v.tipo;
+    o.onclick = () => inserirSugestao(v.nome);
+    return o;
+  }));
+  const r = campo.getBoundingClientRect();
+  Object.assign(sugestoes.style, { left: `${r.left}px`, top: `${r.bottom + 6}px`, width: `${r.width}px` });
+  campo.setAttribute("aria-expanded", "true");
+  sugestoes.classList.add("aberta");
+  marcarSugestao(0);
+}
+sugestoes.onmousedown = (evento) => evento.preventDefault(); // o clique não tira o foco do campo
+function ligarSugestoes(campo) {
+  campo.setAttribute("role", "combobox");
+  campo.setAttribute("aria-autocomplete", "list");
+  campo.setAttribute("aria-controls", "sugestoes");
+  campo.setAttribute("aria-expanded", "false");
+  campo.addEventListener("input", () => atualizarSugestoes(campo));
+  campo.addEventListener("click", () => atualizarSugestoes(campo));
+  campo.addEventListener("blur", () => sugestao.campo === campo && fecharSugestoes());
+  campo.addEventListener("keyup", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && atualizarSugestoes(campo));
+  campo.addEventListener("keydown", (e) => {
+    if (sugestao.campo !== campo) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") marcarSugestao(sugestao.ativo + (e.key === "ArrowDown" ? 1 : -1));
+    else if (e.key === "Enter" || e.key === "Tab") inserirSugestao(sugestao.itens[sugestao.ativo].nome);
+    else if (e.key === "Escape") fecharSugestoes();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+addEventListener("scroll", () => sugestao.campo && fecharSugestoes(), true);
+ligarSugestoes($("#texto"));
+ligarSugestoes($("#nome-print"));
+$("#nome-temporario").oninput = () => {
+  const b = bloco(selecionado);
+  if (b?.tipo !== "print" || b.temporario === undefined) return;
+  b.temporario = $("#nome-temporario").value;
+  atualizarCartao(cartaoDe(b.id), b);
+};
 $("#nome-print").oninput = () => {
   const b = bloco(selecionado);
   if (!b) return;
@@ -665,7 +847,13 @@ function mostrarLimite(b) {
 for (const r of painel.querySelectorAll("[name=limite]")) {
   r.onchange = () => {
     ajustar({ limite: r.value === "nenhum" ? null : { [r.value]: r.value === "voltas" ? 10 : 60 } });
-    mostrarLimite(bloco(selecionado));
+    const b = bloco(selecionado);
+    if (r.value === "nenhum" && "editavel" in b) { // sem limite não há número para mudar por fora
+      delete b.editavel;
+      atualizarCartao(cartaoDe(b.id), b);
+    }
+    mostrarLimite(b);
+    mostrarEditavelDoLaco(b);
     if (r.value !== "nenhum") $("#limite-valor").focus();
   };
 }
@@ -674,6 +862,69 @@ $("#limite-valor").oninput = () => {
   if (tipo && Number.isInteger(n) && n >= 1 && n <= LIMITES[tipo].max) ajustar({ limite: { [tipo]: n } });
 };
 $("#limite-valor").onblur = () => { const b = bloco(selecionado); if (b) mostrarLimite(b); };
+
+/** Um nome livre para um editável novo: `base` seguido do primeiro número que nenhum laço nem condição editável usa. */
+function nomeDeEditavel(base) {
+  const usados = new Set([...percorrer()].flatMap((o) => [o, ...(o.condicoes ?? [])]).filter((o) => o.editavel).map((o) => o.editavel.toLowerCase()));
+  let n = 1;
+  while (usados.has(`${base}${n}`)) n++;
+  return `${base}${n}`;
+}
+
+/** O editável trocou de nome: guarda de onde veio, para os valores próprios dos outros fluxos o seguirem. */
+function renomearEditavel(antigo, novo) {
+  const trocas = estado.editaveisRenomeados;
+  const origem = Object.keys(trocas).find((o) => trocas[o] === antigo) ?? antigo; // renomeado de novo: segue o nome de quando abriu
+  trocas[origem] = novo;
+}
+
+/* a condição de imagem editável por fora: como o laço, um nome único entre os editáveis (ADR 0008); a com print temporário não tem */
+function ligarEditavel(div, c, mudou, temporario) {
+  const caixa = div.querySelector(".condicao-editavel"), nome = div.querySelector(".nome-editavel input");
+  const mostrar = () => {
+    caixa.checked = c.editavel !== undefined;
+    for (const e of div.querySelectorAll(".nome-editavel")) e.hidden = !caixa.checked;
+    nome.value = c.editavel ?? "";
+  };
+  div.querySelector(".parte-editavel").hidden = temporario;
+  mostrar();
+  caixa.onchange = () => {
+    if (caixa.checked) c.editavel = nomeDeEditavel("condicao");
+    else delete c.editavel;
+    mostrar();
+    mudou();
+    if (caixa.checked) nome.select();
+  };
+  nome.oninput = () => {
+    const novo = nome.value.trim();
+    renomearEditavel(c.editavel, novo);
+    c.editavel = novo;
+    mudou();
+  };
+}
+
+/* o laço editável por fora: um nome, único entre os editáveis, pelo qual o fluxo de fora acha o laço (ADR 0008) */
+function mostrarEditavelDoLaco(b) {
+  $("#parte-laco-editavel").hidden = b.tipo === "repetir_ate" && b.limite === null;
+  $("#laco-editavel").checked = "editavel" in b;
+  $("#nome-laco-editavel").hidden = !("editavel" in b);
+  $("#laco-editavel-nome").value = b.editavel ?? "";
+}
+$("#laco-editavel").onchange = () => {
+  const b = bloco(selecionado);
+  if (!b) return;
+  if ($("#laco-editavel").checked) b.editavel = nomeDeEditavel("laco");
+  else delete b.editavel;
+  atualizarCartao(cartaoDe(b.id), b);
+  mostrarEditavelDoLaco(b);
+  if (b.editavel) $("#laco-editavel-nome").select();
+};
+$("#laco-editavel-nome").oninput = () => {
+  const b = bloco(selecionado), novo = $("#laco-editavel-nome").value.trim();
+  if (!b || !("editavel" in b)) return;
+  renomearEditavel(b.editavel, novo);
+  ajustar({ editavel: novo });
+};
 
 /* o painel de variáveis do fluxo: a lista, o formulário (criar e editar), o "Próximo valor", apagar e renomear */
 const formVariavel = $("#form-variavel"), erroVariavel = $("#erro-variavel"), recusaVariavel = $("#recusa-variavel");
@@ -733,6 +984,7 @@ function fecharVariaveis() {
 }
 
 function mostrarVariaveis() {
+  notar();
   recusaVariavel.hidden = true;
   $("#sem-variaveis").hidden = estado.variaveis.length > 0;
   $("#lista-variaveis").replaceChildren(...estado.variaveis.map((v, i) => {
@@ -744,7 +996,7 @@ function mostrarVariaveis() {
       <button type="button" class="acao-variavel editar-variavel icone">edit</button>
       <button type="button" class="acao-variavel apagar-variavel icone">delete</button>`;
     item.querySelector(".titulo-bloco").textContent = v.nome;
-    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}${v.editavel ? " · editável" : ""}`;
     const proximo = item.querySelector(".proximo-da-variavel");
     proximo.hidden = v.regra === "fixo" || ehArray(v); // a fixa e o array não mudam: não têm "Próximo valor"
     proximo.setAttribute("aria-label", `Adicionar Próximo valor de ${v.nome}`);
@@ -766,6 +1018,7 @@ function mostrarCamposDaRegra() {
   $("#v-array").value = escolhido;
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
   for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
+  $("#v-editavel").closest("label").hidden = !$("#v-editavel").closest("label").dataset.regras.split(" ").includes(regra);
   $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
 }
 
@@ -780,6 +1033,7 @@ function abrirFormulario(indice) {
   $("#v-itens").value = (v.itens ?? []).map(mostrarValor).join("\n");
   $("#v-arrays").value = (v.arrays ?? []).join(", ");
   $("#v-ordem").value = v.ordem ?? "progressivo";
+  $("#v-editavel").checked = v.editavel === true;
   erroVariavel.textContent = "";
   $("#v-array").replaceChildren(new Option(v.array ?? "", v.array ?? "")); // a lista de arrays se refaz em mostrarCamposDaRegra
   $("#v-array").value = v.array ?? "";
@@ -799,18 +1053,178 @@ function fecharFormulario() {
   $("#nova-variavel").hidden = false;
 }
 
-const lerNumero = (campo) => {
-  const t = $(`#v-${campo}`).value.trim().replace(",", ".");
-  return t === "" ? null : Number(t);
-};
-const lerCampo = (campo, tipo) => {
-  if (campo === "passo" || ehNumero(tipo)) return lerNumero(campo);
-  const bruto = $(`#v-${campo}`).value;
+/** O texto de um campo da regra como valor do arquivo: número, texto ou null (em branco). Serve ao formulário da variável e ao valor próprio do bloco. */
+const lerTexto = (bruto, campo, tipo) => {
+  if (campo === "passo" || ehNumero(tipo)) {
+    const t = bruto.trim().replace(",", ".");
+    return t === "" ? null : isNaN(t) ? t : Number(t); // o que não é número segue como texto, para o app recusar com o motivo
+  }
   return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
 };
+const lerCampo = (campo, tipo) => lerTexto($(`#v-${campo}`).value, campo, tipo);
 
 /** Um item por linha (linha em branco não conta); o número que não é número segue como texto, para o app recusar com o motivo. */
-const lerItens = (tipo) => $("#v-itens").value.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+const lerItens = (tipo, texto = $("#v-itens").value) => texto.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+
+/* o painel do bloco do fluxo de dentro: as variáveis editáveis dele e o valor próprio de cada uma (só o que mudou vai no bloco) */
+const ROTULO_DO_CAMPO = { valor: "Valor", inicial: "Valor inicial", passo: "Passo", limite: "Limite (opcional)", minimo: "Mínimo", maximo: "Máximo", itens: "Itens" };
+let vezDosValores = 0; // a resposta do App que chega depois de outro bloco ser aberto é descartada
+
+async function mostrarValoresProprios(b) {
+  const vez = ++vezDosValores, raiz = $("#valores-proprios");
+  const [editaveis, lacos, imagens] = await Promise.all([api().variaveis_editaveis(b.nome), api().lacos_editaveis(b.nome), api().condicoes_editaveis(b.nome)]);
+  if (vez !== vezDosValores) return;
+  for (const [campo, lista] of [["valores", editaveis], ["lacos", lacos], ["imagens", imagens]]) {
+    const nomes = new Set(lista.map((v) => v.nome.toLowerCase()));
+    const sobraram = Object.keys(b[campo] ?? {}).filter((n) => !nomes.has(n.toLowerCase()));
+    if (!sobraram.length) continue; // de editável que sumiu ou deixou de ser editável: o salvar os recusaria para sempre
+    for (const n of sobraram) delete b[campo][n];
+    if (!Object.keys(b[campo]).length) delete b[campo];
+    atualizarCartao(cartaoDe(b.id), b);
+  }
+  if (!editaveis.length && !lacos.length && !imagens.length) {
+    raiz.replaceChildren(Object.assign(document.createElement("p"), { className: "dica", textContent: "Esse fluxo não tem nada editável." }));
+    return;
+  }
+  const antes = editaveis.length + lacos.length;
+  raiz.replaceChildren(...editaveis.map((v, i) => secaoDoValorProprio(b, v, i)), ...lacos.map((l, i) => secaoDoLacoProprio(b, l, editaveis.length + i)),
+    ...imagens.map((c, i) => secaoDaCondicaoPropria(b, c, antes + i)));
+}
+
+/** A condição editável do fluxo de dentro: o valor próprio é outra área, marcada na resolução do fluxo de dentro, com o print dela (ADR 0008). */
+function secaoDaCondicaoPropria(b, c, indice) {
+  const id = b.id, secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <img class="miniatura-referencia" alt="Imagem de referência do fluxo" hidden>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor ponto-da-cor"><output class="campo ponto-clique ponto-cor"></output>
+      <img class="miniatura-referencia propria" alt="Imagem de referência própria" hidden>
+      <button type="button" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span><span class="rotulo-marcar"></span></button></div>`;
+  secao.querySelector(".titulo-valor").textContent = c.nome;
+  secao.querySelector(".resumo-valor").textContent = `Imagem · ${c.modo === "existe" ? "Existe na área" : "A área é igual"} em ${c.x}, ${c.y}`;
+  const doFluxo = secao.querySelector(".miniatura-referencia");
+  if (c.miniatura) Object.assign(doFluxo, { src: c.miniatura, hidden: false });
+  const area = secao.querySelector(".campo-valor"), propria = secao.querySelector(".propria");
+  const mostrar = () => {
+    const p = bloco(id)?.imagens?.[c.nome];
+    secao.querySelector(".ponto-cor").textContent = p ? `X ${p.x} · Y ${p.y} · ${p.largura}×${p.altura}` : "Nenhuma área marcada";
+    secao.querySelector(".rotulo-marcar").textContent = p ? "Tirar outro print" : "Marcar a área e tirar o print";
+    propria.hidden = true;
+    if (p) api().imagem_da_referencia(p.referencia).then((url) => { if (url) Object.assign(propria, { src: url, hidden: false }); });
+  };
+  const guardar = (valor) => {
+    const b = bloco(id);
+    if (!b) return;
+    const imagens = { ...b.imagens };
+    if (valor) imagens[c.nome] = valor; else delete imagens[c.nome];
+    if (Object.keys(imagens).length) b.imagens = imagens; else delete b.imagens;
+    atualizarCartao(cartaoDe(b.id), b);
+    mostrar();
+  };
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(b.imagens?.[c.nome] ? "proprio" : "fluxo");
+  mostrar();
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); if (r.value === "fluxo") guardar(null); };
+  secao.querySelector(".escolher-teclas").onclick = () => marcarNaTela(false, (marcado) => {
+    if (!marcado.area) return avisar("Arraste para marcar uma área.", true);
+    const [x, y, largura, altura] = marcado.area;
+    guardar({ x, y, largura, altura, referencia: marcado.referencia });
+  }, true, c.resolucao);
+  return secao;
+}
+
+/** O laço editável do fluxo de dentro: só o número muda (vezes, ou voltas ou segundos do limite), nunca o tipo do limite. */
+const NUMERO_DO_LACO = { vezes: ["Vezes", 999], voltas: ["Voltas", 99999], segundos: ["Segundos", 86400] };
+function secaoDoLacoProprio(b, l, indice) {
+  const id = b.id, campo = l.tipo === "repetir" ? "vezes" : Object.keys(l.limite)[0];
+  const doFluxo = l.tipo === "repetir" ? l.vezes : l.limite[campo], proprio = b.lacos?.[l.nome]?.[campo];
+  const [rotulo, maximo] = NUMERO_DO_LACO[campo];
+  const secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor"><label class="rotulo-campo"></label></div>`;
+  secao.querySelector(".titulo-valor").textContent = l.nome;
+  secao.querySelector(".resumo-valor").textContent = `Laço · ${l.tipo === "repetir" ? RESUMOS.repetir(l) : `limite de ${doFluxo} ${unidadeDe(doFluxo, campo)}`}`;
+  const area = secao.querySelector(".campo-valor");
+  const entrada = Object.assign(document.createElement("input"), { type: "number", className: "campo", min: 1, max: maximo, step: 1, inputMode: "numeric", value: proprio ?? doFluxo });
+  area.querySelector("label").append(rotulo, entrada);
+  const guardar = (valor) => {
+    const b = bloco(id);
+    if (!b) return;
+    const lacos = { ...b.lacos };
+    if (valor === null || valor === doFluxo) delete lacos[l.nome]; // só o número alterado vai no bloco
+    else lacos[l.nome] = { [campo]: valor };
+    if (Object.keys(lacos).length) b.lacos = lacos; else delete b.lacos;
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  const ler = () => { const t = entrada.value.trim(); return t === "" || isNaN(t) ? t : Number(t); }; // o que não é número segue, para o App recusar com o motivo
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(proprio === undefined ? "fluxo" : "proprio");
+  entrada.oninput = () => guardar(ler());
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); guardar(r.value === "fluxo" ? null : ler()); };
+  return secao;
+}
+
+function secaoDoValorProprio(b, v, indice) {
+  const id = b.id;
+  const proprio = b.valores?.[v.nome], campos = v.regra === "lista" ? ["itens"] : CAMPOS_DA_REGRA[v.regra];
+  const secao = document.createElement("section");
+  secao.className = "valor-proprio";
+  secao.innerHTML = `<span class="titulo-valor"></span><span class="resumo-valor"></span>
+    <div class="campo-ciclos">
+      <label class="chip"><input type="radio" name="uso-${indice}" value="fluxo">Usar o do fluxo</label>
+      <label class="chip"><input type="radio" name="uso-${indice}" value="proprio">Valor próprio</label>
+    </div>
+    <div class="campo-valor"></div>`;
+  secao.querySelector(".titulo-valor").textContent = v.nome;
+  secao.querySelector(".resumo-valor").textContent = `${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}`;
+  const area = secao.querySelector(".campo-valor"), entradas = {};
+  const unidade = v.tipo === "date" ? " (dias)" : v.tipo === "time" ? ` (${v.unidade})` : "";
+  for (const campo of campos) {
+    const rotulo = document.createElement("label");
+    rotulo.className = "rotulo-campo";
+    const entrada = document.createElement(campo === "itens" ? "textarea" : "input");
+    entrada.className = "campo";
+    entrada.autocomplete = "off";
+    entrada.spellcheck = false;
+    if (campo === "itens") entrada.rows = 5;
+    const atual = proprio && campo in proprio ? proprio[campo] : v[campo];
+    entrada.value = campo === "itens" ? atual.map(mostrarValor).join("\n") : mostrarValor(atual ?? "");
+    entrada.oninput = atualizar;
+    entradas[campo] = entrada;
+    rotulo.append(`${ROTULO_DO_CAMPO[campo]}${campo === "passo" ? unidade : ""}`, entrada);
+    area.append(rotulo);
+  }
+  const marcar = (valor) => { secao.querySelector(`[value=${valor}]`).checked = true; area.hidden = valor === "fluxo"; };
+  marcar(proprio ? "proprio" : "fluxo");
+  const guardar = (campos_alterados) => {
+    const b = bloco(id); // o do editor de agora: renomear uma variável troca `estado.blocos`
+    if (!b) return;
+    const valores = { ...b.valores };
+    if (campos_alterados && Object.keys(campos_alterados).length) valores[v.nome] = campos_alterados;
+    else delete valores[v.nome];
+    if (Object.keys(valores).length) b.valores = valores; else delete b.valores;
+    atualizarCartao(cartaoDe(b.id), b);
+  };
+  function atualizar() {
+    const mudados = {};
+    for (const [campo, entrada] of Object.entries(entradas)) {
+      const lido = campo === "itens" ? lerItens(v.tipo, entrada.value) : lerTexto(entrada.value, campo, v.tipo);
+      if (JSON.stringify(lido) !== JSON.stringify(v[campo])) mudados[campo] = lido;
+    }
+    guardar(mudados);
+  }
+  for (const r of secao.querySelectorAll("[type=radio]")) r.onchange = () => { marcar(r.value); if (r.value === "fluxo") guardar(null); else atualizar(); };
+  return secao;
+}
 
 formVariavel.onsubmit = async (evento) => {
   evento.preventDefault();
@@ -821,6 +1235,7 @@ formVariavel.onsubmit = async (evento) => {
   if (regra === "juncao") v.arrays = $("#v-arrays").value.split(",").map((n) => n.trim()).filter(Boolean);
   if (regra === "percorrer") Object.assign(v, { array: $("#v-array").value, ordem: $("#v-ordem").value });
   if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
+  if ($("#v-editavel").checked && !$("#v-editavel").closest("label").hidden) v.editavel = true;
   const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao));
   if (motivo) {
     erroVariavel.textContent = motivo;
@@ -831,6 +1246,8 @@ formVariavel.onsubmit = async (evento) => {
     const antigo = estado.variaveis[emEdicao];
     estado.variaveis[emEdicao] = v;
     if (antigo.nome !== v.nome) {
+      const origem = Object.keys(estado.renomeadas).find((o) => estado.renomeadas[o] === antigo.nome) ?? antigo.nome; // renomeada de novo: segue o nome de quando abriu
+      estado.renomeadas[origem] = v.nome;
       estado.blocos = await api().renomear_variavel(estado.blocos, antigo.nome, v.nome); // blocos, textos e condições
       if (ehArray(antigo)) { // e as junções e as variáveis que o usam
         const troca = (n) => (n.toLowerCase() === antigo.nome.toLowerCase() ? v.nome : n);
@@ -940,9 +1357,9 @@ for (const campo of [$("#semelhanca-clicar"), $("#prazo-clicar")]) campo.onblur 
 
 /** Abre a janela de marcar e, quando o usuário marca, chama `aoMarcar` com o resultado. `cor`: pede também a cor do pixel (só de um ponto).
  * `referencia`: só vale uma área, e o App tira o print dela (o nome vem em `referencia`). */
-async function marcarNaTela(cor, aoMarcar, referencia = false) {
+async function marcarNaTela(cor, aoMarcar, referencia = false, resolucao = undefined) {
   if (buscaDaMarcacao !== null) return;
-  const motivo = await api().iniciar_marcacao(estado.resolucao, cor, referencia);
+  const motivo = await api().iniciar_marcacao(resolucao ?? estado.resolucao, cor, referencia);
   if (motivo) return avisar(motivo, true);
   buscaDaMarcacao = setInterval(async () => {
     const marcado = await api().marcacao();
@@ -950,7 +1367,7 @@ async function marcarNaTela(cor, aoMarcar, referencia = false) {
     clearInterval(buscaDaMarcacao);
     buscaDaMarcacao = null;
     if (marcado.cancelada) return marcado.motivo && avisar(marcado.motivo, true);
-    estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo
+    if (resolucao === undefined) estado.resolucao ??= marcado.resolucao; // o primeiro ponto define a resolução do fluxo; a área própria é do fluxo de dentro
     aoMarcar(marcado);
   }, 100);
 }
@@ -1104,7 +1521,7 @@ area.addEventListener("pointerdown", (evento) => {
 
 /* arrastar um cartão (§2.14): começa ao mover mais de 10px, Esc cancela, as bordas rolam a vista, o alvo ganha contorno tracejado.
    O alvo é "uma posição numa fila"; cada fila é um [data-fila] com o caminho dela na árvore: [] é a principal, [2, "entao"] um ramo. */
-let arrasto = null; // { li, id, x0, y0, x, y, mundo0, ativo, quadro, alvo }
+let arrasto = null; // { li, lis (os cartões que vão juntos), grupo (se leva a Seleção), id, x0, y0, x, y, mundo0, ativo, quadro, alvo }
 let acabouDeArrastar = false; // o clique que sobra do soltar não seleciona
 
 /** A lista de blocos de uma fila, a partir do caminho: pares (posição do bloco, nome do ramo). */
@@ -1117,7 +1534,8 @@ function listaDe(caminho) {
 fila.addEventListener("pointerdown", (evento) => {
   const li = evento.target.closest(".cartao")?.closest(".bloco"); // pegar pelo ramo ou pelas linhas não arrasta a decisão
   if (evento.button !== 0 || arrasto || !li || evento.target.closest(".mais-bloco")) return;
-  arrasto = { li, id: Number(li.dataset.id), x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
+  const id = Number(li.dataset.id), grupo = selecao.has(id);
+  arrasto = { li, lis: grupo ? [...topos()].map((b) => cartaoDe(b.id)) : [li], grupo, id, x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), ativo: false };
   document.addEventListener("pointermove", moverArrasto);
   document.addEventListener("pointerup", soltarArrasto);
   document.addEventListener("pointercancel", soltarArrasto);
@@ -1130,32 +1548,32 @@ function moverArrasto(evento) {
     if (Math.hypot(arrasto.x - arrasto.x0, arrasto.y - arrasto.y0) <= 10) return;
     arrasto.ativo = true;
     fecharMenu();
-    arrasto.li.classList.add("arrastando");
+    for (const l of arrasto.lis) l.classList.add("arrastando");
     document.body.classList.add("arrastando-bloco");
-    arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+    arrasto.quadro = requestAnimationFrame(() => rolarNasBordas(arrasto, atualizarArrasto));
   }
   atualizarArrasto();
 }
 
 function atualizarArrasto() {
   const a = arrasto, [wx, wy] = paraOMundo(a.x, a.y);
-  a.li.style.translate = `${wx - a.mundo0[0]}px ${wy - a.mundo0[1]}px`;
+  for (const l of a.lis) l.style.translate = `${wx - a.mundo0[0]}px ${wy - a.mundo0[1]}px`;
   a.alvo = alvoDeSoltura(wx, wy);
   for (const f of document.querySelectorAll("[data-fila]")) f.classList.toggle("alvo-queda", f === a.alvo.fila);
   marcador.classList.toggle("visivel", Boolean(a.alvo.marca));
   if (a.alvo.marca) Object.assign(marcador.style, { left: `${a.alvo.marca.left}px`, width: `${a.alvo.marca.width}px`, top: `${a.alvo.marca.top}px` });
 }
 
-/** A fila mais perto do ponto (nunca uma de dentro do próprio cartão) e o índice onde o cartão entra nela (sem contar o próprio cartão). */
+/** A fila mais perto do ponto (nunca uma de dentro dos cartões arrastados) e o índice onde eles entram nela (sem contar eles). */
 function alvoDeSoltura(wx, wy) {
-  const filas = [...document.querySelectorAll("[data-fila]")].filter((f) => !arrasto.li.contains(f));
+  const filas = [...document.querySelectorAll("[data-fila]")].filter((f) => !arrasto.lis.some((l) => l.contains(f)));
   const distancia = (f) => {
     const [x, y] = naFila(f);
     return Math.hypot(Math.max(x - wx, 0, wx - x - f.offsetWidth), Math.max(y - wy, 0, wy - y - f.offsetHeight));
   };
   const el = filas.reduce((a, b) => (distancia(b) <= distancia(a) ? b : a)); // num empate vence a de dentro: vem depois no documento
   const [ex] = naFila(el);
-  const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => li !== arrasto.li);
+  const cartoesDaFila = [...el.querySelectorAll(":scope > .bloco")].filter((li) => !arrasto.lis.includes(li));
   const topo = (li) => naFila(li)[1], fim = (li) => topo(li) + li.offsetHeight;
   const achado = cartoesDaFila.findIndex((li) => wy < topo(li) + li.offsetHeight / 2);
   const indice = achado < 0 ? cartoesDaFila.length : achado;
@@ -1166,22 +1584,22 @@ function alvoDeSoltura(wx, wy) {
   }
   const caminho = JSON.parse(el.dataset.fila);
   const atual = listaDe(caminho).findIndex((b) => b.id === arrasto.id);
-  return { fila: el, caminho, indice, marca, mudou: atual !== indice };
+  return { fila: el, caminho, indice, marca, mudou: arrasto.grupo || atual !== indice };
 }
 
-/** Perto da borda da área a vista anda sozinha (§2.14). */
-function rolarNasBordas() {
+/** Perto da borda da área a vista anda sozinha (§2.14), no arrastar de cartões e na caixa da seleção. `gesto`: { x, y, quadro }. */
+function rolarNasBordas(gesto, atualizar) {
   const r = area.getBoundingClientRect(), zona = 70;
   const empurrao = (v, a, b) => (v < a + zona ? (a + zona - v) : v > b - zona ? -(v - b + zona) : 0);
-  const dx = empurrao(arrasto.x, r.left, r.right), dy = empurrao(arrasto.y, r.top, r.bottom);
+  const dx = empurrao(gesto.x, r.left, r.right), dy = empurrao(gesto.y, r.top, r.bottom);
   if (dx || dy) {
     const passo = (d) => Math.sign(d) * Math.min(18, 3 + Math.abs(d) / 3);
     vista.x += passo(dx);
     vista.y += passo(dy);
     aplicarVista();
-    atualizarArrasto();
+    atualizar();
   }
-  arrasto.quadro = requestAnimationFrame(rolarNasBordas);
+  gesto.quadro = requestAnimationFrame(() => rolarNasBordas(gesto, atualizar));
 }
 
 function soltarArrasto(evento, cancelar = false) {
@@ -1201,17 +1619,22 @@ function soltarArrasto(evento, cancelar = false) {
   for (const f of document.querySelectorAll("[data-fila]")) f.classList.remove("alvo-queda");
   const desfeito = cancelar || evento?.type === "pointercancel";
   if (!desfeito && a.alvo?.mudou) {
-    const destino = listaDe(a.alvo.caminho), { lista, indice } = achar(a.id); // o destino antes de tirar o cartão: o caminho conta posições
-    const [movido] = lista.splice(indice, 1);
-    destino.splice(a.alvo.indice, 0, movido);
-    a.li.classList.remove("arrastando");
-    desenhar(); // o FLIP parte de onde o cartão foi solto
+    const destino = listaDe(a.alvo.caminho), movidos = a.grupo ? [...topos()] : [bloco(a.id)]; // o destino antes de tirar os cartões: o caminho conta posições
+    for (const b of movidos) {
+      const { lista, indice } = achar(b.id);
+      lista.splice(indice, 1);
+    }
+    destino.splice(a.alvo.indice, 0, ...movidos);
+    for (const l of a.lis) l.classList.remove("arrastando");
+    desenhar(); // o FLIP parte de onde os cartões foram soltos
     return;
   }
-  const de = a.li.style.translate;
-  a.li.classList.remove("arrastando");
-  a.li.style.translate = "";
-  a.li.animate({ translate: [de, "0 0"] }, { duration: ms(400), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+  for (const l of a.lis) {
+    const de = l.style.translate;
+    l.classList.remove("arrastando");
+    l.style.translate = "";
+    l.animate({ translate: [de, "0 0"] }, { duration: ms(400), easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" });
+  }
 }
 
 fila.addEventListener("click", (evento) => {
@@ -1220,11 +1643,88 @@ fila.addEventListener("click", (evento) => {
   evento.preventDefault();
 }, true);
 document.addEventListener("keydown", (evento) => {
-  if (evento.key !== "Escape" || !arrasto?.ativo) return;
+  if (evento.key !== "Escape" || !arrasto?.ativo && !caixa?.ativo) return;
   evento.preventDefault();
   evento.stopPropagation();
-  soltarArrasto(null, true);
+  if (arrasto) soltarArrasto(null, true);
+  else soltarCaixa(null, true);
 }, true);
+
+/* a caixa da Seleção: arrastar com o botão direito no fundo. Começa ao mover mais de 10px; toca um cartão, mesmo em parte, e ele entra;
+   Ctrl soma à seleção de antes; Esc cancela; as bordas rolam a vista. */
+const caixaSelecao = $("#caixa-selecao");
+let caixa = null; // { x0, y0, x, y (px da tela), mundo0 (o começo, preso ao quadro), base (a seleção somada), ids, ativo, quadro }
+/** Os ids marcados agora: a Seleção, ou o bloco selecionado sozinho. */
+const marcados = () => (selecao.size ? selecao : new Set(selecionado === null ? [] : [selecionado]));
+function marcarCartoes(ids) {
+  for (const li of fila.querySelectorAll(".bloco")) {
+    const sim = ids.has(Number(li.dataset.id));
+    li.querySelector(".cartao").toggleAttribute("data-selecionado", sim);
+    li.querySelector(".selecionar-bloco").setAttribute("aria-pressed", sim);
+  }
+}
+/** Os blocos da Seleção que não estão dentro de outro selecionado, na ordem do fluxo: são eles que se movem e se apagam. */
+function* topos(lista = estado.blocos) {
+  for (const b of lista) {
+    if (selecao.has(b.id)) yield b;
+    else for (const f of FILAS) if (b[f]) yield* topos(b[f]);
+  }
+}
+
+area.addEventListener("contextmenu", (evento) => evento.preventDefault());
+area.addEventListener("pointerdown", (evento) => {
+  if (evento.button !== 2 || arrasto || caixa || evento.target.closest(".cartao")) return;
+  const base = evento.ctrlKey ? new Set(marcados()) : new Set();
+  caixa = { x0: evento.clientX, y0: evento.clientY, x: evento.clientX, y: evento.clientY, mundo0: paraOMundo(evento.clientX, evento.clientY), base, ids: base, ativo: false };
+  document.addEventListener("pointermove", moverCaixa);
+  document.addEventListener("pointerup", soltarCaixa);
+  document.addEventListener("pointercancel", soltarCaixa);
+});
+
+function moverCaixa(evento) {
+  caixa.x = evento.clientX;
+  caixa.y = evento.clientY;
+  if (!caixa.ativo) {
+    if (Math.hypot(caixa.x - caixa.x0, caixa.y - caixa.y0) <= 10) return;
+    caixa.ativo = true;
+    fecharMenu();
+    caixaSelecao.classList.add("visivel");
+    caixa.quadro = requestAnimationFrame(() => rolarNasBordas(caixa, atualizarCaixa));
+  }
+  atualizarCaixa();
+}
+
+function atualizarCaixa() {
+  const c = caixa, r = area.getBoundingClientRect();
+  const ax = c.mundo0[0] * vista.z + vista.x + r.left, ay = c.mundo0[1] * vista.z + vista.y + r.top;
+  const esq = Math.min(ax, c.x), dir = Math.max(ax, c.x), topo = Math.min(ay, c.y), baixo = Math.max(ay, c.y);
+  Object.assign(caixaSelecao.style, { left: `${esq - r.left}px`, top: `${topo - r.top}px`, width: `${dir - esq}px`, height: `${baixo - topo}px` });
+  c.ids = new Set(c.base);
+  for (const li of fila.querySelectorAll(".bloco")) {
+    const k = li.querySelector(".cartao").getBoundingClientRect();
+    if (k.right >= esq && k.left <= dir && k.bottom >= topo && k.top <= baixo) c.ids.add(Number(li.dataset.id));
+  }
+  marcarCartoes(c.ids);
+}
+
+function soltarCaixa(evento, cancelar = false) {
+  const c = caixa;
+  caixa = null;
+  document.removeEventListener("pointermove", moverCaixa);
+  document.removeEventListener("pointerup", soltarCaixa);
+  document.removeEventListener("pointercancel", soltarCaixa);
+  if (!c.ativo) return;
+  cancelAnimationFrame(c.quadro);
+  caixaSelecao.classList.remove("visivel");
+  if (cancelar || evento?.type === "pointercancel") return marcarCartoes(marcados());
+  if (c.ids.size === 1) selecionar([...c.ids][0], { abrirPainel: !painel.inert });
+  else {
+    selecionar(null);
+    selecao = c.ids;
+    marcarCartoes(selecao);
+  }
+  $("#anuncio-selecao").textContent = c.ids.size ? `${c.ids.size} ${c.ids.size === 1 ? "bloco selecionado" : "blocos selecionados"}` : "Nenhum bloco selecionado";
+}
 
 /* adicionar, duplicar e apagar */
 function adicionar(modelo, { abrirPainel = false } = {}) {
@@ -1267,7 +1767,19 @@ async function apagar(id) {
   const achado = achar(id);
   if (!achado) return;
   achado.lista.splice(achado.indice, 1);
-  if (selecionado !== null && !bloco(selecionado) || ramoSelecionado && !bloco(ramoSelecionado.id)) selecionar(null); // o apagado, ou algo dentro dele, estava selecionado
+  if (selecionado !== null && !bloco(selecionado) || ramoSelecionado && !bloco(ramoSelecionado.id) || [...selecao].some((id) => !bloco(id))) selecionar(null); // o apagado, ou algo dentro dele, estava selecionado
+  desenhar();
+}
+
+/** Apaga a Seleção de uma vez, sem perguntar. */
+async function apagarSelecao() {
+  const apagados = [...topos()];
+  selecionar(null);
+  await Promise.all(apagados.map((b) => cartaoDe(b.id)?.animate({ opacity: [1, 0], transform: ["none", "scale(.9)"] }, { duration: ms(250), easing: "ease-in-out", fill: "forwards" }).finished));
+  for (const b of apagados) {
+    const achado = achar(b.id);
+    achado?.lista.splice(achado.indice, 1);
+  }
   desenhar();
 }
 
@@ -1516,7 +2028,7 @@ function balancar(elemento) {
 /** Salva o fluxo. Devolve se salvou; senão o motivo aparece num aviso e, se é de um bloco, o cartão é destacado. */
 async function salvar() {
   const { nome, icone, blocos, resolucao, variaveis } = JSON.parse(serializar());
-  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis);
+  const recusa = await api().salvar_fluxo(nome, blocos, estado.original, icone, resolucao, variaveis, estado.renomeadas, estado.editaveisRenomeados);
   if (recusa) {
     const { motivo, caminho } = typeof recusa === "string" ? { motivo: recusa } : recusa;
     avisar(motivo, true);
@@ -1527,7 +2039,11 @@ async function salvar() {
     }
     return false;
   }
+  if (agendado) conferir(); // a mudança ainda não conferida entra no Desfazer antes da foto do salvo
   estado.original = campoNome.value = nome;
+  estado.renomeadas = {}; estado.editaveisRenomeados = {}; // o fluxo salvo é o novo ponto de partida dos nomes
+  copias = copias.map((f) => JSON.stringify({ ...JSON.parse(f), renomeadas: {}, editaveisRenomeados: {} })); // desfazer depois de salvar não refaz a troca de nomes já gravada
+  fotoAtual = foto();
   nenhumaAlteracao = serializar();
   avisar("Fluxo salvo.");
   return true;
@@ -1563,20 +2079,24 @@ addEventListener("keydown", (evento) => {
   if ((evento.ctrlKey || evento.metaKey) && evento.key.toLowerCase() === "s") {
     evento.preventDefault();
     salvar();
+  } else if ((evento.ctrlKey || evento.metaKey) && !evento.shiftKey && evento.key.toLowerCase() === "z" && !document.querySelector("dialog[open]")) {
+    evento.preventDefault(); // também num campo: o desfazer do campo não age à parte
+    desfazer();
   } else if (evento.key === "Escape" && !document.querySelector("dialog[open]") && !evento.target.closest(CAMPO_DE_TEXTO)) {
     if (cancelarEscolhaDeTeclas()) mostrarTeclas(bloco(selecionado));
     else if (ancoraDoMenu) fecharMenu({ foco: true });
     else if (torre.matches(":popover-open")) fecharTorre({ foco: true });
     else if (!painelVariaveis.inert) fecharVariaveis();
-    else if (selecionado !== null || ramoSelecionado) selecionar(null);
-  } else if (evento.key === "Delete" && selecionado !== null && !evento.target.closest("input, textarea, select, [contenteditable]")) {
-    apagar(selecionado);
+    else if (selecionado !== null || ramoSelecionado || selecao.size) selecionar(null);
+  } else if (evento.key === "Delete" && (selecionado !== null || selecao.size) && !evento.target.closest("input, textarea, select, [contenteditable]")) {
+    if (selecao.size) apagarSelecao();
+    else apagar(selecionado);
   }
 });
 document.addEventListener("pointerdown", (evento) => {
   if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
-  if ((selecionado !== null || ramoSelecionado) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #cabecalho, dialog, #aviso")) selecionar(null);
+  if (evento.button === 0 && (selecionado !== null || ramoSelecionado || selecao.size) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #sugestoes, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
 addEventListener("resize", () => fecharMenu());
 addEventListener("focus", () => lerGravacoes().catch(() => { /* fica a lista de antes */ }));
@@ -1590,12 +2110,13 @@ async function iniciar() {
   try { aplicar(await api().tema()); } catch { /* fica o padrão */ }
   const dados = await api().dados_do_editor();
   if (!dados) return; // aberta sem o App ter pedido: nada a editar
-  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [] };
+  estado = { original: dados.original, icone: dados.icone, blocos: dados.blocos.map(comId), resolucao: dados.resolucao ?? null, variaveis: dados.variaveis ?? [], renomeadas: {}, editaveisRenomeados: {} };
   campoNome.value = dados.nome;
   mostrarIcone();
   await lerGravacoes().catch(() => { existentes = new Set([...percorrer()].map((b) => b.nome)); fluxosExistentes = existentes; });
   desenhar();
   centralizar({ animar: false });
+  fotoAtual = foto();
   nenhumaAlteracao = serializar();
   if (!dados.original) campoNome.focus();
 }

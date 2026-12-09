@@ -229,7 +229,7 @@ def test_arquivo_danificado_vira_aviso_e_nao_impede_os_outros(app, criar_fluxo, 
 def test_fluxo_sem_gravacoes_e_repeticao_ate_parar_sao_validos_na_leitura(app, criar_fluxo, tmp_path):
     criar_fluxo("vazio", gravacoes=(), repeticao=None)
     assert app.listar_fluxos() == {
-        "fluxos": [{"nome": "vazio", "icone": "account_tree", "particao": None, "versao": 2, "repeticao": None, "blocos": [], "gravacoes": [], "fluxos": []}], "danificados": [], "selecionado": None, "particoes": []
+        "fluxos": [{"nome": "vazio", "icone": "account_tree", "particao": None, "versao": 2, "repeticao": None, "blocos": [], "gravacoes": [], "fluxos": [], "ajustavel": False}], "danificados": [], "selecionado": None, "particoes": []
     }
     assert ler_fluxo(tmp_path / "fluxos" / "vazio.json")["blocos"] == []
 

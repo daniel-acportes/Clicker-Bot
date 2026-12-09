@@ -138,8 +138,8 @@ def test_o_ciclo_de_cada_gravacao_do_fluxo_nao_ganha_a_opcao_de_tempo(abrir_edit
     pagina.locator("#fila .selecionar-bloco").click()
     painel = pagina.get_by_role("complementary", name="Configurar o bloco")
     expect(painel).to_be_visible()
-    expect(painel.get_by_label("Tempo")).to_have_count(0)
-    expect(painel.get_by_text("Tempo", exact=False)).to_have_count(0)
+    expect(painel.get_by_label("Tempo", exact=True)).to_have_count(0)
+    expect(painel.get_by_text("Tempo", exact=True)).to_have_count(0)  # exact: "Temporário" (print) contém "tempo"
 
 
 # ---- agendamento ----

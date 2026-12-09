@@ -51,7 +51,7 @@ def test_sem_particoes_a_aba_fica_como_hoje(abrir_parado, criar, criar_fluxo):
     pagina = abrir_parado()
     expect(pagina.locator("#lista .gravacao")).to_have_count(2)
     expect(pagina.locator(".particao")).to_have_count(0)
-    expect(pagina.locator(".trilha")).to_have_count(2)
+    expect(pagina.locator("main .trilha")).to_have_count(2)
     expect(pagina.locator(".trilha:visible")).to_have_count(0)
     # as duas lado a lado, na mesma linha, como antes
     a, b = (tile(pagina, n).bounding_box() for n in "ab")

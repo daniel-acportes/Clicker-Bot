@@ -24,6 +24,14 @@
     </section>
     <section id="aba-fluxos" role="tabpanel" aria-labelledby="botao-fluxos" hidden>
       <h1>Fluxos</h1>
+      <div class="painel-pausa">
+        <span class="caixa icone" aria-hidden="true">hourglass_top</span>
+        <div class="texto-fotos">
+          <strong>Pausa entre blocos</strong>
+          <span class="dica">Ao fim de cada bloco, o fluxo espera este tempo antes do próximo.</span>
+        </div>
+        <label class="campo-pausa"><input type="number" min="0" max="60" step="0.1" inputmode="decimal" aria-label="Pausa entre blocos, em segundos"><span aria-hidden="true">s</span></label>
+      </div>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
       <div id="lista-fluxos" data-itens=".gravacao"></div>

@@ -505,3 +505,26 @@ def test_gravacao_e_fluxo_danificados_aparecem_no_mesmo_aviso(abrir_parado, cria
     expect(pagina.get_by_role("status").filter(has_text="ruim")).to_contain_text("torto")
 
 
+
+
+# ---- pausa entre blocos ----
+
+
+def test_o_campo_da_pausa_mostra_e_salva_o_tempo(abrir_parado, app):
+    assert app.salvar_pausa(1) is None
+    pagina = abrir_fluxos(abrir_parado)
+    campo = pagina.get_by_label("Pausa entre blocos, em segundos")
+    expect(campo).to_have_value("1")
+    campo.fill("2.5")
+    campo.press("Enter")
+    ate(pagina, lambda: app.pausa() == 2.5)
+
+
+def test_se_o_app_recusa_a_pausa_o_campo_volta_e_avisa(abrir_parado, app):
+    pagina = abrir_fluxos(abrir_parado)
+    campo = pagina.get_by_label("Pausa entre blocos, em segundos")
+    expect(campo).to_have_value("0")
+    campo.fill("90")
+    campo.press("Enter")
+    expect(pagina.locator("#aviso")).to_contain_text("A pausa vai de 0 a 60 segundos.")
+    expect(campo).to_have_value("0")

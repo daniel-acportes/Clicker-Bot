@@ -284,6 +284,7 @@ async function iniciar() {
   if (versao) mostrarAtualizacao({ versao });
   carregarAgendamentos().catch(() => { /* a aba tenta de novo ao abrir */ });
   api().fotos_ligadas().then(mostrarFotosLigadas).catch(() => { /* a chave fica desligada até a ponte responder */ });
+  api().pausa().then(mostrarPausa).catch(() => { /* o campo fica vazio até a ponte responder */ });
   const [gravacoes, fluxos] = await Promise.all([carregar(), carregarFluxos()]);
   const avisos = [
     gravacoes.length && `Não foi possível ler: ${gravacoes.join(", ")}.`,

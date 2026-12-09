@@ -266,6 +266,12 @@ class JanelaDeMarcar(JanelaDoEditor):
     """Faz o papel do __main__ para a janela de marcar na tela: guarda os pedidos ("abrir" ou "fechar")."""
 
 
+@pytest.fixture(autouse=True)
+def sem_pausa(monkeypatch):
+    """Os testes contam o tempo de cada bloco: a pausa ao fim deles só vale onde o teste a liga (test_pausa.py)."""
+    monkeypatch.setattr("clicker_bot.app.PAUSA_PADRAO", 0)
+
+
 @pytest.fixture
 def marcador():
     return JanelaDeMarcar()

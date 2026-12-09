@@ -802,6 +802,8 @@ CONDICOES = {
 }
 JUNCOES = {"e": all, "ou": any}
 ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo vazio
+PAUSA_PADRAO = 1  # segundos que um fluxo espera ao fim de cada bloco, até o usuário escolher outro tempo
+PAUSA_MAXIMA = 60
 ESPERA_DO_EDITOR = 0.3  # segundos para a janela do editor sumir antes de "Testar agora" ler a tela
 
 
@@ -1233,6 +1235,7 @@ class App:
         config = ler_config(self._config)
         self._tema = tema_salvo(config.get("tema"))
         self._fotos = config.get("fotos") if type(config.get("fotos")) is bool else True
+        self._pausa = config["pausa"] if numero_entre(config.get("pausa"), 0, PAUSA_MAXIMA) else PAUSA_PADRAO
         gravar_em = config.get("gravar_em")
         self._gravar_em = gravar_em if resolucao_valida(gravar_em) else None  # None: "Resolução atual"
         self._trocou_ao_gravar = False
@@ -1397,6 +1400,22 @@ class App:
             except OSError:
                 return "Não foi possível salvar a escolha das fotos."
             self._fotos = ligadas
+
+    def pausa(self):
+        """Os segundos que um fluxo espera ao fim de cada bloco."""
+        return self._pausa
+
+    def salvar_pausa(self, segundos):
+        """Vale a partir do próximo bloco. Devolve o motivo, se for recusada."""
+        if type(segundos) is bool or not numero_entre(segundos, 0, PAUSA_MAXIMA):
+            return f"A pausa vai de 0 a {PAUSA_MAXIMA} segundos."
+        segundos = round(segundos, 1)
+        with self._trava:
+            try:
+                escrever_json(self._config, ler_config(self._config) | {"pausa": segundos})
+            except OSError:
+                return "Não foi possível salvar a pausa."
+            self._pausa = segundos
 
     def apagar_historico(self):
         """Devolve o motivo, se for recusado."""
@@ -3175,7 +3194,7 @@ class App:
     def _bloco(self, bloco, ex):
         """Executa um bloco. Devolve True se a execução acabou (parada ou tempo de execução esgotado)."""
         if bloco["tipo"] == "gravacao":
-            return self._gravacao(bloco, ex)
+            return self._gravacao(bloco, ex) or self._pausar(ex)
         if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
             return True
         if bloco["tipo"] == "decisao":
@@ -3193,7 +3212,20 @@ class App:
             getattr(self, f"_acao_{bloco['tipo']}")(bloco, ex)
         ex.interromper.clear()  # um avançar fora de uma espera não faz nada; só depois confere `_parar`: um parar simultâneo acende o evento de novo
         ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
-        return ex.parar.is_set()
+        return ex.parar.is_set() or bloco["tipo"] != "esperar" and self._pausar(ex)  # o "Esperar" já é uma pausa
+
+    def _pausar(self, ex):
+        """A pausa ao fim de um bloco de fluxo; um avançar a encerra, e depois de um avançar ela não acontece. Devolve True se a execução parou."""
+        if not self._em_fluxo or not self._pausa or ex.avancou:
+            return False
+        self._dispositivo.esperar(self._dispositivo.agora() + self._pausa, ex.interromper)
+        if ex.interromper.is_set():
+            ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            if ex.parar.is_set():
+                return True
+            ex.avancou = True
+        ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás da pausa
+        return False
 
     def _fluxo(self, bloco, ex):
         """Roda o fluxo de dentro uma vez, lido agora, com as variáveis dele. Um erro lá dentro diz o fluxo. Devolve True se a execução acabou."""

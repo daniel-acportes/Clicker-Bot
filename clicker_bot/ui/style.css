@@ -872,17 +872,26 @@ dialog footer .excluir-agendamento {
 #parada .botao { white-space: nowrap; }
 
 /* histórico: o painel das fotos, os cartões das execuções e o botão de apagar, em tom de perigo */
-.painel-fotos {
+:is(.painel-fotos, .painel-pausa) {
   display: flex; align-items: center; gap: 16px; max-width: 760px; margin: 0 auto 28px; padding: 14px 24px 14px 14px; border-radius: 28px;
   background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
   border: 1px solid rgba(var(--ink-rgb), .16); box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(var(--ink-rgb), .08);
 }
-.painel-fotos .caixa { flex: none; }
+:is(.painel-fotos, .painel-pausa) .caixa { flex: none; }
 .texto-fotos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .texto-fotos strong { font-size: 21px; font-weight: 600; line-height: 1.2; }
 .texto-fotos .estado { margin-left: 6px; font-size: 16px; font-weight: 500; color: var(--secondary-color); }
 .texto-fotos .dica { font-size: 16px; }
 .painel-fotos .chave { margin-right: 0; }
+.campo-pausa { flex: none; display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; color: var(--secondary-color); }
+.campo-pausa input {
+  width: 84px; height: 42px; padding: 0 10px; border-radius: 14px; text-align: center;
+  border: 1px solid var(--border-soft); background: var(--background-dark-color); color: var(--text-color);
+  font: 500 18px Rajdhani, sans-serif; letter-spacing: .02em; font-variant-numeric: tabular-nums;
+  transition: border-color .3s ease, box-shadow .3s ease, transform .5s var(--ease-spring);
+}
+.campo-pausa input:hover { border-color: var(--border-medium); transform: translateY(-1px); }
+.campo-pausa input:focus-visible { outline: none; border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 #lista-historico { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 0 auto; }
 .execucao {
   display: flex; align-items: center; gap: 16px; width: 100%; padding: 16px 22px 16px 16px; border-radius: 28px; text-align: left;

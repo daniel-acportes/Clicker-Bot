@@ -25,3 +25,20 @@ async function abrirEditor(nome = null) {
 }
 
 $("#novo-fluxo").onclick = () => abrirEditor();
+
+/* a pausa ao fim de cada bloco */
+const campoDaPausa = $(".painel-pausa input");
+let pausaSalva = null;
+
+function mostrarPausa(segundos) {
+  pausaSalva = segundos;
+  campoDaPausa.value = segundos;
+}
+
+campoDaPausa.onchange = async () => {
+  const motivo = campoDaPausa.value === "" ? "A pausa vai de 0 a 60 segundos." : await api().salvar_pausa(campoDaPausa.valueAsNumber);
+  if (motivo) {
+    campoDaPausa.value = pausaSalva;
+    avisar(motivo, true);
+  } else mostrarPausa(await api().pausa()); // o App arredonda
+};

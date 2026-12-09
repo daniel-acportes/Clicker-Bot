@@ -3,7 +3,6 @@ from datetime import datetime
 
 import pytest
 
-import clicker_bot.app as clicker_bot_app
 from clicker_bot.app import App
 from conftest import ETAPAS, salvar
 from test_executar import INICIO, ate, esperar_fim  # noqa: F401 (fixture)
@@ -466,7 +465,7 @@ def test_falha_ao_gravar_o_arquivo_na_hora_de_rodar_nao_roda_e_avisa(app, agenda
     def falhar(*_, **__):
         raise OSError("disco cheio")
 
-    monkeypatch.setattr(clicker_bot_app, "escrever_json", falhar)
+    monkeypatch.setattr("clicker_bot.regras.os.replace", falhar)  # a Agenda grava pelo escrever_json das regras
     em(dispositivo, SEXTA, 8)
     app.conferir_agendamentos()
     app.conferir_agendamentos()

@@ -3,7 +3,7 @@ numa área, e não acha um texto que não está lá. Não mexe no mouse nem no t
 import sys, threading, time, tkinter as tk
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from clicker_bot.app import sem_espacos_extras
+from clicker_bot.execucao import sem_espacos_extras
 from clicker_bot.dispositivo import Dispositivo, pixels_fisicos
 
 falhas = 0

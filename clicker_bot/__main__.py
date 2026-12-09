@@ -14,7 +14,8 @@ from threading import Thread
 import webview
 
 import clicker_bot
-from clicker_bot.app import FILTRO, App
+from clicker_bot.app import App
+from clicker_bot.regras import FILTRO
 from clicker_bot.dispositivo import Dispositivo
 
 PACOTE = Path(clicker_bot.__file__).parent

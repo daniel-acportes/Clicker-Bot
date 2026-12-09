@@ -125,6 +125,9 @@ def escrever_json(arquivo, dados, novo=False):
     try:
         with open(temporario, "w", encoding="utf-8") as saida:
             json.dump(dados, saida, indent=1)
+            # sem isto, uma queda de energia logo após a troca pode deixar o arquivo cheio de zeros
+            saida.flush()
+            os.fsync(saida.fileno())
         # no Windows, os.rename recusa um destino que já existe
         (os.rename if novo else os.replace)(temporario, arquivo)
     except OSError:

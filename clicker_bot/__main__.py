@@ -21,6 +21,7 @@ PACOTE = Path(clicker_bot.__file__).parent
 INSTALADO = getattr(sys, "frozen", False)
 DADOS = Path(os.environ["LOCALAPPDATA"], "Clicker-Bot") if INSTALADO else PACOTE.parent
 INICIO_COM_O_WINDOWS = r"Software\Microsoft\Windows\CurrentVersion\Run"
+DESATIVADO_PELO_WINDOWS = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 SW_MINIMIZE, SW_SHOWMINNOACTIVE = 6, 7
 WM_SYSCOMMAND, SC_RESTORE = 0x0112, 0xF120
 ERROR_ALREADY_EXISTS = 183
@@ -63,17 +64,31 @@ def cor_de_fundo(modo):
 
 
 def inicia_com_o_windows():
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INICIO_COM_O_WINDOWS) as chave, suppress(OSError):
-        return bool(winreg.QueryValueEx(chave, TITULO))
-    return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INICIO_COM_O_WINDOWS) as chave:
+            winreg.QueryValueEx(chave, TITULO)
+    except OSError:
+        return False
+    # o Gerenciador de Tarefas desativa sem apagar o valor: grava 03 (ativado é 02) no primeiro byte deste
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, DESATIVADO_PELO_WINDOWS) as aprovados:
+            return not winreg.QueryValueEx(aprovados, TITULO)[0][0] & 1
+    except OSError:  # sem a chave ou o valor, o Windows não o desativou
+        return True
 
 
 def trocar_inicio_com_o_windows(item, _):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INICIO_COM_O_WINDOWS, 0, winreg.KEY_SET_VALUE) as chave:
         if item.Checked:
-            winreg.DeleteValue(chave, TITULO)
+            with suppress(FileNotFoundError):  # pode ter sido apagado por fora com o menu aberto
+                winreg.DeleteValue(chave, TITULO)
         else:  # o mesmo valor que o instalador.iss grava
             winreg.SetValueEx(chave, TITULO, 0, winreg.REG_SZ, f'"{sys.executable}" --escondido')
+    if not item.Checked:  # sem apagar o "desativado" do Gerenciador de Tarefas, o app seguiria sem abrir
+        with suppress(FileNotFoundError), winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, DESATIVADO_PELO_WINDOWS, 0, winreg.KEY_SET_VALUE
+        ) as aprovados:
+            winreg.DeleteValue(aprovados, TITULO)
     item.Checked = inicia_com_o_windows()
 
 
@@ -86,15 +101,17 @@ def alca(j=None):
     return (j or janela).native.Handle.ToInt32()
 
 
-def abrir():
-    """Traz a janela para a frente, esteja ela escondida ou minimizada."""
-    if not user32.IsWindowVisible(alca()):
-        janela.show()
-        app.janela_voltou()  # sair de escondida não dispara o evento de restaurar
-    if user32.IsIconic(alca()):  # em uma janela maximizada, restaurar a diminuiria
+def abrir(j=None):
+    """Traz a janela (a principal, sem j) para a frente, esteja ela escondida ou minimizada."""
+    j = j or janela
+    if not user32.IsWindowVisible(alca(j)):
+        j.show()
+        if j is janela:
+            app.janela_voltou()  # sair de escondida não dispara o evento de restaurar
+    if user32.IsIconic(alca(j)):  # em uma janela maximizada, restaurar a diminuiria
         # Restaurar com ShowWindow a partir desta thread deixa o WebView2 em branco e sem cliques.
-        user32.SendMessageW(alca(), WM_SYSCOMMAND, SC_RESTORE, 0)
-    user32.SetForegroundWindow(alca())
+        user32.SendMessageW(alca(j), WM_SYSCOMMAND, SC_RESTORE, 0)
+    user32.SetForegroundWindow(alca(j))
 
 
 def mostrar(evento, dados):
@@ -205,11 +222,7 @@ def gerir_editor(acao):
         editor.hide()
         time.sleep(0.4)  # a janela precisa ter saído da tela quando o App tirar o print
     elif acao in ("trazer", "mostrar") and editor:
-        if not user32.IsWindowVisible(alca(editor)):
-            editor.show()
-        if user32.IsIconic(alca(editor)):
-            user32.SendMessageW(alca(editor), WM_SYSCOMMAND, SC_RESTORE, 0)
-        user32.SetForegroundWindow(alca(editor))
+        abrir(editor)
     elif acao == "fechar" and editor:
         with suppress(Exception):  # a janela pode já ter sido fechada pelo Windows
             editor.destroy()

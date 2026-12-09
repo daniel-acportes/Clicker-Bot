@@ -4,9 +4,9 @@
 
 **Blocked by:** 02.
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Toca:** `tests/capturas.py`, `testes_reais/v44.py`, `testes_reais/lib.py` (se a janela nova precisar entrar em `NOSSAS`), `CLAUDE.md` (lista dos testes reais).
 
-- [ ] `TELAS` tem o ajuste rápido com variáveis, laço e condição.
-- [ ] `testes_reais/v44.py` passa, e `v2.py` e `segundo_plano.py` também.
+- [x] `TELAS` tem o ajuste rápido com variáveis, laço e condição.
+- [x] `testes_reais/v44.py` passa, e `v2.py` e `segundo_plano.py` também.

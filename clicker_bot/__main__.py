@@ -215,6 +215,15 @@ def gerir_editor(acao):
             editor.destroy()
 
 
+def gerir_principal(acao):
+    """O pedido do App à janela principal quando o ajuste rápido marca na tela: sair da frente do print e voltar."""
+    if acao == "esconder":
+        janela.hide()
+        time.sleep(0.4)  # a janela precisa ter saído da tela quando o App tirar o print
+    elif acao == "mostrar":
+        abrir()
+
+
 def gerir_marcador(acao):
     """O pedido do App à janela de marcar na tela: o print em tela cheia, por cima de tudo. Fica fina: o que decide é do App."""
     global marcador
@@ -338,7 +347,7 @@ pedido_de_sair = kernel32.CreateEventW(None, False, False, TITULO + " sair")
 saindo, icone, instalador, balao_de_agendamento, editor, marcador = False, None, None, None, None, None
 DADOS.mkdir(exist_ok=True)
 fila = ThreadPoolExecutor(1)
-app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo, editor=gerir_editor, marcador=gerir_marcador)
+app = App(Dispositivo(), DADOS, lambda evento, dados=None: fila.submit(mostrar, evento, dados), instalar, arquivo=escolher_arquivo, editor=gerir_editor, marcador=gerir_marcador, janela=gerir_principal)
 janela = webview.create_window(
     TITULO,
     str(PACOTE / "ui" / "index.html"),

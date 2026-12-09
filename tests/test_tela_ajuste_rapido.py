@@ -7,7 +7,7 @@ from test_ajuste_rapido import criar
 from test_decisao import texto
 from test_lacos import ate_, repetir
 from test_lacos_editaveis import ed
-from test_tela_fluxos import abrir_fluxos
+from test_tela_fluxos import abrir_fluxos, ate
 from test_valores_proprios import editavel, lido
 from test_variaveis import aleatoria, fixa
 
@@ -98,3 +98,38 @@ def test_fluxo_aberto_no_editor_e_recusado(abrir_parado, app):
     assert app.abrir_editor("B") is None
     modal.get_by_role("button", name="Salvar").click()
     expect(modal.locator(".erro")).to_have_text("Feche o editor antes de ajustar este fluxo.")
+
+
+# ---- condição editável ----
+
+from test_condicoes_editaveis import OUTRA, OUTRA_TELA, b  # noqa: E402, F401 (fixture)
+from test_imagem import tirar  # noqa: E402, F401 (fixture)
+
+
+def test_a_condicao_mostra_a_imagem_e_marcar_troca_a_area_e_a_imagem(abrir_parado, app, dispositivo, principal, tmp_path, b):
+    antiga, _ = b
+    app.fechar_editor()
+    pagina = abrir_fluxos(abrir_parado)
+    modal = abrir_ajuste(pagina)
+    secao = modal.locator(".secao-ajuste", has_text="C")
+    expect(secao.get_by_role("img", name="Imagem de referência de C")).to_be_visible()
+    texto_antes = secao.locator(".texto-area").inner_text()
+    dispositivo.recortes[tuple(OUTRA)] = OUTRA_TELA
+    secao.get_by_role("button", name="Marcar outra área").click()
+    ate(pagina, lambda: principal.pedidos == ["esconder"])
+    assert app.marcado({"area": OUTRA}) is None
+    expect(secao.locator(".texto-area")).to_have_text(f"X {OUTRA[0]} · Y {OUTRA[1]} · {OUTRA[2]}×{OUTRA[3]}")
+    assert secao.locator(".texto-area").inner_text() != texto_antes
+    modal.get_by_role("button", name="Salvar").click()
+    expect(modal).to_be_hidden()
+    condicao = lido(tmp_path, "B")["blocos"][0]["condicoes"][0]
+    assert [condicao[k] for k in ("x", "y", "largura", "altura")] == OUTRA and condicao["referencia"] != antiga
+
+
+def test_marcar_com_o_editor_aberto_mostra_o_motivo(abrir_parado, app, b):
+    pagina = abrir_fluxos(abrir_parado)
+    app.fechar_editor()
+    modal = abrir_ajuste(pagina)
+    assert app.abrir_editor() is None
+    modal.get_by_role("button", name="Marcar outra área").click()
+    expect(modal.locator(".erro")).to_have_text("Feche o editor para marcar na tela pelo ajuste rápido.")

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01.
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Marca:** design
 
@@ -12,7 +12,7 @@
 **Não toca:** `marcar.js` (a janela de marcar não muda), `editor.js`.
 **Testes:** `tests/test_ajuste_rapido.py`, `tests/test_tela_ajuste_rapido.py`, `tests/test_marcar.py`.
 
-- [ ] Marcar pelo popup esconde a janela principal e a mostra ao fim; recusa com o editor aberto.
-- [ ] A área é marcada na resolução do fluxo e a imagem vai para o rascunho.
-- [ ] Salvar troca área e imagem da condição no fluxo, move a imagem para a pasta dele e apaga a antiga sem uso.
-- [ ] A seção mostra a miniatura e a área de agora, e a nova depois de marcar.
+- [x] Marcar pelo popup esconde a janela principal e a mostra ao fim; recusa com o editor aberto.
+- [x] A área é marcada na resolução do fluxo e a imagem vai para o rascunho.
+- [x] Salvar troca área e imagem da condição no fluxo, move a imagem para a pasta dele e apaga a antiga sem uso.
+- [x] A seção mostra a miniatura e a área de agora, e a nova depois de marcar.

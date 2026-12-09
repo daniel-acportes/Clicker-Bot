@@ -103,13 +103,46 @@ function secaoDoLaco(l) {
   return secao;
 }
 
+/** A condição editável: a imagem e a área de agora; marcar outra esconde a janela principal (ADR 0009) e a área é a da resolução do fluxo. */
+let buscaDoAjuste = null;
+function secaoDaCondicao(c) {
+  const secao = secaoDoAjuste(c.nome, `Condição · imagem · ${c.modo === "existe" ? "existe na área" : "a área é igual"}`);
+  secao.querySelector(".campos").outerHTML = `<div class="area-ajuste"><img class="miniatura-ajuste" alt="Imagem de referência de ${c.nome.replace(/"/g, "&quot;")}" hidden>
+    <span class="texto-area"></span><button type="button" class="botao marcar-ajuste"><span class="icone" aria-hidden="true">crop</span>Marcar outra área</button></div>`;
+  const imagem = secao.querySelector("img"), texto = secao.querySelector(".texto-area");
+  const mostrar = (area, url) => {
+    texto.textContent = `X ${area.x} · Y ${area.y} · ${area.largura}×${area.altura}`;
+    if (url) Object.assign(imagem, { src: url, hidden: false });
+  };
+  let nova = null;
+  mostrar(c, c.miniatura);
+  secao.querySelector(".marcar-ajuste").onclick = async () => {
+    if (buscaDoAjuste !== null) return;
+    const motivo = await api().iniciar_marcacao(c.resolucao, false, true, true);
+    if (motivo) return recusar(modalAjuste, motivo);
+    buscaDoAjuste = setInterval(async () => {
+      const marcado = await api().marcacao();
+      if (!marcado) return;
+      clearInterval(buscaDoAjuste);
+      buscaDoAjuste = null;
+      if (marcado.cancelada) return marcado.motivo && recusar(modalAjuste, marcado.motivo);
+      const [x, y, largura, altura] = marcado.area;
+      nova = { x, y, largura, altura, referencia: marcado.referencia };
+      mostrar(nova, await api().imagem_da_referencia(marcado.referencia));
+    }, 100);
+  };
+  secao.ler = () => nova;
+  return secao;
+}
+
 async function abrirAjuste(nome) {
-  const [variaveis, lacos] = await Promise.all([api().variaveis_editaveis(nome), api().lacos_editaveis(nome)]);
-  const secoes = { valores: variaveis.map(secaoDaVariavel), lacos: lacos.map(secaoDoLaco) };
+  const [variaveis, condicoes, lacos] = await Promise.all([api().variaveis_editaveis(nome), api().condicoes_editaveis(nome), api().lacos_editaveis(nome)]);
+  const secoes = { valores: variaveis.map(secaoDaVariavel), imagens: condicoes.map(secaoDaCondicao), lacos: lacos.map(secaoDoLaco) };
   $("#ajuste .nome-ajuste").textContent = nome;
-  secoesAjuste.replaceChildren(...secoes.valores, ...secoes.lacos);
+  secoesAjuste.replaceChildren(...secoes.valores, ...secoes.imagens, ...secoes.lacos);
   secoesAjuste.scrollTop = 0;
-  modalAjuste.salvar = () => api().salvar_ajuste(nome, ...["valores", "lacos"].map((g) => Object.fromEntries(secoes[g].map((s) => [s.dataset.particao, s.ler()]))));
+  const lidos = (g) => Object.fromEntries(secoes[g].map((s) => [s.dataset.particao, s.ler()]).filter(([, valor]) => valor !== null));
+  modalAjuste.salvar = () => api().salvar_ajuste(nome, lidos("valores"), lidos("lacos"), lidos("imagens"));
   const fechou = abrir(modalAjuste);
   montarTrilha(trilhaAjuste, [...secoesAjuste.children], ["Itens anteriores", "Próximos itens"]);
   if (await fechou === "ok") await carregarFluxos();

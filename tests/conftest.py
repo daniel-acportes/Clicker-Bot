@@ -278,9 +278,15 @@ def marcador():
 
 
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador):
+def principal():
+    """Faz o papel do __main__ para a janela principal: guarda os pedidos ("esconder" ou "mostrar", para marcar na tela pelo ajuste rápido)."""
+    return JanelaDoEditor()
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador, principal):
     documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos)
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos, janela=principal)
 
 
 def todos(blocos):

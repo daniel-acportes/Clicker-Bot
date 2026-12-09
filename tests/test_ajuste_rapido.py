@@ -65,3 +65,55 @@ def test_a_lista_diz_quais_fluxos_tem_ajuste(app):
     assert salvar(app, "C", [texto("x")]) is None
     assert salvar(app, "D", [ed(repetir(texto("x")), "V")]) is None
     assert {f["nome"]: f["ajustavel"] for f in app.listar_fluxos()["fluxos"]} == {"B": True, "C": False, "D": True}
+
+
+# ---- condições editáveis (marcar na tela pela janela principal) ----
+
+from test_clique import ATUAL  # noqa: E402
+from test_condicoes_editaveis import OUTRA, OUTRA_TELA, b, dentro  # noqa: E402, F401 (fixture)
+from test_imagem import decisao, imagem, tirar  # noqa: E402, F401 (fixture)
+
+
+def marcar_pelo_ajuste(app, dispositivo, area=OUTRA, tela=OUTRA_TELA):
+    dispositivo.recortes[tuple(area)] = tela
+    assert app.iniciar_marcacao(ATUAL, referencia=True, principal=True) is None
+    assert app.marcado({"area": area}) is None
+    return app.marcacao()
+
+
+def test_marcar_pelo_ajuste_esconde_e_mostra_a_janela_principal(app, dispositivo, editor, marcador, principal, b):
+    app.fechar_editor()
+    editor.pedidos.clear()
+    marcado = marcar_pelo_ajuste(app, dispositivo)
+    assert principal.pedidos == ["esconder", "mostrar"] and editor.pedidos == []
+    assert marcado["area"] == OUTRA and (app._rascunho / marcado["referencia"]).read_bytes() == OUTRA_TELA
+    assert app.imagem_da_referencia(marcado["referencia"]).startswith("data:image/png;base64,")
+
+
+def test_marcar_pelo_ajuste_com_o_editor_aberto_e_recusado(app, principal, b):
+    assert app.iniciar_marcacao(ATUAL, referencia=True, principal=True) == "Feche o editor para marcar na tela pelo ajuste rápido."
+    assert principal.pedidos == []
+
+
+def test_cancelar_a_marcacao_mostra_a_janela_principal(app, principal, b):
+    app.fechar_editor()
+    assert app.iniciar_marcacao(ATUAL, referencia=True, principal=True) is None
+    app.cancelar_marcacao()
+    assert app.marcacao() == {"cancelada": True} and principal.pedidos == ["esconder", "mostrar"]
+
+
+def test_salvar_troca_a_area_e_a_imagem_e_apaga_a_antiga(app, dispositivo, tmp_path, b):
+    antiga, _ = b
+    app.fechar_editor()
+    nova = marcar_pelo_ajuste(app, dispositivo)["referencia"]
+    x, y, largura, altura = OUTRA
+    assert app.salvar_ajuste("B", {}, {}, {"C": {"x": x, "y": y, "largura": largura, "altura": altura, "referencia": nova}}) is None
+    condicao = lido(tmp_path, "B")["blocos"][0]["condicoes"][0]
+    assert [condicao[k] for k in ("x", "y", "largura", "altura", "referencia")] == [*OUTRA, nova] and condicao["editavel"] == "C"
+    assert (tmp_path / "fluxos" / "B" / nova).read_bytes() == OUTRA_TELA
+    assert not (tmp_path / "fluxos" / "B" / antiga).exists()
+
+
+def test_condicao_sem_imagem_e_recusada(app, b):
+    app.fechar_editor()
+    assert "marque a área" in app.salvar_ajuste("B", {}, {}, {"C": {"x": 1, "y": 1, "largura": 0, "altura": 1, "referencia": "x.png"}})

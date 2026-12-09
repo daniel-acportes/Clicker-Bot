@@ -895,6 +895,12 @@ dialog footer .excluir-agendamento {
 .secao-ajuste h3 { margin: 0; font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
 .secao-ajuste .resumo { margin: 0 0 12px; font-size: 15px; color: var(--terciary-color); }
 .secao-ajuste .campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; }
+.area-ajuste { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.miniatura-ajuste { max-width: 160px; max-height: 96px; border-radius: 12px; border: 1px solid var(--border-medium); }
+.marcar-ajuste { display: flex; align-items: center; gap: 8px; padding: 0 18px 0 14px; }
+.marcar-ajuste .icone { font-size: 20px; transition: transform .5s var(--ease-spring); }
+.marcar-ajuste:hover .icone { transform: scale(1.08); }
+.area-ajuste .texto-area { flex: 1; min-width: 120px; font-size: 16px; color: var(--secondary-color); font-variant-numeric: tabular-nums; }
 #ajuste textarea {
   display: block; width: 100%; margin-top: 6px; padding: 10px 16px; border-radius: 14px; resize: vertical;
   border: 1px solid var(--border-soft); background: var(--background-dark-color); color: var(--text-color);

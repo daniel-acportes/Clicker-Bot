@@ -333,6 +333,7 @@ TELAS = {
     # com "Conferir estoque" de variáveis, laços e condição editáveis (ver `test_captura`): o popup e, rolado, o fim dele
     "ajuste-rapido": [FLUXOS, AJUSTE],
     "ajuste-rapido-fim": [FLUXOS, AJUSTE, "#ajuste .trilha-rolagem button >> nth=-1"],
+    "ajuste-rapido-condicao": [FLUXOS, AJUSTE, "#ajuste .trilha-rolagem button:has-text('botao_salvar')"],
 }
 TELAS |= EDITOR_TELAS | MARCAR
 # Cada janela (<dialog>) do index.html e do editor.html e a tela acima que a mostra.
@@ -436,7 +437,13 @@ def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, c
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
     if tela.startswith("ajuste-rapido"):
         laco = {"tipo": "repetir_ate", "condicoes": [{"tipo": "app", "app": "notepad.exe", "negar": False}], "juncao": "e", "limite": {"segundos": 30}, "editavel": "espera_maxima", "blocos": []}
-        assert salvar(app, "Conferir estoque", [{"tipo": "texto", "texto": "{cliente} {quantidade}"}, EDITAVEIS[0], laco], variaveis=VALORES) is None
+        quadro = navegador.new_page(viewport={"width": 1280, "height": 540})
+        quadro.set_content(TELA_FALSA)
+        app._rascunho.mkdir(exist_ok=True)
+        (app._rascunho / REFERENCIA).write_bytes(quadro.screenshot(type="png", clip={"x": 60, "y": 50, "width": 200, "height": 120}))
+        quadro.close()
+        blocos = [{"tipo": "texto", "texto": "{cliente} {quantidade}"}, *EDITAVEIS, laco]
+        assert salvar(app, "Conferir estoque", blocos, resolucao=[1920, 1080], variaveis=VALORES) is None
     if tela.startswith("fluxos-"):
         criar_fluxo("Abertura", ["Abrir planilha"])
         criar_fluxo("Conferir estoque", ["Relatório"])

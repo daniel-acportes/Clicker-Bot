@@ -1184,15 +1184,16 @@ class App:
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}, mais "blocos": True se algum bloco não é uma gravação: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
     "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `janela(acao)` esconde ("esconder") ou mostra ("mostrar") a janela principal, quando o ajuste rápido marca na tela. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, marcador=None, documentos=None):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, marcador=None, documentos=None, janela=None):
         self._documentos = documentos  # None: a pasta Documentos do usuário, pedida ao dispositivo na hora de guardar um print
         self._escolhidas = None  # a combinação que o usuário apertou no editor e a página ainda não buscou
         self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
         self._editor = editor or (lambda acao: None)
         self._marcador = marcador or (lambda acao: None)
+        self._janela = janela or (lambda acao: None)  # a principal: "esconder" e "mostrar", para marcar na tela pelo ajuste rápido
         self._marcando = None  # {"imagem", "area", "resolucao", "trocou"} enquanto a janela de marcar está aberta
         self._marcado = None  # o que o usuário marcou e o editor ainda não buscou
         self._editando = None  # {"original": nome do fluxo ou None} enquanto o editor está aberto
@@ -2334,13 +2335,16 @@ class App:
         except OSError:
             self._notificar("aviso", "Não foi possível guardar as imagens de referência do fluxo.")
 
-    def iniciar_marcacao(self, resolucao=None, cor=False, referencia=False):
+    def iniciar_marcacao(self, resolucao=None, cor=False, referencia=False, principal=False):
         """Esconde o editor, tira o print da tela e abre a janela de marcar. `resolucao`: a dos pontos que o fluxo já tem ([L, A]); sem ela,
         vale a escolha de "Gravar em". `cor`: a janela devolve também a cor do pixel marcado (só de um ponto). `referencia`: só vale uma área, e
         o App tira o print dela (o nome vem em "referencia" no resultado). A tela troca para ela, como numa gravação (ADR 0003), e volta ao fim. O resultado vem em `marcacao`.
-        Devolve o motivo, se não começou."""
+        `principal`: quem pede é o ajuste rápido, e é a janela principal que sai da frente, só com o editor fechado (ADR 0009). Devolve o motivo, se não começou."""
+        janela = self._janela if principal else self._editor
         with self._trava:
-            if not self._editando:
+            if principal and self._editando:
+                return "Feche o editor para marcar na tela pelo ajuste rápido."
+            if not principal and not self._editando:
                 return "Abra o editor de fluxos para marcar na tela."
             if self._marcando:
                 return "Já está marcando na tela."
@@ -2353,12 +2357,12 @@ class App:
             dispositivo, trocar = self._dispositivo, bool(resolucao) and resolucao != self._dispositivo.resolucao()
             if trocar and (motivo := self._motivo_da_resolucao(resolucao, "O fluxo", "desde que o fluxo foi marcado")):
                 return motivo
-            self._editor("esconder")
+            janela("esconder")
             if trocar:
                 try:
                     dispositivo.trocar_resolucao(*resolucao)
                 except OSError:
-                    self._editor("mostrar")
+                    janela("mostrar")
                     return f"Não foi possível trocar a tela para {resolucao[0]}×{resolucao[1]}."
             try:
                 with tempfile.TemporaryDirectory() as pasta:
@@ -2369,9 +2373,9 @@ class App:
                 if trocar:
                     with suppress(Exception):
                         dispositivo.restaurar_resolucao()
-                self._editor("mostrar")
+                janela("mostrar")
                 return "Não foi possível tirar o print da tela."
-            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor), "referencia": bool(referencia)}
+            self._marcando = {"imagem": f"data:image/png;base64,{imagem}", "area": area, "resolucao": dispositivo.resolucao(), "trocou": trocar, "cor": bool(cor), "referencia": bool(referencia), "janela": janela}
             self._marcado = None
             self._marcador("abrir")
 
@@ -2427,7 +2431,7 @@ class App:
         if marcando["trocou"]:
             with suppress(Exception):
                 self._dispositivo.restaurar_resolucao()
-        self._editor("mostrar")
+        marcando["janela"]("mostrar")
 
     def excluir_fluxo(self, nome):
         """Apaga um fluxo, nunca as gravações dele. Devolve o motivo, se for recusado."""

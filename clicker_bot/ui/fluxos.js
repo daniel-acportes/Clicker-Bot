@@ -149,6 +149,12 @@ async function abrirAjuste(nome) {
 }
 
 secoesAjuste.onscroll = () => atualizarTrilha(trilhaAjuste);
+modalAjuste.addEventListener("close", () => { // fechar no meio de uma marcação: a busca não pode ficar viva para o próximo popup
+  if (buscaDoAjuste === null) return;
+  clearInterval(buscaDoAjuste);
+  buscaDoAjuste = null;
+  api().cancelar_marcacao();
+});
 $("#ajuste form").onsubmit = async (evento) => {
   evento.preventDefault();
   const motivo = await modalAjuste.salvar();

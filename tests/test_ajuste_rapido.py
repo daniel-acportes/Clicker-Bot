@@ -117,3 +117,12 @@ def test_salvar_troca_a_area_e_a_imagem_e_apaga_a_antiga(app, dispositivo, tmp_p
 def test_condicao_sem_imagem_e_recusada(app, b):
     app.fechar_editor()
     assert "marque a área" in app.salvar_ajuste("B", {}, {}, {"C": {"x": 1, "y": 1, "largura": 0, "altura": 1, "referencia": "x.png"}})
+
+
+def test_mudar_so_a_variavel_mantem_a_imagem_que_o_fluxo_ja_tem(app, tmp_path, tirar):
+    ref = tirar()
+    assert app.salvar_fluxo("B", [texto("{n}"), decisao(ed(imagem(ref), "C"))], None, None, ATUAL, [editavel(fixa("n", 5))]) is None
+    app.fechar_editor()
+    assert app.salvar_ajuste("B", {"n": {"valor": 9}}, {}) is None
+    assert lido(tmp_path, "B")["variaveis"][0]["valor"] == 9
+    assert (tmp_path / "fluxos" / "B" / ref).is_file()

@@ -1197,6 +1197,7 @@ class App:
         self._marcando = None  # {"imagem", "area", "resolucao", "trocou"} enquanto a janela de marcar está aberta
         self._marcado = None  # o que o usuário marcou e o editor ainda não buscou
         self._editando = None  # {"original": nome do fluxo ou None} enquanto o editor está aberto
+        self._ajustando = None  # o fluxo que o ajuste rápido está salvando: as imagens que ele já tem contam como existentes
         self._versao_nova, self._baixando, self._fechando = None, False, False
         self._dispositivo = dispositivo
         self._gravacoes = pasta / "gravacoes"
@@ -2018,7 +2019,7 @@ class App:
         """O arquivo da imagem de referência `nome` para o editor: o print novo ainda não salvo ou o da pasta do fluxo aberto; None se não existe."""
         if type(nome) is not str or not REFERENCIA.fullmatch(nome):
             return None
-        original = self._editando["original"] if self._editando else None
+        original = self._editando["original"] if self._editando else self._ajustando
         achados = [self._rascunho / nome] + ([self._fluxos / original / nome] if original else [])
         return next((a for a in achados if a.is_file()), None)
 
@@ -2070,7 +2071,7 @@ class App:
         imagens = {} if imagens is None else imagens
         if not all(type(x) is dict and all(type(n) is str and type(c) is dict for n, c in x.items()) for x in (valores, lacos, imagens)):
             return "O ajuste não está no formato esperado."
-        with self._trava:
+        with self._trava:  # do ler ao salvar: o editor não abre este fluxo no meio
             if self._em_edicao("fluxo", nome):
                 return "Feche o editor antes de ajustar este fluxo."
             arquivo = self._arquivo(nome, self._fluxos)
@@ -2080,11 +2081,15 @@ class App:
                 lido = ler_fluxo(arquivo)
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo."
-        variaveis, blocos = lido.get("variaveis", []), lido["blocos"]
-        if motivo := motivo_dos_valores(valores, variaveis) or motivo_dos_lacos(lacos, blocos) or motivo_das_condicoes(imagens, blocos):
-            return motivo
-        blocos = com_condicoes_proprias(com_lacos_proprios(blocos, lacos), imagens)
-        motivo = self._salvar_fluxo(arquivo.stem, blocos, arquivo.stem, None, lido.get("resolucao"), com_valores_proprios(variaveis, valores), {}, {})
+            variaveis, blocos = lido.get("variaveis", []), lido["blocos"]
+            if motivo := motivo_dos_valores(valores, variaveis) or motivo_dos_lacos(lacos, blocos) or motivo_das_condicoes(imagens, blocos):
+                return motivo
+            blocos = com_condicoes_proprias(com_lacos_proprios(blocos, lacos), imagens)
+            self._ajustando = arquivo.stem
+            try:
+                motivo = self._salvar_fluxo(arquivo.stem, blocos, arquivo.stem, None, lido.get("resolucao"), com_valores_proprios(variaveis, valores), {}, {})
+            finally:
+                self._ajustando = None
         return motivo["motivo"] if isinstance(motivo, dict) else motivo
 
     def motivo_da_variavel(self, variavel, outras):
@@ -3244,15 +3249,18 @@ class App:
         return ex.parar.is_set() or bloco["tipo"] != "esperar" and self._pausar(ex)  # o "Esperar" já é uma pausa
 
     def _pausar(self, ex):
-        """A pausa ao fim de um bloco de fluxo; um avançar a encerra, e depois de um avançar ela não acontece. Devolve True se a execução parou."""
+        """A pausa ao fim de um bloco de fluxo; um avançar a encerra, e depois do avançar de uma gravação ela não acontece. Devolve True se a execução parou."""
         if not self._em_fluxo or not self._pausa or ex.avancou:
             return False
         self._dispositivo.esperar(self._dispositivo.agora() + self._pausa, ex.interromper)
-        if ex.interromper.is_set():
+        if ex.interromper.is_set():  # o avançar encerra só a pausa: no "Repetir até", `ex.avancou` encerraria o laço
             ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
             if ex.parar.is_set():
                 return True
-            ex.avancou = True
+            self._dispositivo.esperar_soltar(ex.interromper)  # o bloco seguinte só começa quando o usuário solta o atalho
+            ex.interromper.clear()
+            if ex.parar.is_set():
+                return True
         ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás da pausa
         return False
 

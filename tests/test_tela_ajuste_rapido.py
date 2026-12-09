@@ -133,3 +133,16 @@ def test_marcar_com_o_editor_aberto_mostra_o_motivo(abrir_parado, app, b):
     assert app.abrir_editor() is None
     modal.get_by_role("button", name="Marcar outra área").click()
     expect(modal.locator(".erro")).to_have_text("Feche o editor para marcar na tela pelo ajuste rápido.")
+
+
+def test_fechar_no_meio_da_marcacao_cancela_e_o_proximo_popup_marca(abrir_parado, app, principal, b):
+    app.fechar_editor()
+    pagina = abrir_fluxos(abrir_parado)
+    modal = abrir_ajuste(pagina)
+    modal.get_by_role("button", name="Marcar outra área").click()
+    ate(pagina, lambda: principal.pedidos == ["esconder"])
+    pagina.keyboard.press("Escape")
+    ate(pagina, lambda: principal.pedidos == ["esconder", "mostrar"])  # a marcação foi cancelada
+    modal = abrir_ajuste(pagina)
+    modal.get_by_role("button", name="Marcar outra área").click()
+    ate(pagina, lambda: principal.pedidos == ["esconder", "mostrar", "esconder"])

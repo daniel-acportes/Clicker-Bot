@@ -61,3 +61,17 @@ def test_avancar_encerra_a_pausa(app, rodar, dispositivo, esperar_fim):
     assert len(dispositivo.enviadas) == 12  # o segundo bloco rodou e está na pausa dele
     dispositivo.ao_atalho("avancar")
     esperar_fim()
+
+
+def test_avancar_na_pausa_dentro_do_repetir_ate_nao_encerra_o_laco(app, rodar, dispositivo, esperar_fim):
+    from test_decisao import aberto
+    from test_lacos import ate_
+    app.salvar_pausa(5)
+    dispositivo.travar_a_partir_de = INICIO + 1
+    rodar(ate_(teclas(), teclas(), condicoes=[aberto()], limite={"voltas": 1}))
+    time.sleep(0.05)
+    dispositivo.ao_atalho("avancar")  # na pausa depois do primeiro bloco: só ela acaba
+    time.sleep(0.05)
+    assert len(dispositivo.enviadas) == 12  # o segundo bloco do laço rodou
+    dispositivo.ao_atalho("executar")
+    esperar_fim()

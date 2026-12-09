@@ -30,7 +30,7 @@
           <strong>Pausa entre blocos</strong>
           <span class="dica">Ao fim de cada bloco, o fluxo espera este tempo antes do próximo.</span>
         </div>
-        <label class="campo-pausa"><input type="number" min="0" max="60" step="0.1" inputmode="decimal" aria-label="Pausa entre blocos, em segundos"><span aria-hidden="true">s</span></label>
+        <label class="campo-pausa"><input type="number" id="pausa-entre-blocos" min="0" max="60" step="0.1" inputmode="decimal" aria-label="Pausa entre blocos, em segundos"><span aria-hidden="true">s</span></label>
       </div>
       <p id="vazio-fluxos">Nenhum fluxo ainda. Use o botão + para criar o primeiro.</p>
       <nav class="trilha" id="trilha-fluxos" aria-label="Partições dos fluxos" hidden></nav>
@@ -51,7 +51,7 @@
           <strong>Fotos da tela <span class="estado"></span></strong>
           <span class="dica">As fotos mostram tudo que está na tela, inclusive senhas e dados pessoais.</span>
         </div>
-        <label class="chave"><input type="checkbox" role="switch" aria-label="Fotos da tela"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
+        <label class="chave"><input type="checkbox" id="chave-das-fotos" role="switch" aria-label="Fotos da tela"><span class="trilho" aria-hidden="true"><span class="bola"></span></span></label>
       </div>
       <p id="vazio-historico">Nenhuma execução ainda. Execute uma gravação ou um fluxo e ela aparece aqui, com as fotos da tela.</p>
       <div id="lista-historico" data-itens=".execucao"></div>

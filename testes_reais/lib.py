@@ -1,5 +1,5 @@
 """Base dos testes reais: importar este módulo já espera o PC ficar livre."""
-import ctypes, subprocess, sys, tempfile, time, os
+import ctypes, json, subprocess, sys, tempfile, time, os
 from ctypes import wintypes as w
 from pynput._util.win32 import INPUT, INPUT_union, KEYBDINPUT, MOUSEINPUT
 u=ctypes.windll.user32
@@ -58,6 +58,11 @@ SHIFT,CTRL,ALTGR=0xA0,0xA2,0xA5
 def digitar():
     for vk,*m in [(0x4F,SHIFT),(0x4C,),(0xDB,),(0x41,),(0x20,),(0xBA,),(0xDE,),(0x41,),(0x4F,),(0x20,),(0xDE,SHIFT),(0x45,),(0x51,ALTGR),(0x31,SHIFT)]:
         toque(vk,*m)
+def ponto_na_tela(j,sel):
+    """O centro do elemento `sel` da janela pywebview `j`, em pixels da tela. Rola o elemento até o meio da vista antes de medir: dentro de um
+    popup que rola, o centro de um campo escondido cairia na janela de trás. Use com SetCursorPos dentro de `pixels_fisicos()`."""
+    x,y=j.evaluate_js(f'(()=>{{const e=document.querySelector({json.dumps(sel)});e.scrollIntoView({{block:"center"}});const r=e.getBoundingClientRect();return [(r.left+r.width/2)*devicePixelRatio,(r.top+r.height/2)*devicePixelRatio]}})()')
+    p=w.POINT(round(x),round(y)); u.ClientToScreen(j.native.Handle.ToInt32(),ctypes.byref(p)); return p.x,p.y
 def sair():
     """O "Sair" do ícone: fechar a janela só a esconde. O app precisa rodar com alter_sys=True."""
     sys.modules['__main__'].sair()

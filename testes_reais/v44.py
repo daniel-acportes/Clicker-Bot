@@ -36,15 +36,8 @@ def arrastar(a, b, passos=15):
     time.sleep(.15); mouse(ESQUERDO_SOBE); time.sleep(.6)
 def alca(j): return j.native.Handle.ToInt32()
 def visivel(j): return bool(lib.u.IsWindowVisible(alca(j)))
-def tela(j, x, y):
-    """Um ponto da página (px CSS) na tela."""
-    escala = j.evaluate_js('devicePixelRatio'); p = lib.w.POINT(round(x * escala), round(y * escala))
-    lib.u.ClientToScreen(alca(j), ctypes.byref(p)); return p.x, p.y
-def centro_de(j, sel):
-    r = j.evaluate_js(f'(()=>{{const e=document.querySelector({json.dumps(sel)});e.scrollIntoView({{block:"center"}});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]}})()')
-    return tela(j, *r)
 def clicar(j, sel, pausa=.8, botao=(ESQUERDO_DESCE, ESQUERDO_SOBE)):
-    cursor(*centro_de(j, sel)); time.sleep(.2); mouse(botao[0]); mouse(botao[1]); time.sleep(pausa)
+    cursor(*lib.ponto_na_tela(j, sel)); time.sleep(.2); mouse(botao[0]); mouse(botao[1]); time.sleep(pausa)
 def trocar(j, sel, vk):
     """Clica no campo, seleciona tudo e digita o algarismo."""
     clicar(j, sel, .3); lib.toque(A, lib.CTRL); lib.toque(vk); time.sleep(.3)

@@ -65,7 +65,7 @@ function criarExecucao(e, i) {
 }
 
 /* a chave das fotos */
-const chaveDasFotos = $(".painel-fotos input");
+const chaveDasFotos = $("#chave-das-fotos");
 
 function mostrarFotosLigadas(ligadas) {
   chaveDasFotos.checked = ligadas;

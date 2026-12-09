@@ -27,7 +27,7 @@ async function abrirEditor(nome = null) {
 $("#novo-fluxo").onclick = () => abrirEditor();
 
 /* a pausa ao fim de cada bloco */
-const campoDaPausa = $(".painel-pausa input");
+const campoDaPausa = $("#pausa-entre-blocos");
 let pausaSalva = null;
 
 function mostrarPausa(segundos) {

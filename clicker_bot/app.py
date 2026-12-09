@@ -203,6 +203,11 @@ def conferir_fluxo(dados, nome):
         and recusa_dos_usos(blocos, variaveis) is None
     ):
         raise ValueError(f"fluxo inválido: {nome}")
+    return dados_do_fluxo(repeticao, blocos, tempo, resolucao, variaveis)
+
+
+def dados_do_fluxo(repeticao, blocos, tempo=None, resolucao=None, variaveis=None):
+    """O fluxo como ele é gravado: `tempo`, `resolucao` e `variaveis` só existem quando têm valor."""
     return {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {}) | com_variaveis(variaveis)
 
 
@@ -414,10 +419,9 @@ def atualizar_valores(blocos, nome, variaveis, renomeadas, dentro=(), renomeados
                 b = por_dia(b, "lacos", renomeados or {}, lambda v: motivo_dos_lacos(v, dentro))
             if "imagens" in b:
                 b = por_dia(b, "imagens", renomeados or {}, motivo_da_condicao_nova)
-            return b
-        return b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
+        return b
 
-    return [um(b) for b in blocos], perdeu
+    return mapear(blocos, um), perdeu
 
 
 LACOS = ("repetir", "repetir_ate")
@@ -440,6 +444,13 @@ def com_caminhos(blocos, caminho=()):
         yield aqui, b
         for f in FILAS:
             yield from com_caminhos(b.get(f, ()), [*aqui, f])
+
+
+def mapear(blocos, mudar):
+    """A fila com `mudar` aplicado a cada bloco, em qualquer profundidade; `mudar` recebe o bloco com as filas de dentro já mudadas
+    e devolve o bloco novo, ou None para tirá-lo. Toda transformação da fila passa por aqui, e toda leitura por `com_caminhos`."""
+    novos = (mudar(b | {f: mapear(b[f], mudar) for f in FILAS if f in b}) for b in blocos)
+    return [b for b in novos if b is not None]
 
 
 def recusa_dos_editaveis(blocos):
@@ -468,7 +479,7 @@ def motivo_dos_lacos(lacos, blocos):
             return f"{nome}: o fluxo não tem esse laço editável."
         if laco["tipo"] == "repetir":
             if campos.keys() != {"vezes"} or not vezes_validas(campos["vezes"]):
-                return f"{nome}: Repetir vai de 1 a 999 vezes."
+                return f"{nome}: {MOTIVO_DAS_VEZES}"
         elif campos.keys() != laco["limite"].keys() or not limite_valido(campos):
             tipo = next(iter(laco["limite"]))
             return f"{nome}: o limite vai de 1 a {LIMITES_DO_LACO[tipo]} {tipo}."
@@ -479,11 +490,10 @@ def com_lacos_proprios(blocos, lacos):
     por_nome = {n.casefold(): c for n, c in lacos.items()}
 
     def um(b):
-        b = b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
         proprio = por_nome.get(b["editavel"].casefold()) if b["tipo"] in LACOS and "editavel" in b else None
         return b if not proprio else b | (proprio if b["tipo"] == "repetir" else {"limite": proprio})
 
-    return [um(b) for b in blocos]
+    return mapear(blocos, um)
 
 
 CAMPOS_DA_CONDICAO = {"x", "y", "largura", "altura", "referencia"}  # o que o valor próprio de uma condição pode trocar
@@ -517,10 +527,9 @@ def com_condicoes_proprias(blocos, condicoes, imagens=None):
         return c | proprio | ({"arquivo": str(imagens / proprio["referencia"])} if "referencia" in proprio and imagens else {}) if proprio else c
 
     def um(b):
-        b = b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
         return b | {"condicoes": [condicao(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else b
 
-    return [um(b) for b in blocos]
+    return mapear(blocos, um)
 
 
 def com_valores_proprios(variaveis, valores):
@@ -578,10 +587,9 @@ def proximo_valor(v, atual):
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
 
 
-def usos_de_variaveis(blocos, caminho=()):
+def usos_de_variaveis(blocos):
     """Cada uso de variável nos blocos, em qualquer profundidade: (caminho do bloco, bloco, nome, o que usa)."""
-    for i, b in enumerate(blocos):
-        aqui = [*caminho, i]
+    for aqui, b in com_caminhos(blocos):
         if b["tipo"] == "texto":
             yield from ((aqui, b, nome, "Digitar texto") for nome in USO_DE_VARIAVEL.findall(b["texto"]))
         elif b["tipo"] == "print":
@@ -592,8 +600,6 @@ def usos_de_variaveis(blocos, caminho=()):
             if c["tipo"] == "variavel":
                 rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
                 yield from ((aqui, b, nome, rotulo) for nome in (c["variavel"], c.get("outra")) if nome)
-        for f in FILAS:
-            yield from usos_de_variaveis(b.get(f, ()), [*aqui, f])
 
 
 def motivo_da_comparacao(c, por_nome):
@@ -645,9 +651,9 @@ def trocar_variavel(blocos, nome, novo):
             b = b | {"variavel": novo}
         if "condicoes" in b:
             b = b | {"condicoes": [c | {k: novo for k in ("variavel", "outra") if mesmo(c.get(k))} if c["tipo"] == "variavel" else c for c in b["condicoes"]]}
-        return b | {f: trocar_variavel(b[f], nome, novo) for f in FILAS if f in b}
+        return b
 
-    return [um(b) for b in blocos]
+    return mapear(blocos, um)
 
 
 # tipo da ação -> (confere os campos que sobram sem o "tipo", o que dizer quando está incompleta)
@@ -863,8 +869,13 @@ def limite_valido(limite):
     )
 
 
+MAX_VEZES = 999  # o que "Repetir" aceita
+MOTIVO_DAS_VEZES = f"Repetir vai de 1 a {MAX_VEZES} vezes."
+MOTIVO_DO_LIMITE = f'O limite do "Repetir até" vai de 1 a {LIMITES_DO_LACO["voltas"]} voltas ou de 1 a {LIMITES_DO_LACO["segundos"]} segundos.'
+
+
 def vezes_validas(vezes):
-    return type(vezes) is int and 1 <= vezes <= 999
+    return type(vezes) is int and 1 <= vezes <= MAX_VEZES
 
 
 def fila_valida(fila):
@@ -900,19 +911,12 @@ def bloco_valido(bloco):
 
 def arredondar(blocos):
     """A fila com a velocidade das gravações, em qualquer profundidade, em passos de 0,1."""
-    return [
-        b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b | {f: arredondar(b[f]) for f in FILAS if f in b}
-        for b in blocos
-    ]
+    return mapear(blocos, lambda b: b | {"velocidade": round(b["velocidade"], 1)} if b["tipo"] == "gravacao" else b)
 
 
 def blocos_de(blocos, *tipos):
     """Os blocos de um dos `tipos` da fila, em qualquer profundidade, na ordem do fluxo."""
-    for bloco in blocos:
-        if bloco["tipo"] in tipos:
-            yield bloco
-        for fila in FILAS:
-            yield from blocos_de(bloco.get(fila, ()), *tipos)
+    return (b for _, b in com_caminhos(blocos) if b["tipo"] in tipos)
 
 
 def gravacoes_de(blocos):
@@ -933,17 +937,13 @@ def com_ponto_de(blocos):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
-def recusa_dos_temporarios(blocos, caminho=(), tirados=None):
+def recusa_dos_temporarios(blocos):
     """A condição que compara com um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} da primeira, ou None."""
-    tirados = {b["temporario"] for b in blocos_de(blocos, "print") if "temporario" in b} if tirados is None else tirados
-    for i, b in enumerate(blocos):
-        aqui = [*caminho, i]
+    tirados = {b["temporario"] for b in blocos_de(blocos, "print") if "temporario" in b}
+    for caminho, b in com_caminhos(blocos):
         for c in b.get("condicoes", ()):
             if c["tipo"] == "imagem" and c.get("temporario", "") not in tirados | {""}:
-                return {"motivo": f'Nenhuma ação "Print temporário" do fluxo tira o print temporário {c["temporario"]}.', "caminho": aqui}
-        for f in FILAS:
-            if recusa := recusa_dos_temporarios(b.get(f, ()), [*aqui, f], tirados):
-                return recusa
+                return {"motivo": f'Nenhuma ação "Print temporário" do fluxo tira o print temporário {c["temporario"]}.', "caminho": caminho}
     return None
 
 
@@ -996,11 +996,7 @@ def caminho_do_ciclo(grafo, nome):
 def trocar_gravacao(blocos, nome, novo, tipo="gravacao"):
     """A fila com os blocos de `tipo` (gravação ou fluxo) `nome` passados a `novo` (None: tirados), em qualquer profundidade."""
     é = lambda b: b["tipo"] == tipo and b["nome"].casefold() == nome.casefold()  # noqa: E731
-    return [
-        b | {"nome": novo} if é(b) else b | {f: trocar_gravacao(b[f], nome, novo, tipo) for f in FILAS if f in b}
-        for b in blocos
-        if novo or not é(b)
-    ]
+    return mapear(blocos, lambda b: (b | {"nome": novo} if novo else None) if é(b) else b)
 
 
 def com_dados(blocos, lidas, resolucao=None, imagens=None):
@@ -1011,13 +1007,16 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
             return c
         return c | {"resolucao": resolucao} | ({"arquivo": str(imagens / c["referencia"])} if "referencia" in c else {})
 
-    return [
-        b | {"dados": lidas[b["nome"]]} if b["tipo"] == "gravacao"
-        else b | {"resolucao": resolucao} if b["tipo"] == "clique" or b["tipo"] == "print" and "temporario" in b and resolucao
-        else ponto(b) if b["tipo"] == "clicar_em"
-        else b | {f: com_dados(b[f], lidas, resolucao, imagens) for f in FILAS if f in b} | ({"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else {})
-        for b in blocos
-    ]
+    def um(b):
+        if b["tipo"] == "gravacao":
+            return b | {"dados": lidas[b["nome"]]}
+        if b["tipo"] == "clique" or b["tipo"] == "print" and "temporario" in b and resolucao:
+            return b | {"resolucao": resolucao}
+        if b["tipo"] == "clicar_em":
+            return ponto(b)
+        return b | {"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else b
+
+    return mapear(blocos, um)
 
 
 def item_com_nome(item):
@@ -1845,7 +1844,7 @@ class App:
             except ERROS_DE_LEITURA:
                 return "Não foi possível ler o fluxo selecionado."
             try:
-                escrever_json(arquivo, {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": dados["blocos"]} | com_tempo(tempo) | ({"resolucao": dados["resolucao"]} if "resolucao" in dados else {}) | com_variaveis(dados.get("variaveis")))
+                escrever_json(arquivo, dados_do_fluxo(repeticao, dados["blocos"], tempo, dados.get("resolucao"), dados.get("variaveis")))
             except OSError:
                 return "Não foi possível salvar a repetição."
 
@@ -2227,11 +2226,11 @@ class App:
             if motivo := motivo_da_decisao(bloco, "repetição"):
                 return {"motivo": motivo, "caminho": aqui}
             if not limite_valido(bloco["limite"]):
-                return {"motivo": "O limite do \"Repetir até\" vai de 1 a 99999 voltas ou de 1 a 86400 segundos.", "caminho": aqui}
+                return {"motivo": MOTIVO_DO_LIMITE, "caminho": aqui}
             if any(not self._referencia(r) for r in referencias_de([bloco])):
                 return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
         elif not vezes_validas(bloco["vezes"]):
-            return {"motivo": "Repetir vai de 1 a 999 vezes.", "caminho": aqui}
+            return {"motivo": MOTIVO_DAS_VEZES, "caminho": aqui}
         if not bloco["blocos"] and not ate:  # o "Repetir até" vazio é o jeito de esperar algo aparecer
             return {"motivo": "Coloque ao menos um bloco dentro do laço.", "caminho": aqui}
         return self._recusar_blocos(bloco["blocos"], [*aqui, "blocos"])
@@ -2269,7 +2268,7 @@ class App:
                     antigo_lido = ler_fluxo(antigo)
                     repeticao, tempo, blocos_antes = antigo_lido["repeticao"], antigo_lido.get("tempo"), antigo_lido["blocos"]
             blocos = arredondar(blocos)
-            dados = {"versao": VERSAO_DO_FLUXO, "repeticao": repeticao, "blocos": blocos} | com_tempo(tempo) | ({"resolucao": resolucao} if resolucao else {}) | com_variaveis(variaveis)
+            dados = dados_do_fluxo(repeticao, blocos, tempo, resolucao, variaveis)
             destino = self._fluxos / f"{nome}.json"
             if original is None:
                 try:

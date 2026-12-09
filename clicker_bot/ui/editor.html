@@ -136,7 +136,7 @@
     </div>
     <div data-tipo="repetir" hidden>
       <label class="rotulo-campo" for="vezes">Vezes</label>
-      <input type="number" id="vezes" class="campo" min="1" max="999" step="1" inputmode="numeric">
+      <input type="number" id="vezes" class="campo" min="1" step="1" inputmode="numeric">
       <p class="dica">Os blocos de dentro rodam essa quantidade de vezes, de 1 a 999.</p>
     </div>
     <div data-tipo="repetir_ate" hidden>
@@ -358,6 +358,13 @@
   <ul id="sugestoes" role="listbox" aria-label="Variáveis do fluxo"></ul>
   <script src="base.js"></script>
   <script src="aparencia.js"></script>
+  <!-- o editor em pedaços, nesta ordem: os outros usam ao carregar as constantes e o estado do editor.js, e o editor_comandos.js, por último, começa o editor -->
   <script src="editor.js"></script>
+  <script src="editor_campos.js"></script>
+  <script src="editor_variaveis.js"></script>
+  <script src="editor_valores_proprios.js"></script>
+  <script src="editor_marcar.js"></script>
+  <script src="editor_quadro.js"></script>
+  <script src="editor_comandos.js"></script>
 </body>
 </html>

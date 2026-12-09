@@ -503,14 +503,15 @@ def motivo_das_condicoes(condicoes, blocos):
             return f"{nome}: marque a área e tire o print de referência."
 
 
-def com_condicoes_proprias(blocos, condicoes, imagens):
+def com_condicoes_proprias(blocos, condicoes, imagens=None):
     """A fila do fluxo de dentro (já de `com_dados`) com a área e a referência das condições editáveis trocadas pelos valores próprios do bloco
-    (só desta fila); a referência própria vem da pasta `imagens` do fluxo de fora. A resolução continua a do fluxo de dentro."""
+    (só desta fila); a referência própria vem da pasta `imagens` do fluxo de fora. A resolução continua a do fluxo de dentro.
+    Sem `imagens` (o ajuste rápido, que muda o próprio fluxo), a referência fica só pelo nome, como no arquivo."""
     por_nome = {n.casefold(): c for n, c in condicoes.items()}
 
     def condicao(c):
         proprio = por_nome.get(c["editavel"].casefold()) if "editavel" in c else None
-        return c | proprio | ({"arquivo": str(imagens / proprio["referencia"])} if "referencia" in proprio else {}) if proprio else c
+        return c | proprio | ({"arquivo": str(imagens / proprio["referencia"])} if "referencia" in proprio and imagens else {}) if proprio else c
 
     def um(b):
         b = b | {f: [um(x) for x in b[f]] for f in FILAS if f in b}
@@ -1351,6 +1352,7 @@ class App:
                     | dados_de.get(arquivo.stem.casefold(), SEM_DADOS["fluxo"])
                     | (fluxo := ler_fluxo(arquivo))
                     | {"gravacoes": [{k: g[k] for k in ("nome", "velocidade", "ciclos")} for g in gravacoes_de(fluxo["blocos"])], "fluxos": usos_de_fluxos(fluxo["blocos"])}
+                    | {"ajustavel": any(v.get("editavel") for v in fluxo.get("variaveis", [])) or bool(lacos_editaveis(fluxo["blocos"]) or condicoes_editaveis(fluxo["blocos"]))}
                 )
             except ERROS_DE_LEITURA:
                 danificados.append(arquivo.stem)
@@ -2060,6 +2062,29 @@ class App:
 
         return [{"nome": c["editavel"], "modo": c.get("modo", "igual"), "resolucao": lido.get("resolucao"), "miniatura": miniatura(c["referencia"])}
                 | {k: c[k] for k in ("x", "y", "largura", "altura", "semelhanca")} for c in condicoes_editaveis(lido["blocos"]).values()]
+
+    def salvar_ajuste(self, nome, valores, lacos, imagens=None):
+        """O ajuste rápido (ADR 0009): muda as variáveis, laços e condições editáveis do próprio fluxo `nome`, nas formas dos valores próprios
+        ({variável: campos}, {laço: número}, {condição: área e referência}), e salva como o editor. Devolve o motivo, se for recusado."""
+        imagens = {} if imagens is None else imagens
+        if not all(type(x) is dict and all(type(n) is str and type(c) is dict for n, c in x.items()) for x in (valores, lacos, imagens)):
+            return "O ajuste não está no formato esperado."
+        with self._trava:
+            if self._em_edicao("fluxo", nome):
+                return "Feche o editor antes de ajustar este fluxo."
+            arquivo = self._arquivo(nome, self._fluxos)
+            if not arquivo or not arquivo.is_file():
+                return "Esse fluxo não existe mais."
+            try:
+                lido = ler_fluxo(arquivo)
+            except ERROS_DE_LEITURA:
+                return "Não foi possível ler o fluxo."
+        variaveis, blocos = lido.get("variaveis", []), lido["blocos"]
+        if motivo := motivo_dos_valores(valores, variaveis) or motivo_dos_lacos(lacos, blocos) or motivo_das_condicoes(imagens, blocos):
+            return motivo
+        blocos = com_condicoes_proprias(com_lacos_proprios(blocos, lacos), imagens)
+        motivo = self._salvar_fluxo(arquivo.stem, blocos, arquivo.stem, None, lido.get("resolucao"), com_valores_proprios(variaveis, valores), {}, {})
+        return motivo["motivo"] if isinstance(motivo, dict) else motivo
 
     def motivo_da_variavel(self, variavel, outras):
         """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""

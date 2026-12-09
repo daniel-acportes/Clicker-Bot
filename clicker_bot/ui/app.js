@@ -238,7 +238,7 @@ $("#excluir form").onsubmit = async (evento) => {
 
 const ACOES = {
   gravacao: { editar: editarGravacao, excluir },
-  fluxo: { editar: abrirEditor, excluir: (nome) => excluir(nome, "fluxo") },
+  fluxo: { editar: abrirEditor, ajustar: abrirAjuste, excluir: (nome) => excluir(nome, "fluxo") },
 };
 
 /** O usuário clicou no aviso do Windows: mostra o que vai rodar e deixa não rodar aquela ocorrência. */

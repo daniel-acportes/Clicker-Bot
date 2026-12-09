@@ -610,11 +610,32 @@
     </form>
   </dialog>
 
+  <dialog id="ajuste" aria-labelledby="titulo-ajuste">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">tune</span>
+        <h2 id="titulo-ajuste">Ajuste rápido</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p class="dica nome-ajuste"></p>
+      <nav class="trilha" aria-label="Itens editáveis"></nav>
+      <div class="secoes-ajuste"></div>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Salvar</button>
+      </footer>
+    </form>
+  </dialog>
+
   <div id="menu" role="menu" aria-label="Ações da gravação" popover="manual">
     <button type="button" role="menuitem" class="acao" data-acao="editar" style="--i: 0">
       <span class="icone" aria-hidden="true">edit</span><span class="titulo">Editar gravação</span>
     </button>
-    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 1">
+    <button type="button" role="menuitem" class="acao" data-acao="ajustar" style="--i: 1" hidden>
+      <span class="icone" aria-hidden="true">tune</span><span class="titulo">Ajuste rápido</span>
+    </button>
+    <button type="button" role="menuitem" class="acao destrutiva" data-acao="excluir" style="--i: 2">
       <span class="icone" aria-hidden="true">delete</span><span class="titulo">Excluir gravação</span>
     </button>
   </div>

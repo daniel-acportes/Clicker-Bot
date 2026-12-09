@@ -183,6 +183,10 @@ EDITAVEIS = [
     {"tipo": "decisao", "juncao": "e", "entao": [], "senao": [],
      "condicoes": [{"tipo": "imagem", "x": 60, "y": 50, "largura": 200, "altura": 120, "referencia": REFERENCIA, "semelhanca": 95, "negar": False, "editavel": "botao_salvar"}]},
 ]
+AJUSTE = lambda pagina: (  # noqa: E731
+    pagina.locator('#lista-fluxos .gravacao[data-nome="Conferir estoque"] .selecionar').click(button="right"),
+    pagina.get_by_role("menuitem", name="Ajuste rápido").click(),
+)
 COM_EDITAVEIS = lambda pagina: pagina.evaluate(  # noqa: E731
     f"""() => {{ estado.blocos.splice(1, 0, comId({{ tipo: "fluxo", nome: "Conferir estoque", lacos: {{ tentativas: {{ vezes: 5 }} }},
         imagens: {{ botao_salvar: {{ x: 300, y: 220, largura: 200, altura: 120, referencia: "{REFERENCIA}" }} }} }}));
@@ -326,10 +330,14 @@ TELAS = {
     "exportar-erro": ["#abrir-exportar", ("#exportar input[name=nome]", "Rotinas"), "#exportar .principal"],
     "importar-aviso": [lambda pagina: pagina.evaluate("() => { perguntarImportacao([{ tipo: 'gravacao', nome: 'Relatório' }, { tipo: 'fluxo', nome: 'Fechamento do dia' }]); }")],
     "historico-apagar": [HISTORICO, "#apagar-historico"],
+    # com "Conferir estoque" de variáveis, laços e condição editáveis (ver `test_captura`): o popup e, rolado, o fim dele
+    "ajuste-rapido": [FLUXOS, AJUSTE],
+    "ajuste-rapido-fim": [FLUXOS, AJUSTE, "#ajuste .trilha-rolagem button >> nth=-1"],
 }
 TELAS |= EDITOR_TELAS | MARCAR
 # Cada janela (<dialog>) do index.html e do editor.html e a tela acima que a mostra.
 JANELAS = {
+    "ajuste": "ajuste-rapido",
     "atualizacao": "atualizar",
     "nomear": "nomear",
     "ajustes": "executar",
@@ -426,6 +434,9 @@ def test_captura(abrir_parado, abrir_editor, abrir_marcar, criar, criar_fluxo, c
     for nome in ("Abrir planilha", "Baixar notas", "Relatório", *(["Backup"] if tela in COM_PARTICOES else [])):
         criar(nome)
     criar_fluxo("Fechamento do dia", ["Abrir planilha", "Relatório"])
+    if tela.startswith("ajuste-rapido"):
+        laco = {"tipo": "repetir_ate", "condicoes": [{"tipo": "app", "app": "notepad.exe", "negar": False}], "juncao": "e", "limite": {"segundos": 30}, "editavel": "espera_maxima", "blocos": []}
+        assert salvar(app, "Conferir estoque", [{"tipo": "texto", "texto": "{cliente} {quantidade}"}, EDITAVEIS[0], laco], variaveis=VALORES) is None
     if tela.startswith("fluxos-"):
         criar_fluxo("Abertura", ["Abrir planilha"])
         criar_fluxo("Conferir estoque", ["Relatório"])

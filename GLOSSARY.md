@@ -73,6 +73,12 @@ Um laço, com nome, cujo número de vezes ou de limite um fluxo de fora pode tro
 O valor que um fluxo de fora dá a uma variável, condição ou laço editável de um fluxo de dentro. Vale só quando esse bloco roda; o fluxo de dentro, aberto ou executado sozinho, continua com o valor dele.
 _Avoid_: Sobrescrita, override, herança
 
+**Ajuste rápido**:
+O popup da engrenagem de um fluxo que muda, sem abrir o editor, os valores das variáveis, condições e laços editáveis dele. Muda o próprio fluxo, como o editor; não cria valor próprio.
+
+**Pausa entre blocos**:
+O tempo que todo fluxo espera ao fim de cada ação ou gravação, igual para todos os fluxos (padrão 1 s; 0 desliga). Não soma ao bloco "Esperar" nem ao fim de decisões, laços e fluxos de dentro.
+
 **Seleção**:
 Os blocos do editor, ou os itens de uma lista, marcados juntos para mover ou excluir de uma vez.
 _Avoid_: Grupo (soa como partição)

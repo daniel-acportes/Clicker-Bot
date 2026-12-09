@@ -22,7 +22,8 @@ def escolher(arquivos):
             if arquivo.name in DAS_TRES_JANELAS:
                 escolhidos |= telas
             else:  # sem testes com o nome dele (index.html, comum.js, style.css...), toda a janela principal o usa
-                escolhidos |= set(TESTES.glob(f"test_tela_{arquivo.stem}*.py")) or {t for t in telas if not t.name.startswith(("test_tela_editor", "test_tela_marcar"))}
+                tela = "editor" if arquivo.stem.startswith("editor_") else arquivo.stem  # os editor_*.js são pedaços de um script só
+                escolhidos |= set(TESTES.glob(f"test_tela_{tela}*.py")) or {t for t in telas if not t.name.startswith(("test_tela_editor", "test_tela_marcar"))}
         if arquivo.parent == TESTES:  # capturas.py: test_capturas.py
             escolhidos.add(TESTES / f"test_{arquivo.name.removeprefix('test_')}")
     return sorted(t for t in escolhidos if t.exists())

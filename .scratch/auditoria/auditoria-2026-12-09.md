@@ -20,7 +20,7 @@ Feita na `main` em a726ae0, com a v4.2–v4.4 já juntas. Leia antes de adiciona
 - **Correção:** ao ligar, apague também o valor `Clicker-Bot` em `StartupApproved\Run`, dentro de `suppress(FileNotFoundError)`. Ao desligar, envolva o `DeleteValue` no mesmo `suppress`. São umas 4 linhas.
 - **Se não corrigir:** quem já usou o Gerenciador de Tarefas acha que o app abre com o Windows, e ele não abre.
 
-### 3. A classe `App` faz trabalho demais (`clicker_bot/app.py:1182-3568`)
+### ~~3. A classe `App` faz trabalho demais (`clicker_bot/app.py:1182-3568`)~~ (feito: gargalos/issues/02)
 - **O que é:** uma classe só, com uns 2.400 linhas e cerca de 40 campos, cuida de gravar, executar, editar, importar e exportar, organizar partições e agendar.
 - **Problema:** para mexer nos agendamentos é preciso entender campos e uma trava que a execução e o editor também usam. Exemplo: `_impedimento` lê `_marcando`, `_etapas`, `_execucao` e `_sem_nome`. Esse é o tipo de lugar onde um ajuste num canto quebra outro.
 - **Correção:** mova a máquina de estados dos agendamentos (`_esperas`, `_motivos`, `_avisados`, `conferir_agendamentos`, `_avisar*`, `_tratar` e `_esquecer`, uns 230 linhas) para `agendamentos.py`, que já guarda as regras puras deles. A `App` passaria só o `_impedimento` e o `_iniciar`. Não é urgente: faça na próxima vez que mexer em agendamentos.
@@ -28,7 +28,7 @@ Feita na `main` em a726ae0, com a v4.2–v4.4 já juntas. Leia antes de adiciona
 
 ## Nice to have
 
-### 4. Agendamento na hora pulada do horário de verão não roda e culpa o PC desligado (`clicker_bot/app.py:2946-2947`)
+### ~~4. Agendamento na hora pulada do horário de verão não roda e culpa o PC desligado (`clicker_bot/app.py:2946-2947`)~~ (documentado com `shortcut:`: gargalos/issues/02)
 - **O que é:** as horas são locais e sem fuso (de propósito), e um atrasado só roda se o atraso for de até 10 minutos.
 - **Problema:** num país com horário de verão (Portugal, por exemplo), um agendamento numa hora que não existe naquele dia só é visto quando o relógio já pulou além dela. O atraso passa de 10 minutos, e o aviso diz "o PC ou o app estava desligado". No Brasil, sem horário de verão desde 2019, nada disso acontece.
 - **Correção:** basta documentar a limitação com um `shortcut:` em `agendamentos.JANELA`. Se aparecer usuário fora do Brasil, trate o pulo do relógio.

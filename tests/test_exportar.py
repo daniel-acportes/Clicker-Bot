@@ -125,6 +125,6 @@ def test_o_caminho_sem_a_extensao_ganha_clicker(app, criar, escolha, tmp_path):
 def test_o_filtro_da_janela_de_arquivo_e_aceito_pelo_pywebview():
     from webview.util import parse_file_type
 
-    from clicker_bot.app import FILTRO
+    from clicker_bot.regras import FILTRO
 
     assert parse_file_type(FILTRO)[1] == "*.clicker"

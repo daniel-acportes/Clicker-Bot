@@ -131,9 +131,11 @@ def test_delete_exclui_e_voltar_nao_exclui_nada(pagina, app):
     pagina.keyboard.press("Delete")
     expect(pagina.locator("#excluir")).to_be_visible()
     pagina.locator("#excluir .cancelar").click()
+    expect(pagina.locator("#excluir")).to_be_hidden()  # o Delete com o modal ainda saindo não chega à lista
     assert len(app.listar()["gravacoes"]) == 4
     assert marcados(pagina) == ["b", "c"]
     pagina.keyboard.press("Delete")
+    expect(pagina.locator("#excluir")).to_be_visible()
     pagina.locator("#excluir .principal").click()
     expect(pagina.locator("#lista .gravacao .nome")).to_have_text(["a", "d"])
 

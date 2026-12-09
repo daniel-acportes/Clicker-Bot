@@ -31,6 +31,13 @@ def test_o_que_toda_a_janela_principal_usa_roda_todas_as_telas_dela(arquivo):
     assert not any(n.startswith(("test_tela_editor", "test_tela_marcar")) for n in telas)
 
 
+@pytest.mark.parametrize("arquivo", ["editor_quadro.js", "editor_variaveis.js"])
+def test_um_pedaco_do_editor_roda_todas_as_telas_do_editor(arquivo):
+    telas = {n for n in nomes(f"clicker_bot/ui/{arquivo}") if n.startswith("test_tela")}
+    assert {"test_tela_editor.py", "test_tela_editor_variaveis.py", "test_tela_editor_selecao.py"} <= telas
+    assert all(n.startswith("test_tela_editor") for n in telas)
+
+
 @pytest.mark.parametrize("arquivo", ["base.js", "aparencia.js", "tokens.css"])
 def test_o_que_as_tres_janelas_usam_roda_todas_as_telas(arquivo):
     telas = {n for n in nomes(f"clicker_bot/ui/{arquivo}") if n.startswith("test_tela")}

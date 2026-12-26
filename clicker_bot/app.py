@@ -543,6 +543,8 @@ class App:
             return None, rotulo + "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
         if next(blocos_de(fluxo["blocos"], "ai"), None) and not self._modelo_em_uso():
             return None, rotulo + "Nenhum modelo do bloco AI foi baixado. Baixe um na aba Inteligência artificial."
+        if recusa := recusa_dos_usos(fluxo["blocos"], fluxo.get("variaveis", [])):
+            return None, rotulo + recusa["motivo"]
         for dentro in usos_de_fluxos(fluxo["blocos"]):
             if dentro.casefold() in (n.casefold() for n in pilha):
                 return None, rotulo + f"Um fluxo não pode conter a si mesmo: {' › '.join([*pilha, dentro])}."

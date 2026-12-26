@@ -188,7 +188,7 @@ def conferir_fluxo(dados, nome):
         and (resolucao is None or resolucao_valida(resolucao))
         and (resolucao is not None or not tem_pontos(blocos))  # os pontos só valem na resolução em que foram marcados
         and motivo_das_variaveis(variaveis) is None
-        and recusa_dos_usos(blocos, variaveis) is None
+        and recusa_dos_usos(blocos, variaveis, lendo=True) is None
     ):
         raise ValueError(f"fluxo inválido: {nome}")
     return dados_do_fluxo(repeticao, blocos, tempo, resolucao, variaveis)
@@ -647,7 +647,7 @@ def motivo_do_calculo(bloco, por_nome):
     destino = por_nome.get(str(bloco["variavel"]).casefold())
     if destino and (destino["regra"] != "fixo" or destino["tipo"] not in NUMERICOS):
         return f"Calcular: só uma variável numérica de regra fixa recebe o resultado, e {destino['nome']} não é."
-    if (da_ai := por_nome.get(str(bloco.get("da_ai")).casefold())) and da_ai["tipo"] != "string":
+    if (da_ai := por_nome.get((bloco.get("da_ai") or "").casefold())) and da_ai["tipo"] != "string":
         return f"Calcular: a conta da AI fica numa variável de texto, e {da_ai['nome']} não é."
     for nome in USO_DE_VARIAVEL.findall(bloco.get("conta", "")):
         v = por_nome.get(nome.casefold())
@@ -657,7 +657,7 @@ def motivo_do_calculo(bloco, por_nome):
 
 def motivo_das_variaveis_da_ai(bloco, por_nome):
     """Por que o bloco AI não pode ler ou preencher as variáveis que escolheu, ou None (a que não existe e os arrays são ditos à parte)."""
-    lida = por_nome.get(str(bloco["ler"]).casefold())
+    lida = por_nome.get((bloco["ler"] or "").casefold())
     if lida and lida["tipo"] != "string":
         return f"AI: ela só lê uma variável de texto, e {lida['nome']} não é."
     for r in bloco["resposta"]:
@@ -673,12 +673,15 @@ def motivo_das_variaveis_da_ai(bloco, por_nome):
                 f"AI: {v['nome']} precisa ser uma variável de texto para receber {'a letra ou o número' if r['recebe'] == 'rotulo' else 'o texto'} da opção.")
 
 
-def recusa_dos_usos(blocos, variaveis):
-    """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None."""
+def recusa_dos_usos(blocos, variaveis, lendo=False):
+    """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None. Ao ler o arquivo (`lendo`), os
+    do "Clicar em" passam, porque antes da v5.1 as chaves eram texto comum: o fluxo abre para ser corrigido, e salvar e executar o recusam."""
     por_nome = {v["nome"].casefold(): v for v in variaveis}
     for caminho, b, nome, _ in usos_de_variaveis(blocos):
+        if lendo and b["tipo"] == "clicar_em":
+            continue
         if nome.casefold() not in por_nome:
-            ou = " Se o texto procurado é esse mesmo, tire as chaves dele." if b["tipo"] == "clicar_em" else ""  # antes da v5.1 as chaves eram texto comum
+            ou = " Se o texto procurado é esse mesmo, tire as chaves dele." if b["tipo"] == "clicar_em" else ""
             return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.{ou}", "caminho": caminho}
         if por_nome[nome.casefold()]["regra"] in ARRAYS:
             return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}

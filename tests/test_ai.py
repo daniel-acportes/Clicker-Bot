@@ -266,6 +266,8 @@ LETRAS = fixa("x", "1", "int") | {"formato": "auto"}
     (INT, ["1.33M", "1330000", "1,330,000"], "x", "sim 1330000"),
     (INT, "-7", "x", "sim -7"),
     (INT, "9,50", "x", "não 1"),
+    (INT, "2.500", "Tank: 2.500 L, price 3.75", "não 1"),  # o 3.75 diz que o ponto é decimal
+    (INT, "2.500", "Tanque: 2.500 L a 3,75", "sim 2500"),
     (INT, "2B", "x", "não 1"),
     (INT, "nove", "x", "não 1"),
     (INT, ["10", "10", "11"], "x", "não 1"),
@@ -294,6 +296,10 @@ LETRAS = fixa("x", "1", "int") | {"formato": "auto"}
     (HORA, "8h", "às 8h em ponto", "sim 08:00:00"),
     (HORA, "8:42 PM", "at 8:42 PM", "sim 20:42:00"),
     (HORA, "12:05 am", "12:05 AM", "sim 00:05:00"),
+    (HORA, "3 PM", "starts at 3 PM", "sim 15:00:00"),
+    (HORA, "12a.m.", "at 12a.m.", "sim 00:00:00"),
+    (HORA, "3", "starts at 3 PM", "não 00:00:00"),
+    (HORA, "13 PM", "at 13 PM", "não 00:00:00"),
     (HORA, "8:42", "at 8:42 PM", "não 00:00:00"),  # perdeu a parte que muda a hora
     (HORA, "08:42", "às 08:42:10", "não 00:00:00"),
     (HORA, "25:00", "25:00", "não 00:00:00"),

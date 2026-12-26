@@ -187,6 +187,19 @@ def test_variavel_que_nao_existe_e_recusada_dizendo_como_corrigir_e_chaves_solta
     assert no_centro(dispositivo) == {(25, 20)}
 
 
+def test_o_fluxo_antigo_com_chaves_no_texto_abre_e_so_nao_executa(app, dispositivo, notificadas):
+    app.abrir_editor()
+    assert not salvar(app, "f", [clicar("Enviar")])
+    arquivo = app._fluxos / "f.json"
+    arquivo.write_text(arquivo.read_text(encoding="utf-8").replace("Enviar", "{Enviar}"), encoding="utf-8")
+    assert not app.listar_fluxos()["danificados"] and app.abrir_editor("f") is None
+    app.fechar_editor()
+    app.selecionar_fluxo("f")
+    app.executar()
+    [motivo] = [n[1] for n in notificadas() if n[0] == "aviso"]
+    assert "Enviar não existe" in motivo and "tire as chaves" in motivo and cliques(dispositivo) == []
+
+
 def test_renomear_e_apagar_a_variavel_contam_o_clicar_em(app):
     blocos = [clicar("ok {n}"), clicar() | {"texto": None}]  # o segundo, ainda incompleto no editor
     assert app.renomear_variavel(blocos, "N", "m")[0]["texto"] == "ok {m}"

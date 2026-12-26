@@ -9,8 +9,8 @@ from clicker_bot.numeros import EXATO, ler_numero, ler_quantia, LETRAS, LIMITE_C
 CONTA = r"^[-0-9.+*/() ]{1,300}$"  # sem esta trava, o modelo escrevia até `faltam_dados = True`
 PALAVRAS = {"mil": 3, "mi": 6, "bi": 9, "tri": 12}  # valem com espaço; as letras, só coladas e com a maiúscula certa
 QUANTIA = re.compile(rf"(?<![\w.,])((?>\d[\d.,]*\d|\d))(?:({'|'.join(LETRAS)}|k)|\s?((?i:{'|'.join(PALAVRAS)})))?(?!\w|[-/.,]\d)")
-# `2x + 4`, `3 * y`, `x = 10`. O `2 x 4` é uma multiplicação, e o `3x sem juros` não é uma conta.
-INCOGNITA = re.compile(r"(?<![^\W\d_])[xyz]\s*[-+*/=^²³]|[-+*/=]\s*\d*[xyz](?!\w|\s*[\d(])", re.I)
+# `2x + 4`, `3 * y`, `x = 10`. O `2 x 4` é uma multiplicação, e o `3x sem juros` não é uma conta. O hífen de `X-burger` e de `raio-X` não é um sinal.
+INCOGNITA = re.compile(r"(?<![^\W\d_])[xyz]\s*(?:[+*/=^²³]|-(?![^\W\d_]{2}))|(?:[+*/=]|(?<![^\W\d_]{2})-)\s*\d*[xyz](?!\w|\s*[\d(])", re.I)
 
 
 def _quantias(texto):

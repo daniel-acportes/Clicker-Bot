@@ -17,7 +17,7 @@ DIA_ANTES = re.compile(r"(?P<d>\d{1,2})(?P<s>[/.-])(?P<m>\d{1,2})(?P=s)(?P<a>\d{
 ANO_ANTES = re.compile(r"(?P<a>\d{4})-(?P<m>\d\d)-(?P<d>\d\d)")
 POR_EXTENSO = re.compile(r"(?P<d>\d{1,2})[º°]?(?: de)? (?P<m>[a-zç]{3,})\.?(?: de|,)? (?P<a>\d{4})")
 MES_ANTES = re.compile(r"(?P<m>[a-z]{3,})\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?,? (?P<a>\d{4})")
-HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
+HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)|(?=[ap]\.?m)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
 
 
 def conferir_lido(b, lido):
@@ -46,11 +46,11 @@ def _numero(v, texto, lido):
     if not leituras:
         raise Duvida(f"{v['nome']}: {comeco_de(texto)} não é um número")
     valor = leituras[-1]
-    if len(leituras) > 1 and v["tipo"] != "int":  # `1.152`: num inteiro, o ponto só pode ser de milhar
+    if len(leituras) > 1:  # `1.152`: quem diz se o ponto é de milhar são os outros números do texto
         decimal = separador_decimal(lido)
-        if not decimal:
+        if not decimal and v["tipo"] != "int":  # num inteiro, sem outro sinal, ele é de milhar
             raise Duvida(f"{v['nome']}: em {comeco_de(texto)} não dá para saber se o separador é de milhar ou decimal")
-        valor = leituras[0] if decimal in texto else leituras[1]
+        valor = leituras[0] if decimal and decimal in texto else leituras[1]
     casas, limite = casas_de(v) if v["tipo"] == "double" else 0, LIMITE_DE_VARIAVEL if formato_de(v) == "numero" else LIMITE_COM_FORMATO
     with localcontext(EXATO):
         if abs(valor) > limite or valor != valor.quantize(Decimal(1).scaleb(-casas)):

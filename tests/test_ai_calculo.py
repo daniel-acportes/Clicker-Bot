@@ -31,8 +31,9 @@ def test_as_abreviacoes_ganham_o_valor_ao_lado(lido, explicado):
 
 
 @pytest.mark.parametrize("lido, tem", [
-    ("Calcule o valor de 2x + 4", True), ("3 * y", True), ("10 = 2x", True), ("2(x+1)", True), ("x² = 9", True),
+    ("Calcule o valor de 2x + 4", True), ("3 * y", True), ("10 = 2x", True), ("2(x+1)", True), ("x² = 9", True), ("x-y", True), ("5-x", True), ("x-3", True),
     ("Calcule 2 x 4 + 1", False), ("2x4+1", False), ("em 3x sem juros", False), ("max + 3", False), ("( x ) Pedro", False),
+    ("3 X-burgers a R$ 20", False), ("Um raio-X custa 80", False), ("raio-x: 80", False),
 ])
 def test_a_incognita_nao_se_confunde_com_a_multiplicacao(lido, tem):
     assert bool(INCOGNITA.search(lido)) is tem
@@ -153,6 +154,10 @@ def test_a_conta_vazia_ou_invalida_para_a_execucao(app, dispositivo, esperar_fim
     esperar_fim()
     [execucao] = app.historico()
     assert digitado(dispositivo) == "" and execucao["resultado"] == "erro" and trecho in execucao["motivo"]
+
+
+def test_uma_variavel_chamada_none_nao_se_confunde_com_a_falta_da_conta_da_ai(app):
+    assert not salvar(app, "f", [{"tipo": "calcular", "conta": "1 + 1", "variavel": "None"}], variaveis=[fixa("None", 1)])
 
 
 @pytest.mark.parametrize("b, trecho", [

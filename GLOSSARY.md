@@ -35,11 +35,11 @@ _Avoid_: Duração (é o tamanho de uma gravação), timer
 Um fluxograma de blocos montado no editor de fluxos e executado do primeiro ao último bloco, seguindo os ramos das decisões e as voltas dos laços. Pode conter outros fluxos, mas nunca a si mesmo, nem por outro fluxo.
 
 **Bloco**:
-Uma peça do fluxo: uma gravação, outro fluxo, uma ação, uma decisão, um laço ou um "próximo valor" de uma variável.
+Uma peça do fluxo: uma gravação, outro fluxo, uma ação, uma decisão, um laço, um bloco AI ou um "próximo valor" de uma variável.
 _Avoid_: Nó, passo, item
 
 **Ação**:
-Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar, ou tirar um print guardado ou temporário.
+Um único comando montado no editor, sem ter sido gravado: um clique, um clique no texto ou na imagem que aparecer numa área, uma combinação de teclas, digitar um texto, esperar, rolar, tirar um print guardado ou temporário, transcrever ou calcular.
 _Avoid_: Etapa (é o que se grava), comando
 
 **Condição**:
@@ -58,7 +58,7 @@ Um bloco que repete os blocos de dentro dele: um número de vezes, ou até as co
 _Avoid_: Loop, while, ciclo (é a passagem por uma gravação)
 
 **Variável**:
-Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, progressivo, regressivo ou aleatório) e pode ser usado em condições, em textos digitados e no nome de prints.
+Um valor com nome e tipo, criado num fluxo, que muda segundo uma regra (fixo, progressivo, regressivo ou aleatório) e pode ser usado em condições, em contas, em textos digitados e no nome de prints. Só a de regra fixa recebe o resultado de Transcrever, Calcular ou AI, que vale até o fim da execução e não muda o fluxo salvo.
 
 **Variável editável**:
 Uma variável que um fluxo de fora pode ajustar ao usar o fluxo dela como bloco, só nos valores da regra, nunca no nome, no tipo ou na regra.
@@ -89,6 +89,50 @@ _Avoid_: Undo
 
 **Próximo valor**:
 O bloco que faz uma variável passar ao valor seguinte da sua regra.
+
+**Transcrever**:
+A ação que lê todo o texto de uma área, da tela inteira ou de um print temporário e o guarda numa variável de texto.
+_Avoid_: OCR (é a técnica), ler texto (é o que a condição de texto faz)
+
+**Calcular**:
+A ação que resolve uma conta e guarda o resultado numa variável numérica.
+
+**Conta**:
+Uma expressão com números, variáveis numéricas, soma, subtração, multiplicação, divisão, potência e parênteses. Não tem incógnita.
+_Avoid_: Fórmula, equação, expressão
+
+**Formato do número**:
+Como uma variável numérica aparece: Número (1000000), Letras (1M), Notação científica (1 × 10⁶) ou Auto, que repete o formato em que o valor chegou.
+
+**AI**:
+O bloco em que um modelo no próprio PC lê um texto, segue um contexto e preenche uma resposta, seguindo depois pelo ramo RESPONDEU ou EM DÚVIDA. Só interpreta: nunca clica nem digita.
+_Avoid_: Interpretar, IA, assistente
+
+**Contexto**:
+O texto, escrito pelo usuário ou vindo de um modelo de contexto, que diz ao bloco AI o que fazer com o que lê.
+_Avoid_: Prompt, instrução
+
+**Modelo de contexto**:
+Um ponto de partida para o bloco AI, com contexto e resposta já preenchidos e editáveis: Múltipla escolha, Texto em cálculo ou Livre (em branco).
+_Avoid_: Template, preset
+
+**Resposta**:
+As variáveis que um bloco AI preenche, cada uma com a descrição do que deve entrar nela.
+_Avoid_: Output, saída
+
+**Motivo**:
+A frase em que a AI justifica a resposta antes de dá-la. Aparece no teste e no histórico; não vai para nenhuma variável.
+
+**Em dúvida**:
+O ramo do bloco AI quando a resposta não é confiável: as respostas divergiram, faltam dados, a conta é inválida ou o prazo acabou. Seguir por RESPONDEU não garante que a resposta está certa.
+_Avoid_: Não entendeu, erro
+
+**Modelo**:
+Um arquivo de inteligência artificial que o usuário baixa e que roda no próprio PC: o transcritor ou um dos modelos do bloco AI.
+_Avoid_: Motor (é o programa que roda o modelo)
+
+**Raciocínio**:
+Quanto um modelo pensa antes de responder, nas opções que ele próprio oferece.
 
 **Print guardado**:
 Uma foto da tela tirada por uma ação, guardada numa pasta que o app nunca limpa, ao contrário das fotos do histórico.

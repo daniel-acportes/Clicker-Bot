@@ -20,7 +20,7 @@ from test_variaveis import compara, fixa, progressiva, rodar  # noqa: F401 (fixt
 def bloco_ai(*resposta, ler="lido", respondeu=(), duvida=(), **campos):
     return {
         "tipo": "ai", "modo": "livre", "ler": ler, "contexto": "O texto é um recibo.",
-        "resposta": [{"variavel": v, "descricao": d} for v, d in resposta or [("loja", "o nome da loja")]],
+        "resposta": [{"variavel": v, "descricao": d} | ({"valores": valores[0]} if valores else {}) for v, d, *valores in resposta or [("loja", "o nome da loja")]],
         "prazo": 300, "raciocinio": False, "conferir": True, "na_duvida": "duvida", "respondeu": list(respondeu), "duvida": list(duvida),
     } | campos  # fmt: skip
 
@@ -68,6 +68,12 @@ def test_o_bloco_e_os_ramos_vao_no_arquivo_e_o_editor_os_recebe_de_volta(app, tm
     (bloco_ai(prazo=1801), "5 a 30 minutos"),
     (bloco_ai(prazo=None), "5 a 30 minutos"),
     (bloco_ai(modo="outro"), "modo"),
+    (bloco_ai(("loja", "", ["só um"])), "de 2 a 10 valores"),
+    (bloco_ai(("loja", "", [str(i) for i in range(11)])), "de 2 a 10 valores"),
+    (bloco_ai(("loja", "", ["a", " "])), "valor"),
+    (bloco_ai(("loja", "", ["a", "x" * 201])), "valor"),
+    (bloco_ai(("loja", "", ["Fim", "fim"])), "duas vezes"),
+    (bloco_ai(("n", "", ["1", "2"])), "variável de texto"),
     (bloco_ai(na_duvida="outra"), "dúvida"),
 ])  # fmt: skip
 def test_salvar_recusa_e_aponta_o_bloco(app, bloco, trecho):
@@ -112,7 +118,7 @@ def test_exportar_e_importar_levam_o_bloco_os_ramos_e_as_gravacoes_deles(app, cr
 
 
 def test_a_instrucao_tem_o_contexto_e_as_descricoes_e_o_esquema_pede_o_motivo_primeiro():
-    instrucao, esquema = ai.pedido(bloco_ai(("loja", "o nome da loja"), ("total", "")))
+    instrucao, esquema = ai.pedido(bloco_ai(("loja", "o nome da loja"), ("total", "")), {"loja": LOJA, "total": fixa("total", "", "string")})
     assert instrucao.startswith("O texto é um recibo.") and "- loja: o nome da loja\n- total\n" in instrucao
     assert esquema["required"] == list(esquema["properties"]) == ["motivo", "resposta", "faltam_dados"]
     assert esquema["properties"]["resposta"]["required"] == ["loja", "total"]
@@ -246,6 +252,85 @@ def test_o_historico_diz_que_valeu_a_mais_votada(app, esperar_fim, rodar, motor,
         "AI: loja = “Sol” (a mais votada, 2 de 3) → RESPONDEU. Motivo: Está no topo.",
         "AI: loja = “Sol” → RESPONDEU. Motivo: Está no topo.",
     ]
+
+
+# ---- os tipos da resposta ----
+
+DOUBLE = {"nome": "x", "tipo": "double", "regra": "fixo", "valor": 1}
+INT, DATA, HORA = fixa("x", 1), fixa("x", "01/01/01", "date"), fixa("x", "00:00:00", "time")
+LETRAS = fixa("x", "1", "int") | {"formato": "auto"}
+
+
+@pytest.mark.parametrize("variavel, respostas, lido, digita", [
+    (INT, ["1000", "1.000,00", "1.000"], "x", "sim 1000"),
+    (INT, ["1.33M", "1330000", "1,330,000"], "x", "sim 1330000"),
+    (INT, "-7", "x", "sim -7"),
+    (INT, "9,50", "x", "não 1"),
+    (INT, "2B", "x", "não 1"),
+    (INT, "nove", "x", "não 1"),
+    (INT, ["10", "10", "11"], "x", "não 1"),
+    (DOUBLE, ["9,00", "9.00", "9"], "x", "sim 9,00"),
+    (DOUBLE, "1.152,00", "x", "sim 1152,00"),
+    (DOUBLE, "1,152.50", "x", "sim 1152,50"),
+    (DOUBLE, "0,125", "x", "não 1,00"),  # só cabem duas casas
+    (DOUBLE, "1.152", "x", "não 1,00"),  # mil cento e cinquenta e dois ou um vírgula cento e cinquenta e dois?
+    (DOUBLE, "1.152", "Itens 1.152 a 9,90", "sim 1152,00"),  # o texto usa a vírgula nos centavos
+    (DOUBLE, "1,152", "Items 1,152 at 9.90", "sim 1152,00"),
+    (DOUBLE | {"casas": 3}, "1,152", "Peso 1,152 a 9,90", "sim 1,152"),
+    (LETRAS, ["1.33M", "1,33M", "1330000"], "x", "sim 1,33M"),
+    (DATA, "12/11/2026", "Data 12/11/2026 08:42", "sim 12/11/26"),
+    (DATA, "2/1/26", "em 2/1/26.", "sim 02/01/26"),
+    (DATA, "2026-11-12", "2026-11-12", "sim 12/11/26"),
+    (DATA, "12 de Novembro de 2026", "Dia 12 de  novembro de 2026", "sim 12/11/26"),
+    (DATA, "Nov. 12, 2026", "on Nov. 12, 2026", "sim 12/11/26"),
+    (DATA, "20/11/2026", "Data 12/11/2026", "não 01/01/01"),  # não está no texto
+    (DATA, "12/11/20", "Data 12/11/2026", "não 01/01/01"),  # só um pedaço da que está
+    (DATA, "2/11/2026", "Data 12/11/2026", "não 01/01/01"),
+    (DATA, "31/02/2026", "Data 31/02/2026", "não 01/01/01"),
+    (DATA, "12/11/1998", "Data 12/11/1998", "não 01/01/01"),
+    (DATA, "amanhã", "até amanhã", "não 01/01/01"),
+    (HORA, "08:42:10", "às 08:42:10", "sim 08:42:10"),
+    (HORA, ["8h42", "8h42", "8H42"], "às 8h42", "sim 08:42:00"),
+    (HORA, "8h", "às 8h em ponto", "sim 08:00:00"),
+    (HORA, "8:42 PM", "at 8:42 PM", "sim 20:42:00"),
+    (HORA, "12:05 am", "12:05 AM", "sim 00:05:00"),
+    (HORA, "8:42", "at 8:42 PM", "não 00:00:00"),  # perdeu a parte que muda a hora
+    (HORA, "08:42", "às 08:42:10", "não 00:00:00"),
+    (HORA, "25:00", "25:00", "não 00:00:00"),
+])  # fmt: skip
+def test_a_resposta_vira_o_tipo_da_variavel(app, dispositivo, esperar_fim, rodar, motor, modelo, variavel, respostas, lido, digita):
+    motor.respostas = [[certo(x=r) for r in respostas] if type(respostas) is list else certo(x=respostas)]
+    rodar([LIDO | {"valor": lido}, variavel], bloco_ai(("x", ""), respondeu=[texto("sim {x}")], duvida=[texto("não {x}")]))
+    assert esperar_fim()[-1] == ["fim", {}]
+    assert digitado(dispositivo) == digita
+
+
+def test_do_recibo_saem_a_loja_o_valor_e_a_data(app, dispositivo, esperar_fim, rodar, motor, modelo):
+    recibo = "PADARIA ESTRELA DO SUL LTDA\n12/11/2026 08:42:10\nTOTAL R$ 9,00"
+    motor.respostas = [[certo(loja="PADARIA ESTRELA DO SUL LTDA", total=t, data="12/11/2026") for t in ("9,00", "9.00", "9")]]
+    rodar([LIDO | {"valor": recibo}, LOJA, DOUBLE | {"nome": "total"}, DATA | {"nome": "data"}],
+          bloco_ai(("loja", ""), ("total", ""), ("data", ""), respondeu=[texto("{loja}|{total}|{data}")]))  # fmt: skip
+    esperar_fim()
+    assert digitado(dispositivo) == "PADARIA ESTRELA DO SUL LTDA|9,00|12/11/26"
+    assert "loja = “PADARIA ESTRELA DO SUL LTDA”; total = 9,00; data = 12/11/26 → RESPONDEU" in linhas(app)[0]["texto"]
+
+
+TELAS = ["questão", "pede valor", "outra"]
+
+
+def test_a_lista_de_valores_vai_no_esquema_e_no_arquivo(app, tmp_path):
+    bloco = bloco_ai(("loja", "", TELAS))
+    assert salvar(app, "f", [bloco], variaveis=VARIAVEIS) is None and salvo(tmp_path) == [bloco]
+    instrucao, esquema = ai.pedido(bloco, {"loja": LOJA})
+    assert esquema["properties"]["resposta"]["properties"]["loja"] == {"enum": TELAS} and "questão; pede valor; outra" in instrucao
+
+
+@pytest.mark.parametrize("respondida, digita", [("pede valor", "sim pede valor"), ("Pede", "não antes")])
+def test_so_um_valor_da_lista_vale(app, dispositivo, esperar_fim, rodar, motor, modelo, respondida, digita):
+    motor.respostas = [certo(loja=respondida)]
+    rodar(VARIAVEIS, bloco_ai(("loja", "", TELAS), **RAMOS))
+    esperar_fim()
+    assert digitado(dispositivo) == digita
 
 
 # ---- o raciocínio ----

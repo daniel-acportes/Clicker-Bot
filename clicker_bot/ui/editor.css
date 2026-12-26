@@ -367,13 +367,13 @@ body[data-painel] #torre { right: 392px; }
 .valor-proprio .titulo-valor { font-size: 19px; font-weight: 700; }
 .valor-proprio .resumo-valor { font-size: 14px; opacity: .8; }
 .valor-proprio .campo-valor { display: grid; gap: 6px; }
-.valor-proprio textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
+:is(.valor-proprio, .valores-da-resposta) textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
 .erro-variavel:empty { display: none; }
 .erro-variavel, .recusa-variavel { display: block; margin: 0 0 12px; }
 .recusa-variavel p { margin: 0 0 6px; }
 .recusa-variavel ul { margin: 0; padding-left: 20px; }
 #form-variavel .acoes-condicao .botao { height: 44px; }
-.painel .condicao .rotulo-campo select.campo, .painel .condicao .rotulo-campo input.campo { text-transform: none; letter-spacing: .02em; }
+.painel .condicao .rotulo-campo select.campo, .painel .condicao .rotulo-campo input.campo, .painel .condicao .rotulo-campo textarea.campo { text-transform: none; letter-spacing: .02em; }
 
 /* lista de variáveis do autocompletar de `{`: vidro, cascata na entrada, saída mais curta */
 #sugestoes {

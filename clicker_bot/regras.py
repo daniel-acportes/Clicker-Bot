@@ -660,8 +660,10 @@ def motivo_das_variaveis_da_ai(bloco, por_nome):
         return f"AI: ela só lê uma variável de texto, e {lida['nome']} não é."
     for r in bloco["resposta"]:
         v = por_nome.get(r["variavel"].casefold())
-        if v and v["regra"] not in ARRAYS and (v["regra"] != "fixo" or v["tipo"] != "string"):
-            return f"AI: só uma variável de texto de regra fixa recebe a resposta, e {v['nome']} não é."
+        if v and v["regra"] not in ARRAYS and v["regra"] != "fixo":
+            return f"AI: só uma variável de regra fixa recebe a resposta, e {v['nome']} não é."
+        if v and "valores" in r and v["tipo"] != "string":
+            return f"AI: só uma variável de texto tem valores possíveis, e {v['nome']} não é."
 
 
 def recusa_dos_usos(blocos, variaveis):

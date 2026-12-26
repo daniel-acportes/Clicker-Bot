@@ -80,6 +80,8 @@ EDITOR = {
     "editor-ai": "Fechamento do dia",
     "editor-ai-novo": "Fechamento do dia",
     "editor-ai-conferencia": "Fechamento do dia",
+    "editor-ai-tela": "Fechamento do dia",
+    "editor-ai-trocar-modo": "Fechamento do dia",
     "editor-sem-modelo": "Fechamento do dia",
     "editor-calcular": "Fechamento do dia",
     "editor-clicar-em": None,
@@ -151,6 +153,7 @@ COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
         resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida",
         respondeu: [comId({ tipo: "texto", texto: "{loja}: {total}" })], duvida: [] })]; desenhar(); centralizar({ animar: false }); }"""
 )
+TROCAR_MODO = lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("tela")  # noqa: E731
 AI_NOVO = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="AI", exact=True).click())  # noqa: E731
 COM_CALCULAR = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = [{ nome: "preço", tipo: "double", regra: "fixo", valor: 2.5 }, { nome: "total", tipo: "double", regra: "fixo", valor: 0 }];
@@ -264,6 +267,9 @@ EDITOR_TELAS = {
     "editor-transcrever-print": [COM_TRANSCREVER_PRINT, card("Transcrever")],
     "editor-sem-transcritor": [MAIS, ACOES_DA_TORRE, lambda pagina: pagina.get_by_role("button", name="Adicionar Transcrever").click(), lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-ai": [COM_AI, card("AI")],
+    "editor-ai-tela": [COM_AI, card("AI"), TROCAR_MODO, lambda pagina: pagina.locator("#trocar-modo .principal").click(), lambda pagina: pagina.locator("#respostas-ai .condicao:only-child select").select_option("loja"),
+                       lambda pagina: pagina.locator("#nova-resposta").scroll_into_view_if_needed()],
+    "editor-ai-trocar-modo": [COM_AI, card("AI"), TROCAR_MODO],
     "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica").scroll_into_view_if_needed()],
     "editor-ai-novo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor .cancelar").click()],
     "editor-sem-modelo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
@@ -419,6 +425,7 @@ JANELAS = {
     "substituir-importacao": "importar-aviso",
     "apagar-modelo": "ia-apagar",
     "sem-transcritor": "editor-sem-transcritor",
+    "trocar-modo": "editor-ai-trocar-modo",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

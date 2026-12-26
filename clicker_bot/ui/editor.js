@@ -586,7 +586,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   marcarPaineis();
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo", ai: "Livre" }[b.tipo] ?? "Ação";
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo" }[b.tipo] ?? "Ação";
   for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = !parte.dataset.tipo.split(" ").includes(b.tipo);
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;

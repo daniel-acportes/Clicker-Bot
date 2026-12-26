@@ -1,0 +1,142 @@
+"""A conferência do que o modelo respondeu ao bloco AI (ADR 0013): a leitura, a conversão para o tipo de cada variável e a comparação das respostas."""
+
+import json
+import re
+from decimal import Decimal, localcontext
+
+from clicker_bot.ai import MAX_LIDO
+from clicker_bot.numeros import EXATO, ler_quantia, LIMITE_COM_FORMATO, separador_decimal
+from clicker_bot.regras import casas_de, formato_de, ler_data, ler_hora, LIMITE_DE_VARIAVEL, NUMERICOS
+
+# As datas e horas como aparecem num texto em português ou inglês; as só de números têm o dia antes do mês.
+MESES = {m: i for i, nomes in enumerate("jan;fev feb;mar;abr apr;mai may;jun;jul;ago aug;set sep;out oct;nov;dez dec".split(";"), 1) for m in nomes.split()}
+DIA_ANTES = re.compile(r"(?P<d>\d{1,2})(?P<s>[/.-])(?P<m>\d{1,2})(?P=s)(?P<a>\d{4}|\d\d)")
+ANO_ANTES = re.compile(r"(?P<a>\d{4})-(?P<m>\d\d)-(?P<d>\d\d)")
+POR_EXTENSO = re.compile(r"(?P<d>\d{1,2})[º°]?(?: de)? (?P<m>[a-zç]{3,})\.?(?: de|,)? (?P<a>\d{4})")
+MES_ANTES = re.compile(r"(?P<m>[a-z]{3,})\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?,? (?P<a>\d{4})")
+HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
+
+
+class Duvida(Exception):
+    """A resposta não serve: o bloco segue por EM DÚVIDA. `porque` vem do app; `motivo`, do modelo."""
+
+    def __init__(self, porque, motivo=""):
+        super().__init__(porque)
+        self.motivo = motivo
+
+
+def conferir_lido(lido):
+    """Lança Duvida se nem vale perguntar."""
+    if not lido.strip():
+        raise Duvida("o texto lido está vazio")
+    if len(lido) > MAX_LIDO:  # cortar em silêncio poderia tirar justamente a resposta
+        raise Duvida(f"o texto lido tem {len(lido)} caracteres, e a AI lê até {MAX_LIDO}")
+
+
+def sem_espacos_extras(texto):
+    """O texto como se compara: sem diferenciar maiúsculas nem espaços extras."""
+    return " ".join(texto.split()).casefold()
+
+
+def comeco_de(texto):
+    """O começo do texto numa linha só, entre aspas, para o histórico."""
+    comeco = " ".join(texto[:200].split())
+    return f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”"
+
+
+def _numero(v, texto, lido):
+    leituras = ler_quantia(texto)
+    if not leituras:
+        raise Duvida(f"{v['nome']}: {comeco_de(texto)} não é um número")
+    valor = leituras[-1]
+    if len(leituras) > 1 and v["tipo"] != "int":  # `1.152`: num inteiro, o ponto só pode ser de milhar
+        decimal = separador_decimal(lido)
+        if not decimal:
+            raise Duvida(f"{v['nome']}: em {comeco_de(texto)} não dá para saber se o separador é de milhar ou decimal")
+        valor = leituras[0] if decimal in texto else leituras[1]
+    casas, limite = casas_de(v) if v["tipo"] == "double" else 0, LIMITE_DE_VARIAVEL if formato_de(v) == "numero" else LIMITE_COM_FORMATO
+    with localcontext(EXATO):
+        if abs(valor) > limite or valor != valor.quantize(Decimal(1).scaleb(-casas)):
+            raise Duvida(f"{v['nome']}: {comeco_de(texto)} não cabe na variável")
+    return valor if formato_de(v) != "numero" else int(valor) if v["tipo"] == "int" else float(valor)
+
+
+def _data(texto):
+    m = next(filter(None, (forma.fullmatch(texto) for forma in (DIA_ANTES, ANO_ANTES, POR_EXTENSO, MES_ANTES))), None)
+    if m and (len(m["a"]) == 2 or m["a"][:2] == "20"):
+        mes = int(m["m"]) if m["m"].isdigit() else MESES.get(m["m"][:3], 0)
+        return ler_data(f"{int(m['d']):02}/{mes:02}/{m['a'][-2:]}")
+
+
+def _hora(texto):
+    if m := HORARIO.fullmatch(texto):
+        h = int(m[1])
+        if m[4]:
+            if not 1 <= h <= 12:
+                return None
+            h = h % 12 + (12 if m[4] == "p" else 0)
+        return ler_hora(f"{h:02}:{m[2] or '00'}:{m[3] or '00'}")
+
+
+def converter(v, texto, lido):
+    """O valor de trabalho da variável `v` escrito em `texto`, a resposta do modelo ao texto `lido`, ou lança Duvida."""
+    if v["tipo"] == "string":
+        return texto
+    if v["tipo"] in NUMERICOS:
+        return _numero(v, texto, lido)
+    # A data e a hora têm de estar inteiras no texto lido: o modelo as troca ao reescrever.
+    limpo, o_que = sem_espacos_extras(texto), "data" if v["tipo"] == "date" else "hora"
+    if not re.search(rf"(?<!\d)(?<!\d[:/.-]){re.escape(limpo)}(?!\d|[:/.-]\d| ?[ap]\.?m\b)", sem_espacos_extras(lido)):
+        raise Duvida(f"{v['nome']}: a {o_que} {comeco_de(texto)} não está no texto lido")
+    if (valor := (_data if v["tipo"] == "date" else _hora)(limpo)) is None:
+        raise Duvida(f"{v['nome']}: {comeco_de(texto)} não é uma {o_que} que o app entende")
+    return valor
+
+
+def ler_resposta(b, resposta, variaveis, lido):
+    """({variável: (valor de trabalho, como o modelo o escreveu)}, motivo, se faltam dados) do que o modelo respondeu, ou lança Duvida."""
+    try:
+        dados = json.loads(resposta)
+        motivo, textos, faltam = dados["motivo"], {r["variavel"]: dados["resposta"][r["variavel"]] for r in b["resposta"]}, dados["faltam_dados"]
+        if type(motivo) is not str or type(faltam) is not bool or any(type(t) is not str for t in textos.values()):
+            raise ValueError
+        textos = {nome: t.strip() for nome, t in textos.items()}
+        if any("valores" in r and textos[r["variavel"]] not in ("", *r["valores"]) for r in b["resposta"]):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Duvida("a resposta veio fora da forma pedida") from None
+    try:
+        if vazia := next((nome for nome, t in textos.items() if not t), None):
+            raise Duvida(f"{vazia} ficou sem resposta")
+        return {nome: (converter(variaveis[nome], t, lido), t) for nome, t in textos.items()}, motivo, faltam
+    except Duvida as duvida:
+        raise Duvida("faltam dados no texto" if faltam else str(duvida), motivo) from None
+
+
+def decidir(b, respostas, variaveis, lido):
+    """({variável: (valor, como foi escrito)}, motivo, quantas respostas deram esses valores) do que o modelo respondeu às VEZES perguntas sobre o
+    texto `lido`, ou lança Duvida. `variaveis`: as da resposta, pelo nome que está no bloco. Vale a escrita da primeira resposta igual."""
+    lidas, problema = [], None
+    for resposta in respostas:
+        try:
+            lidas.append(ler_resposta(b, resposta, variaveis, lido))
+        except Duvida as duvida:
+            problema = problema or duvida
+    votada = b["conferir"] and b["na_duvida"] == "mais_votada"
+    if not votada:
+        if problema:
+            raise problema
+        for _, motivo, faltam in lidas:
+            if faltam:
+                raise Duvida("faltam dados no texto", motivo)
+    comparavel = lambda valor: sem_espacos_extras(valor) if type(valor) is str else valor  # noqa: E731
+    iguais = {}
+    for valores, motivo, _ in lidas:
+        iguais.setdefault(tuple(comparavel(valor) for valor, _ in valores.values()), []).append((valores, motivo))
+    grupo = max(iguais.values(), key=len, default=[])
+    if len(grupo) >= (2 if votada else len(respostas)):
+        return *grupo[0], len(grupo)
+    if len(lidas) < 2:
+        raise problema
+    nome = next(n for n in lidas[0][0] if len({comparavel(valores[n][0]) for valores, _, _ in lidas}) > 1)
+    raise Duvida(f"as respostas não bateram, {nome} = {' / '.join(comeco_de(valores[nome][1]) for valores, _, _ in lidas)}", lidas[0][1])

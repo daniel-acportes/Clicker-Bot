@@ -210,6 +210,8 @@
       <p class="dica">Lê todo o texto, em português ou inglês, e o guarda numa variável String de regra fixa. O bloco seguinte começa assim que o texto chega; se o prazo acabar antes, a execução para. Nada sai do seu PC.</p>
     </div>
     <div data-tipo="ai" hidden>
+      <label class="rotulo-campo" for="modo-ai">Modo</label>
+      <select id="modo-ai" class="campo"></select>
       <label class="rotulo-campo" for="ler-ai">Texto a ler</label>
       <select id="ler-ai" class="campo"></select>
       <label class="rotulo-campo" for="contexto-ai">Contexto</label>
@@ -228,7 +230,7 @@
           <label class="chip"><input type="radio" name="na-duvida" value="mais_votada"><span class="icone" aria-hidden="true">how_to_vote</span>Usar a mais votada</label>
         </div>
       </div>
-      <p class="dica">Lê e preenche variáveis String; as da resposta têm regra fixa. EM DÚVIDA não muda nenhuma variável, e também recebe o texto sem os dados e o prazo que acaba. RESPONDEU não garante que a resposta está certa. O raciocínio demora bem mais. Nada sai do seu PC.</p>
+      <p class="dica">Lê uma variável String e preenche variáveis de regra fixa. EM DÚVIDA não muda nenhuma variável, e também recebe o texto sem os dados e o prazo que acaba. RESPONDEU não garante que a resposta está certa. O raciocínio demora bem mais. Nada sai do seu PC.</p>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
@@ -405,6 +407,21 @@
       <footer>
         <button type="button" class="botao cancelar">Agora não</button>
         <button class="botao principal">Ir para o download</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="trocar-modo" class="perigo" aria-labelledby="titulo-trocar-modo">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">swap_horiz</span>
+        <h2 id="titulo-trocar-modo">Trocar de modo</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Trocar</button>
       </footer>
     </form>
   </dialog>

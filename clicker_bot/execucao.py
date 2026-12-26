@@ -11,7 +11,8 @@ from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
-from clicker_bot.ai import comeco_de, como_dado, conferir_lido, decidir, Duvida, pedido, sem_espacos_extras, VEZES
+from clicker_bot.ai import como_dado, pedido, VEZES
+from clicker_bot.conferencia import comeco_de, conferir_lido, decidir, Duvida, sem_espacos_extras
 from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
 from clicker_bot.motor import Interrompido, PrazoEsgotado, TextoLongo
 from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
@@ -342,15 +343,16 @@ class Execucao:
         """O bloco AI: pergunta ao modelo, preenche as variáveis e segue por RESPONDEU ou EM DÚVIDA. O avançar o encerra sem seguir por nenhum. Devolve True se a execução acabou."""
         dispositivo, lido = self._dispositivo, self._variaveis[bloco["ler"].casefold()][1]
         resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
+        variaveis = {r["variavel"]: self._variaveis[r["variavel"].casefold()][0] for r in bloco["resposta"]}
         try:
             conferir_lido(lido)
-            instrucao, esquema = pedido(bloco)
+            instrucao, esquema = pedido(bloco, variaveis)
             arquivos, raciocinio = self._ai
             vezes = VEZES if bloco["conferir"] else 1
             respostas = self._motor.responder(
                 arquivos, instrucao, como_dado(lido), esquema, raciocinio[bloco["raciocinio"]], vezes, min(resto, bloco["prazo"]), ex.interromper
             )
-            valores, motivo, iguais = decidir(bloco, respostas)
+            valores, motivo, iguais = decidir(bloco, respostas, variaveis, lido)
         except Interrompido:
             ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
             ex.avancou = not ex.parar.is_set()
@@ -368,9 +370,14 @@ class Execucao:
         except RuntimeError as erro:
             raise RuntimeError(f"AI: {erro}") from erro
         else:
-            for nome, valor in valores.items():
+            contas = []
+            for nome, (valor, escrito) in valores.items():
+                v = variaveis[nome]
+                if formato_de(v) == "auto":
+                    v["formato_atual"] = formato_do_texto(escrito)
                 self._variaveis[nome.casefold()][1] = valor
-            ramo, conta = "respondeu", "; ".join(f"{nome} = {comeco_de(valor)}" for nome, valor in valores.items())
+                contas.append(f"{nome} = {comeco_de(valor) if v['tipo'] == 'string' else tipo_de(v)[1](valor)}")
+            ramo, conta = "respondeu", "; ".join(contas)
             if iguais < vezes:
                 conta += f" (a mais votada, {iguais} de {vezes})"
         if self._registro:

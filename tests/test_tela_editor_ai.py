@@ -71,7 +71,7 @@ def test_preencher_o_painel_o_cartao_mostra_e_salva(abrir_editor, modelo, tmp_pa
     assert resumos(pagina) == ["lido → ?"]
     pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
     destino = respostas(pagina).get_by_label("Variável que recebe")
-    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja"]
+    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja", "n"]
     destino.select_option("loja")
     respostas(pagina).get_by_label("O que entra nela").fill("o nome da loja")
     pagina.get_by_label("Prazo da resposta (min)").fill("30")
@@ -140,6 +140,64 @@ def test_a_conferencia_a_duvida_e_o_raciocinio_se_escolhem_no_bloco(abrir_editor
     salvar_como(pagina)
     salvo(pagina)
     assert fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("loja", ""), contexto="É um recibo.", raciocinio=True, na_duvida="mais_votada")]
+
+
+def test_os_valores_possiveis_so_aparecem_na_variavel_de_texto(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    destino, valores = respostas(pagina).get_by_label("Variável que recebe"), respostas(pagina).get_by_label("Valores possíveis")
+    expect(valores).to_be_hidden()
+    destino.select_option("loja")
+    valores.fill("sim\n\n não ")
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("loja", "", ["sim", "não"]), contexto="É um recibo.")]
+    destino.select_option("n")
+    expect(valores).to_be_hidden()
+    pagina.keyboard.press("Control+s")
+    ate(pagina, lambda: fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("n", ""), contexto="É um recibo.")])
+
+
+def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
+    assert do_painel(pagina).locator("select, input, textarea").first.get_attribute("id") == "modo-ai"
+    assert modo.locator("option").all_inner_texts() == ["Livre", "Que tela é esta?"]
+    modo.select_option("Que tela é esta?")  # nada foi escrito: não pergunta
+    expect(pagina.locator("#trocar-modo")).to_be_hidden()
+    assert "tela" in contexto.input_value()
+    expect(pagina.locator("#painel header .tipo")).to_have_text("Que tela é esta?")
+    respostas(pagina).get_by_label("Variável que recebe").select_option("loja")
+    valores = respostas(pagina).get_by_label("Valores possíveis")
+    expect(valores).to_have_value("questão\npede valor\nterminou\noutra")
+    valores.fill("questão\nfim")
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    salvar_como(pagina)
+    salvo(pagina)
+    [b] = fluxo_salvo(tmp_path, "f")["blocos"]
+    assert b["modo"] == "tela" and b["resposta"][0]["valores"] == ["questão", "fim"]
+
+
+def test_trocar_de_modo_num_bloco_editado_pergunta_antes(abrir_editor, modelo):
+    pagina = com_ai(abrir_editor)
+    modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    contexto.fill("Meu contexto.")
+    modo.select_option("Que tela é esta?")
+    dialogo = pagina.locator("#trocar-modo")
+    dialogo.get_by_role("button", name="Cancelar").click()
+    expect(dialogo).to_be_hidden()
+    expect(modo).to_have_value("livre")
+    expect(contexto).to_have_value("Meu contexto.")
+    modo.select_option("Que tela é esta?")
+    dialogo.get_by_role("button", name="Trocar", exact=True).click()
+    expect(modo).to_have_value("tela")
+    expect(contexto).not_to_have_value("Meu contexto.")
+    expect(pagina.get_by_label("Texto a ler", exact=True)).to_have_value("lido")  # o texto a ler não é do modo
+    pagina.keyboard.press("Control+z")
+    pagina.locator("#fila .cartao").first.click()
+    expect(contexto).to_have_value("Meu contexto.")
 
 
 # ---- os ramos ----

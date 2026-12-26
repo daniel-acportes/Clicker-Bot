@@ -31,6 +31,33 @@ def ler_numero(texto):
         return -valor if m["sinal"] else valor
 
 
+COM_MILHAR = re.compile(r"[1-9]\d{0,2}([.,])\d{3}(?:\1\d{3})*(?:(?!\1)[.,]\d+)?")
+
+
+def ler_quantia(texto):
+    """Os valores que um número com ou sem separador de milhar pode ter: `1.000,50` tem um; `1.000`, dois (1 e 1000, nesta ordem); o que não é número, nenhum."""
+    if not (m := re.fullmatch(r"\s*([-−]?)\s*(\d[\d.,]*)(.*)", texto, re.S)):
+        return []
+    sinal, numero, resto = m.groups()
+    separadores = re.findall("[.,]", numero)
+    escritos = [numero] if len(separadores) < 2 else []
+    if COM_MILHAR.fullmatch(numero) and (len(separadores) > 1 or not resto.strip()):  # em `1.234M`, o ponto só pode ser decimal
+        escritos.append(numero.replace(separadores[0], ""))
+    return [valor for e in escritos if (valor := ler_numero(sinal + e + resto)) is not None]
+
+
+def separador_decimal(texto):
+    """O separador decimal que os números do `texto` deixam claro, ou None: em `Itens 1.152 a 9,90`, a vírgula."""
+    claros = set()
+    for numero in re.findall(r"(?<![\d.,])\d[\d.,]*\d", texto):
+        separadores = re.findall("[.,]", numero)
+        if len(separadores) == 1 and len(ler_quantia(numero)) == 1:
+            claros.add(separadores[0])
+        elif len(separadores) > 1 and COM_MILHAR.fullmatch(numero):
+            claros.add("," if separadores[0] == "." else ".")
+    return claros.pop() if len(claros) == 1 else None
+
+
 def motivo_do_milhao(texto):
     """O `m` minúsculo colado ao número, que o usuário pode achar que é milhão: diz o que escrever. None nos outros casos."""
     if type(texto) is str and re.fullmatch(r"\s*[-−]?\d+(?:[.,]\d+)?m\s*", texto):

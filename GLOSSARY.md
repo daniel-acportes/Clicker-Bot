@@ -113,7 +113,7 @@ O texto, escrito pelo usuário ou vindo de um modelo de contexto, que diz ao blo
 _Avoid_: Prompt, instrução
 
 **Modelo de contexto**:
-Um ponto de partida para o bloco AI, com contexto e resposta já preenchidos e editáveis: Múltipla escolha, Texto em cálculo ou Livre (em branco).
+Um ponto de partida para o bloco AI, com contexto e resposta já preenchidos e editáveis: Múltipla escolha, Texto em cálculo, Que tela é esta? ou Livre (em branco).
 _Avoid_: Template, preset
 
 **Resposta**:

@@ -39,7 +39,7 @@ Bloco
 
 Modelos de contexto
 
-18. Como usuário, quero começar por Múltipla escolha, Texto em cálculo ou Livre, e editar tudo depois.
+18. Como usuário, quero começar por Múltipla escolha, Texto em cálculo, Que tela é esta? ou Livre, e editar tudo depois.
 19. Como usuário, quero, na Múltipla escolha, receber a posição da opção certa (1 para a primeira), sem saber antes se a questão usa letras ou números.
 20. Como usuário, quero poder receber, no lugar da posição, o número ou a letra que aparece na questão.
 21. Como usuário, quero dizer quantas opções há ou deixar "Não sei".
@@ -63,11 +63,23 @@ Dúvida e teste
 33. Como usuário, quero testar o bloco no editor com um texto colado ou uma área da tela, sem clicar em nada, vendo as respostas, os motivos e o ramo.
 34. Como usuário, quero ver no histórico a resposta, o motivo e o ramo de cada bloco AI.
 35. Como usuário, quero que a tela diga que RESPONDEU não garante acerto.
+36. Como usuário, quero escolher no bloco, para quando houver dúvida, entre seguir por EM DÚVIDA (o padrão) e usar a resposta mais votada, para o fluxo sempre responder.
+
+Telas que mudam
+
+37. Como usuário, quero limitar uma variável da resposta a uma lista de valores (`questão`, `pede valor`, `terminou`, `outra`), para testá-la numa decisão sem surpresas.
+38. Como usuário, quero um modelo de contexto "Que tela é esta?", com essa lista já preenchida e editável.
+39. Como usuário, quero receber na Múltipla escolha também o texto da opção escolhida.
+40. Como usuário, quero que o "Clicar em" um texto aceite `{variável}`, para clicar na opção que a AI escolheu, onde ela estiver.
+41. Como usuário, quero dizer em cada bloco se ele usa raciocínio, começando ligado no Texto em cálculo e desligado nos outros.
 
 ## Decisões de implementação
 
-- **Catálogo**: Qwen3.5 9B (Q4_K_M, 6,2 GB), Qwen3.5 4B (Q4_K_M) e gpt-oss-20b (MXFP4, 12,1 GB), no mesmo catálogo da v5.0, cada um com a sua lista de raciocínio e como pedi-la ao motor. A lista é fixa porque os modelos também são. O modelo em uso e o raciocínio são ajustes do app, não do fluxo.
-- **Raciocínio** começa em Desligado nos Qwen3.5 e em Baixo no gpt-oss-20b. Todo raciocínio tem um teto de palavras, para caber no prazo: sem teto, o protótipo passou de 40 s sem responder.
+- **Catálogo**: Qwen3.5 9B (Q4_K_M, 6,2 GB), Qwen3.5 4B (Q4_K_M) e gpt-oss-20b (MXFP4, 12,1 GB), no mesmo catálogo da v5.0, cada um com a sua lista de raciocínio e como pedi-la ao motor. A lista é fixa porque os modelos também são. O modelo em uso é um ajuste do app, não do fluxo, e o nível do raciocínio também. O bloco só guarda se usa raciocínio, para o fluxo valer com qualquer modelo.
+- **Raciocínio** começa ligado no Texto em cálculo e desligado nos outros modelos de contexto. Sem raciocínio, o gpt-oss-20b usa o Baixo, porque não tem Desligado. Todo raciocínio tem um teto de tokens, para caber no prazo: sem teto, o protótipo passou de 40 s sem responder. Antes de fixar o ligado do Texto em cálculo, medir se ele melhora a conta escrita: até agora só se mediu que melhora o valor dito no motivo.
+- **Mais votada**: vale a resposta dada por pelo menos duas das três, mesmo marcada com dados faltando. Três respostas diferentes, prazo esgotado ou conta inválida continuam em EM DÚVIDA.
+- **Lista de valores**: entra no esquema como as únicas respostas possíveis. Só para variáveis de texto, de 2 a 10 valores.
+- **"Clicar em" com variável**: usa a lista do `{` que já existe. O texto montado vazio ou com mais de 200 caracteres para a execução com o motivo. A procura continua com o OCR do Windows e o prazo de hoje.
 - **Um modelo na memória por vez**: o 9B e o transcritor não cabem juntos em 8 GB. Num laço com Transcrever e AI, há duas trocas por volta.
 - **Forma da resposta**: o app monta um esquema JSON a partir das variáveis e o motor obriga o modelo a segui-lo. A ordem importa e veio do protótipo: `motivo` primeiro, depois as respostas, e `faltam_dados` no fim. Com a resposta antes do motivo, só 1 de 5 prints foi respondido.
 - **Conta da AI**: o esquema só aceita algarismos, ponto, `+ - * / ( )` e espaço; depois passa pelo leitor de contas da v5.0. Sem essa trava, o protótipo recebeu textos como `faltam_dados = True`.
@@ -86,7 +98,7 @@ Dúvida e teste
 - Os mesmos pontos da v5.0, com o motor falso devolvendo respostas iguais, divergentes, fora do esquema e atrasadas.
 - Um teste real novo roda os modelos de contexto com o motor de verdade e mostra o acerto; não reprova por uma resposta errada, só por falha.
 - Antes de publicar: medir com prints que não foram usados para ajustar o contexto, e rodar o Qwen3.5 4B e o gpt-oss-20b ao menos uma vez.
-- Capturas: a tela com os modelos, o painel do bloco nos três modelos de contexto, o teste com os dois resultados e o aviso sem modelo.
+- Capturas: a tela com os modelos, o painel do bloco em cada modelo de contexto, o teste com os dois resultados e o aviso sem modelo.
 
 ## Fora do escopo
 
@@ -127,4 +139,24 @@ Protótipo de 2026-12-25 na RX 6600, com 5 prints reais de um jogo em inglês:
 
 No print 1, a transcrição traz "1 more waiting at the desk" logo antes das opções. O 4B com raciocínio copiou a opção certa nas três respostas, mas listou essa frase como primeira opção nas três: a posição saiu 2, errada e sem dúvida. A regra das duas listas não pega esse caso.
 
-Proposta a decidir com o usuário: a Múltipla escolha também devolver o **texto** da opção, e o "Clicar em" um texto aceitar `{variavel}`. Assim o fluxo clica na opção sem contar nada. O OCR do Windows, que o "Clicar em" usa, leu certo as três opções nos 5 prints.
+Decidido em 2026-12-25: a Múltipla escolha também devolve o **texto** da opção, e o "Clicar em" aceita variável (histórias 39 e 40). Assim o fluxo clica na opção sem contar nada. O OCR do Windows, que o "Clicar em" usa, leu certo as três opções nos 6 prints. A posição continua disponível para quem aperta teclas.
+
+### Print "boss": conta e escolha juntas (2026-12-25)
+
+Carta com preço de US$ 10,25 crescendo 0,1% ao dia por 4 meses; opções "A jump rope", "11 Dollars" e "Other Value". Certo: 10,25 × 1,001¹²⁰ = 11,56, "Other Value". O contexto usado explicava quando escolher "outro valor".
+
+| Três respostas | 9B | 4B |
+|---|---|---|
+| Direto | Other Value 3 de 3, uma com faltam_dados | 11 Dollars 3 de 3 (errado sem dúvida) |
+| Com raciocínio (9B 65 s, 4B 44 s) | Other Value 2 de 3 | 11 Dollars 2 de 3 |
+| Com o valor 11,56 dado | Other Value 3 de 3, uma com faltam_dados | 11 Dollars 2 de 3 |
+| Conta em Python, sem raciocínio | certa em 1 de 3 | 0 de 3 |
+
+- Sem raciocínio, o 9B escolheu certo com cálculo errado num dos motivos (12,40). Com raciocínio, os dois chegaram a cerca de 11,55 nas respostas que citaram o valor.
+- "Que tela é esta?" com 7 textos inventados: os dois modelos acertaram 6 com as três iguais e o outro por 2 a 1, em cerca de 2 s cada.
+
+### Uso previsto para telas que mudam
+
+O app sabe que a AI terminou quando a resposta chega. Saber se a tarefa terminou é trabalho do fluxo: um "Repetir até" que transcreve a tela, pergunta que tela é e decide (questão: responder e clicar; pede valor: digitar; outra: tirar print e parar). O valor precisa ser guardado na volta da questão.
+
+Limite conhecido: o transcritor não diz onde as coisas estão, então um campo vazio, sem texto, em lugar e aparência variáveis não é achado. O fluxo pode digitar no campo que já abre com o cursor, clicar num texto próximo e usar Tab, ou procurar a imagem do campo; depois, transcrever de novo e conferir. O laço completo não foi testado.

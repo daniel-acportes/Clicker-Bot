@@ -1,0 +1,15 @@
+{
+ "repeticao": 3,
+ "gravacoes": [
+  {
+   "nome": "g",
+   "velocidade": 1.5,
+   "ciclos": 2
+  },
+  {
+   "nome": "g",
+   "velocidade": 1.5,
+   "ciclos": null
+  }
+ ]
+}

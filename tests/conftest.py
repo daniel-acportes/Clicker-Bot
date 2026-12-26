@@ -438,8 +438,27 @@ def criar_fluxo(tmp_path):
 def navegador():
     with sync_playwright() as p:
         edge = p.chromium.launch(channel="msedge")
+        novo = edge.new_context
+
+        def new_context(**opcoes):
+            contexto = novo(**opcoes)
+            contexto.on("weberror", lambda e: ERROS_DE_PAGINA.append(f"{e.error} ({e.page.url})" if e.page else str(e.error)))
+            return contexto
+
+        edge.new_context = new_context
         yield edge
         edge.close()
+
+
+ERROS_DE_PAGINA = []
+
+
+@pytest.fixture(autouse=True)
+def sem_erro_de_pagina():
+    """Reprova o teste em que o JavaScript de uma página lançou um erro, mesmo que o que ele confere esteja certo: um script que não carrega some em silêncio."""
+    ERROS_DE_PAGINA.clear()
+    yield
+    assert ERROS_DE_PAGINA == []
 
 
 @pytest.fixture

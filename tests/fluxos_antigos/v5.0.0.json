@@ -1,0 +1,352 @@
+{
+ "versao": 2,
+ "repeticao": 2,
+ "blocos": [
+  {
+   "tipo": "gravacao",
+   "nome": "g",
+   "velocidade": 1.5,
+   "ciclos": 2
+  },
+  {
+   "tipo": "clique",
+   "botao": "left",
+   "duplo": true,
+   "x": 100,
+   "y": 200
+  },
+  {
+   "tipo": "teclas",
+   "atalho": {
+    "nome": "Ctrl+C",
+    "vk": 67,
+    "modificadores": [
+     "ctrl"
+    ]
+   }
+  },
+  {
+   "tipo": "texto",
+   "texto": "n = {n}, {None} e { a}"
+  },
+  {
+   "tipo": "esperar",
+   "segundos": 0.5
+  },
+  {
+   "tipo": "rolar",
+   "direcao": "baixo",
+   "cliques": 3
+  },
+  {
+   "tipo": "print"
+  },
+  {
+   "tipo": "print",
+   "nome": "recibo {n}"
+  },
+  {
+   "tipo": "proximo",
+   "variavel": "n"
+  },
+  {
+   "tipo": "decisao",
+   "juncao": "e",
+   "condicoes": [
+    {
+     "tipo": "app",
+     "negar": true,
+     "app": "notepad.exe"
+    },
+    {
+     "tipo": "cor",
+     "negar": false,
+     "onde": "ponto",
+     "x": 5,
+     "y": 6,
+     "cor": "#A0B1C2",
+     "tolerancia": 10
+    },
+    {
+     "tipo": "imagem",
+     "negar": false,
+     "referencia": "0123456789abcdef.png",
+     "semelhanca": 90,
+     "x": 10,
+     "y": 20,
+     "largura": 300,
+     "altura": 200
+    },
+    {
+     "tipo": "texto",
+     "negar": false,
+     "texto": "{Pronto}",
+     "onde": "tela"
+    },
+    {
+     "tipo": "texto",
+     "negar": false,
+     "texto": "Pronto",
+     "onde": "area",
+     "x": 10,
+     "y": 20,
+     "largura": 300,
+     "altura": 200
+    },
+    {
+     "tipo": "variavel",
+     "negar": false,
+     "variavel": "n",
+     "operador": "≥",
+     "valor": 3
+    },
+    {
+     "tipo": "variavel",
+     "negar": false,
+     "variavel": "s",
+     "operador": "contém",
+     "valor": "oi"
+    },
+    {
+     "tipo": "variavel",
+     "negar": false,
+     "variavel": "dia",
+     "operador": "=",
+     "valor": "25/12/26"
+    },
+    {
+     "tipo": "variavel",
+     "negar": false,
+     "variavel": "n",
+     "operador": "<",
+     "outra": "None"
+    }
+   ],
+   "entao": [
+    {
+     "tipo": "repetir",
+     "vezes": 3,
+     "blocos": [
+      {
+       "tipo": "gravacao",
+       "nome": "g",
+       "velocidade": 1.5,
+       "ciclos": 2
+      },
+      {
+       "tipo": "clique",
+       "botao": "left",
+       "duplo": true,
+       "x": 100,
+       "y": 200
+      }
+     ]
+    }
+   ],
+   "senao": []
+  },
+  {
+   "tipo": "repetir_ate",
+   "juncao": "ou",
+   "condicoes": [
+    {
+     "tipo": "app",
+     "negar": true,
+     "app": "notepad.exe"
+    }
+   ],
+   "limite": {
+    "voltas": 5
+   },
+   "blocos": [
+    {
+     "tipo": "esperar",
+     "segundos": 0.5
+    }
+   ]
+  },
+  {
+   "tipo": "clicar_em",
+   "botao": "left",
+   "duplo": false,
+   "prazo": 10,
+   "modo": "texto",
+   "texto": "{Enviar}",
+   "onde": "tela"
+  },
+  {
+   "tipo": "clicar_em",
+   "botao": "left",
+   "duplo": false,
+   "prazo": 10,
+   "modo": "texto",
+   "texto": "Total {n}",
+   "onde": "area",
+   "x": 10,
+   "y": 20,
+   "largura": 300,
+   "altura": 200
+  },
+  {
+   "tipo": "clicar_em",
+   "botao": "left",
+   "duplo": false,
+   "prazo": 10,
+   "modo": "imagem",
+   "referencia": "0123456789abcdef.png",
+   "semelhanca": 85,
+   "x": 10,
+   "y": 20,
+   "largura": 300,
+   "altura": 200
+  },
+  {
+   "tipo": "fluxo",
+   "nome": "outro"
+  },
+  {
+   "tipo": "print",
+   "temporario": "tela 1"
+  },
+  {
+   "tipo": "decisao",
+   "juncao": "e",
+   "condicoes": [
+    {
+     "tipo": "imagem",
+     "negar": false,
+     "temporario": "tela 1",
+     "semelhanca": 90,
+     "x": 10,
+     "y": 20,
+     "largura": 300,
+     "altura": 200
+    },
+    {
+     "tipo": "imagem",
+     "negar": false,
+     "referencia": "0123456789abcdef.png",
+     "modo": "existe",
+     "semelhanca": 90,
+     "x": 10,
+     "y": 20,
+     "largura": 300,
+     "altura": 200
+    }
+   ],
+   "entao": [],
+   "senao": [
+    {
+     "tipo": "esperar",
+     "segundos": 0.5
+    }
+   ]
+  },
+  {
+   "tipo": "repetir",
+   "vezes": 4,
+   "editavel": "voltas",
+   "blocos": [
+    {
+     "tipo": "esperar",
+     "segundos": 0.5
+    }
+   ]
+  },
+  {
+   "tipo": "fluxo",
+   "nome": "outro",
+   "valores": {
+    "x": {
+     "valor": 3
+    }
+   },
+   "lacos": {
+    "voltas": {
+     "vezes": 2
+    }
+   }
+  },
+  {
+   "tipo": "calcular",
+   "conta": "1 + {None} * 2",
+   "variavel": "None"
+  },
+  {
+   "tipo": "calcular",
+   "conta": "{preco} / 3",
+   "variavel": "total"
+  },
+  {
+   "tipo": "transcrever",
+   "onde": "tela",
+   "variavel": "s",
+   "prazo": 300
+  },
+  {
+   "tipo": "transcrever",
+   "onde": "print",
+   "temporario": "tela 1",
+   "variavel": "s",
+   "prazo": 60,
+   "x": 10,
+   "y": 20,
+   "largura": 300,
+   "altura": 200
+  }
+ ],
+ "resolucao": [
+  1920,
+  1080
+ ],
+ "variaveis": [
+  {
+   "nome": "n",
+   "tipo": "int",
+   "regra": "progressivo",
+   "inicial": 1,
+   "passo": 2,
+   "limite": null
+  },
+  {
+   "nome": "None",
+   "tipo": "int",
+   "regra": "fixo",
+   "valor": 7
+  },
+  {
+   "nome": "s",
+   "tipo": "string",
+   "regra": "fixo",
+   "valor": "oi"
+  },
+  {
+   "nome": "dia",
+   "tipo": "date",
+   "regra": "fixo",
+   "valor": "hoje"
+  },
+  {
+   "nome": "sorte",
+   "tipo": "double",
+   "regra": "aleatorio",
+   "minimo": 0.5,
+   "maximo": 2
+  },
+  {
+   "nome": "preco",
+   "tipo": "double",
+   "regra": "fixo",
+   "valor": 9.9,
+   "editavel": true
+  },
+  {
+   "nome": "total",
+   "tipo": "double",
+   "regra": "fixo",
+   "valor": "1.33M",
+   "formato": "auto",
+   "casas": 3
+  }
+ ]
+}

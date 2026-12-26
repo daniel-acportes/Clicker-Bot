@@ -31,4 +31,4 @@ Comandos na raiz do projeto:
 - Acerto dos modelos do bloco AI: `.venv\Scripts\python testes_reais\v51_modelos.py [modelo...]`. Não mexe no mouse; ocupa a memória e a placa de vídeo por minutos. Rode-o ao mudar a pergunta, a conferência ou um modelo.
 - Ticket que baixa algo ou usa um programa externo só fecha depois de uma execução real: o teste real dele é escrito e rodado no próprio ticket, não no último.
 - Instalador, em `dist/`: `.venv\Scripts\python empacotar.py` (precisa do Inno Setup 6). Depois dele, `testes_reais\instalado.py` confere instalar por cima e desinstalar, e `testes_reais\atualizar.py`, o botão de atualizar.
-- Publicar no GitHub, **só quando o usuário mandar**: aumente `VERSAO` em `clicker_bot/__init__.py`, faça o commit e o push, e rode `.venv\Scripts\python publicar.py`.
+- Publicar no GitHub, **só quando o usuário mandar**: aumente `VERSAO` em `clicker_bot/__init__.py`, guarde em `tests/fluxos_antigos/<versão>.json` um fluxo com os blocos e campos novos dela, faça o commit e o push, e rode `.venv\Scripts\python publicar.py`.

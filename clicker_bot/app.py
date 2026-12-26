@@ -30,6 +30,7 @@ from clicker_bot.regras import (
     tem_pontos, tema_salvo, TIPOS, tirar_item, trocar_gravacao, trocar_variavel, usos_de_fluxos, usos_de_variaveis, VERSAO_DA_EXPORTACAO,
     vezes_validas,
 )
+from clicker_bot.modos import Modos
 from clicker_bot.teste_da_ai import testar as testar_o_bloco
 
 
@@ -65,6 +66,7 @@ class App:
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
+        self._modos = Modos(pasta / "modos.json")
         self._modelos = modelos.Modelos(pasta / "modelos", abrir_url, lambda: notificar("modelos", self.inteligencia_artificial()))
         self._motor = motor or Motor([self._modelos.motor / modelos.ARQUIVOS_DO_MOTOR])
         self._importacao = None  # o pacote lido que espera o "sim" para substituir o que já existe
@@ -1071,6 +1073,48 @@ class App:
                 return {"motivo": "Não foi possível testar a condição."}
             finally:
                 self._editor("mostrar")
+
+    def modos_salvos(self):
+        """Os modos salvos do bloco AI: {"modos": [{"nome", "modo": o do app de que partiu}], "aviso"}."""
+        with self._trava:
+            try:
+                salvos, danificado = self._modos.ler()
+            except OSError:
+                return {"modos": [], "aviso": "Não foi possível ler os modos salvos."}
+        aviso = "Parte dos modos salvos estava danificada e foi ignorada. Uma cópia do arquivo foi guardada." if danificado else None
+        return {"modos": [{"nome": m["nome"], "modo": m["modo"]} for m in salvos], "aviso": aviso}
+
+    def _com_os_modos(self, fazer, *args):
+        with self._trava:
+            try:
+                return fazer(*args)
+            except OSError as erro:
+                return f"Não foi possível usar os modos salvos: {erro.strerror or erro}."
+
+    def salvar_modo(self, nome, bloco, variaveis, substituir=False):
+        """Guarda a configuração do `bloco` AI como o modo `nome`. Devolve o motivo, se for recusado, ou {"existe": nome}, se é preciso confirmar com `substituir`."""
+        if motivo := self._motivo_do_bloco_ai(bloco, variaveis):
+            return motivo
+        return self._com_os_modos(self._modos.salvar, nome, bloco, variaveis, substituir is True)
+
+    def renomear_modo(self, nome, novo):
+        return self._com_os_modos(self._modos.renomear, nome, novo)
+
+    def apagar_modo(self, nome):
+        return self._com_os_modos(self._modos.apagar, nome)
+
+    def usar_modo(self, nome, variaveis, ler):
+        """O que o modo `nome` põe num bloco que lê `ler`, num fluxo com as `variaveis`, sem mudar nada: o de `Modos.usar`, ou o motivo."""
+        return motivo_das_variaveis(variaveis) or self._com_os_modos(self._modos.usar, nome, variaveis, ler)
+
+    def _motivo_do_bloco_ai(self, bloco, variaveis):
+        """Por que o bloco não serve como modo; a variável que ele lê e os ramos não contam."""
+        if not isinstance(bloco, dict) or bloco.get("tipo") != "ai" or not ai.forma_valida(bloco):
+            return "O bloco não está no formato esperado."
+        if motivo := ai.motivo_da_ai(bloco | {"ler": "x"}) or motivo_das_variaveis(variaveis):
+            return motivo
+        recusa = recusa_dos_usos([bloco | {"ler": None} | {ramo: [] for ramo in ai.RAMOS}], variaveis)
+        return recusa and recusa["motivo"]
 
     def testar_ai(self, bloco, variaveis, entrada):
         """O Testar do bloco AI: pergunta ao modelo com o `bloco` e as `variaveis` como estão no painel, sem clicar nem mudar nada. `entrada`: {"texto"}

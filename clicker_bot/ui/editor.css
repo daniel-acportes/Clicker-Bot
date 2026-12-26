@@ -442,3 +442,20 @@ body[data-painel] #torre { right: 392px; }
 .variavel-sugerida strong { margin-right: 10px; font-size: 18px; font-weight: 600; }
 .variavel-sugerida p { margin: 2px 0 0; color: var(--secondary-color); }
 .aviso-da-troca { margin: 0 0 14px; color: var(--secondary-color); }
+
+/* os modos do bloco AI */
+#modo-ai { display: flex; align-items: center; justify-content: space-between; text-align: left; cursor: pointer; }
+#modo-ai .icone { transition: transform .4s var(--ease-spring); }
+#modo-ai[aria-expanded="true"] .icone { transform: rotate(180deg); }
+#lista-de-modos { display: grid; gap: 6px; margin: -6px 0 14px; padding: 8px; border: 1px solid var(--border-soft); border-radius: 18px; animation: entrar .4s var(--ease-spring); }
+#lista-de-modos[hidden] { display: none; }
+.modo-da-lista { display: flex; align-items: center; gap: 6px; }
+.escolher-modo {
+  flex: 1; min-width: 0; min-height: 44px; padding: 6px 14px; border-radius: 12px; border: 1px solid transparent; text-align: left; font-size: 18px; font-weight: 500; color: var(--text-color);
+  overflow-wrap: anywhere; transition: border-color .3s ease, background-color .3s ease, transform .3s var(--ease-spring);
+}
+.escolher-modo .dica { display: block; }
+.escolher-modo:is(:hover, :focus-visible) { border-color: var(--primary-color); }
+.escolher-modo:active { transform: scale(.98); }
+.escolher-modo[aria-current] { background: var(--face-color); color: var(--on-face-color); }
+#trocar-modo .variaveis-do-modo { max-height: 40dvh; }

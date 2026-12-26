@@ -86,6 +86,9 @@ EDITOR = {
     "editor-calcular-da-ai": "Fechamento do dia",
     "editor-ai-sugerir": "Fechamento do dia",
     "editor-ai-sugestao": "Fechamento do dia",
+    "editor-ai-modos": "Fechamento do dia",
+    "editor-ai-usar-modo": "Fechamento do dia",
+    "editor-ai-salvar-modo": "Fechamento do dia",
     "editor-ai-testando": "Fechamento do dia",
     "editor-ai-teste-respondeu": "Fechamento do dia",
     "editor-ai-teste-duvida": "Fechamento do dia",
@@ -161,7 +164,12 @@ COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
         resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", abreviacoes: false,
         respondeu: [comId({ tipo: "texto", texto: "{loja}: {total}" })], duvida: [] })]; desenhar(); centralizar({ animar: false }); }"""
 )
-TROCAR_MODO = lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("tela")  # noqa: E731
+def modo(nome):
+    return lambda pagina: (pagina.locator("#modo-ai").click(), pagina.locator("#lista-de-modos .escolher-modo", has_text=nome).click())
+
+
+TROCAR_MODO = modo("Que tela é esta?")
+MODOS_SALVOS = """() => { modosSalvos = [{ nome: "Prova de história", modo: "escolha" }, { nome: "Recibo de compra", modo: "livre" }]; }"""
 AI_NOVO = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="AI", exact=True).click())  # noqa: E731
 
 
@@ -298,10 +306,10 @@ EDITOR_TELAS = {
     "editor-ai-tela": [COM_AI, card("AI"), TROCAR_MODO, lambda pagina: pagina.locator("#trocar-modo .principal").click(), lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("loja"),
                        lambda pagina: pagina.locator("#nova-resposta").scroll_into_view_if_needed()],
     "editor-ai-trocar-modo": [COM_AI, card("AI"), TROCAR_MODO],
-    "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica").scroll_into_view_if_needed()],
-    "editor-ai-escolha": [COM_AI, card("AI"), lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("escolha"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
+    "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica:not([id])").scroll_into_view_if_needed()],
+    "editor-ai-escolha": [COM_AI, card("AI"), modo("Múltipla escolha"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
                           lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("loja"), lambda pagina: pagina.locator("#nova-resposta").scroll_into_view_if_needed()],
-    "editor-ai-calculo": [COM_AI, card("AI"), lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("calculo"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
+    "editor-ai-calculo": [COM_AI, card("AI"), modo("Texto em cálculo"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
                           lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("total"), lambda pagina: pagina.locator("#abreviacoes-ai").scroll_into_view_if_needed()],
     "editor-calcular-da-ai": [COM_CALCULAR, card("Calcular"), lambda pagina: pagina.locator("label.chip", has_text="Usar a conta da AI").click()],
     "editor-ai-sugerir": [COM_AI, card("AI"), com_sugestao(None)],
@@ -309,6 +317,10 @@ EDITOR_TELAS = {
                            "pergunta": "o recibo pode trazer mais de uma compra?", "trocadas": {"total_2": "total"},
                            "novas": [{"nome": "data", "tipo": "date", "regra": "fixo", "valor": "hoje"}, {"nome": "total_2", "tipo": "double", "regra": "fixo", "valor": 0}],
                            "resposta": [{"variavel": "loja", "descricao": "o nome da loja"}, {"variavel": "data", "descricao": "a data da compra"}, {"variavel": "total_2", "descricao": "o valor pago"}]})],
+    "editor-ai-modos": [COM_AI, card("AI"), lambda pagina: (pagina.evaluate(MODOS_SALVOS), pagina.locator("#modo-ai").click())],
+    "editor-ai-usar-modo": [COM_AI, card("AI"), lambda pagina: pagina.evaluate("""() => { trocarDeModo("Recibo de compra", doModo("livre"),
+        [{ nome: "data", tipo: "date", regra: "fixo", valor: "hoje" }, { nome: "total_2", tipo: "double", regra: "fixo", valor: 0 }], { total_2: "total" }); }""")],
+    "editor-ai-salvar-modo": [COM_AI, card("AI"), lambda pagina: pagina.locator("#salvar-modo").click()],
     "editor-ai-testando": [COM_AI, card("AI"), com_teste_da_ai(None)],
     "editor-ai-teste-respondeu": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "respondeu", "porque": "", "segundos": 12.4, "respostas": [resposta("9,00")] * 3})],
     "editor-ai-teste-duvida": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "duvida", "porque": "as respostas não bateram, total = “9,00” / “10,00” / “9,00”", "segundos": 31.2,
@@ -469,6 +481,7 @@ JANELAS = {
     "sem-transcritor": "editor-sem-transcritor",
     "trocar-modo": "editor-ai-trocar-modo",
     "sugestao-ai": "editor-ai-sugestao",
+    "nomear-modo": "editor-ai-salvar-modo",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

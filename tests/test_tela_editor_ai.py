@@ -30,6 +30,11 @@ def respostas(pagina):
     return pagina.locator("#respostas-ai .condicao")
 
 
+def escolher_modo(pagina, nome):
+    pagina.locator("#modo-ai").click()
+    pagina.locator("#lista-de-modos .escolher-modo", has_text=nome).click()
+
+
 def com_ai(abrir_editor):
     pagina = pronto(abrir_editor())
     abrir_variaveis(pagina)
@@ -162,10 +167,12 @@ def test_os_valores_possiveis_so_aparecem_na_variavel_de_texto(abrir_editor, mod
 
 def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_path):
     pagina = com_ai(abrir_editor)
-    modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
-    assert do_painel(pagina).locator("select, input, textarea").first.get_attribute("id") == "modo-ai"
-    assert modo.locator("option").all_inner_texts() == ["Livre", "Múltipla escolha", "Texto em cálculo", "Que tela é esta?"]
-    modo.select_option("Que tela é esta?")  # nada foi escrito: não pergunta
+    modo, contexto = pagina.locator("#modo-ai"), pagina.get_by_label("Contexto", exact=True)
+    assert do_painel(pagina).locator("select, input, textarea").first.get_attribute("id") == "ler-ai"
+    modo.click()
+    assert pagina.locator("#lista-de-modos .escolher-modo").all_inner_texts() == ["Livre", "Múltipla escolha", "Texto em cálculo", "Que tela é esta?"]
+    modo.click()
+    escolher_modo(pagina, "Que tela é esta?")  # nada foi escrito: não pergunta
     expect(pagina.locator("#trocar-modo")).to_be_hidden()
     assert "tela" in contexto.input_value()
     expect(pagina.locator("#painel header .tipo")).to_have_text("Que tela é esta?")
@@ -182,9 +189,9 @@ def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_
 
 def test_multipla_escolha_pede_o_que_cada_variavel_recebe(abrir_editor, modelo, tmp_path):
     pagina = com_ai(abrir_editor)
-    modo, opcoes = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Quantas opções a questão tem")
+    modo, opcoes = pagina.locator("#modo-ai"), pagina.get_by_label("Quantas opções a questão tem")
     expect(opcoes).to_be_hidden()
-    modo.select_option("Múltipla escolha")
+    escolher_modo(pagina, "Múltipla escolha")
     expect(opcoes).to_have_value("")
     expect(do_painel(pagina)).to_contain_text("Leia só a área da questão")
     expect(pagina.get_by_label("Usar raciocínio")).not_to_be_checked()
@@ -206,7 +213,7 @@ def test_multipla_escolha_pede_o_que_cada_variavel_recebe(abrir_editor, modelo, 
     salvo(pagina)
     [b] = fluxo_salvo(tmp_path, "f")["blocos"]
     assert b["modo"] == "escolha" and b["opcoes"] == 4 and b["resposta"] == [{"variavel": "n", "recebe": "posicao"}, {"variavel": "loja", "recebe": "texto"}]
-    modo.select_option("Livre")
+    escolher_modo(pagina, "Livre")
     pagina.locator("#trocar-modo").get_by_role("button", name="Trocar", exact=True).click()
     expect(opcoes).to_be_hidden()
     pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
@@ -217,10 +224,10 @@ def test_multipla_escolha_pede_o_que_cada_variavel_recebe(abrir_editor, modelo, 
 
 def test_texto_em_calculo_guarda_a_conta_numa_variavel_de_texto(abrir_editor, modelo, tmp_path):
     pagina = com_ai(abrir_editor)
-    modo, abreviacoes = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Explicar números abreviados")
+    modo, abreviacoes = pagina.locator("#modo-ai"), pagina.get_by_label("Explicar números abreviados")
     expect(abreviacoes).not_to_be_checked()
     expect(pagina.locator("#da-conta-ai")).to_be_hidden()
-    modo.select_option("Texto em cálculo")
+    escolher_modo(pagina, "Texto em cálculo")
     expect(abreviacoes).to_be_checked()
     expect(pagina.get_by_label("Usar raciocínio")).to_be_checked()
     expect(pagina.locator("#da-conta-ai")).to_contain_text("Usar a conta da AI")
@@ -241,18 +248,18 @@ def test_texto_em_calculo_guarda_a_conta_numa_variavel_de_texto(abrir_editor, mo
 
 def test_trocar_de_modo_num_bloco_editado_pergunta_antes(abrir_editor, modelo):
     pagina = com_ai(abrir_editor)
-    modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
+    modo, contexto = pagina.locator("#modo-ai"), pagina.get_by_label("Contexto", exact=True)
     pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
     contexto.fill("Meu contexto.")
-    modo.select_option("Que tela é esta?")
+    escolher_modo(pagina, "Que tela é esta?")
     dialogo = pagina.locator("#trocar-modo")
     dialogo.get_by_role("button", name="Cancelar").click()
     expect(dialogo).to_be_hidden()
-    expect(modo).to_have_value("livre")
+    expect(modo).to_contain_text("Livre")
     expect(contexto).to_have_value("Meu contexto.")
-    modo.select_option("Que tela é esta?")
+    escolher_modo(pagina, "Que tela é esta?")
     dialogo.get_by_role("button", name="Trocar", exact=True).click()
-    expect(modo).to_have_value("tela")
+    expect(modo).to_contain_text("Que tela é esta?")
     expect(contexto).not_to_have_value("Meu contexto.")
     expect(pagina.get_by_label("Texto a ler", exact=True)).to_have_value("lido")  # o texto a ler não é do modo
     pagina.keyboard.press("Control+z")
@@ -488,6 +495,95 @@ def test_a_sugestao_e_so_do_livre_e_sem_modelo_leva_ao_download(com_teste, app, 
     expect(pagina.locator("#sem-transcritor")).to_contain_text("Para sugerir, baixe antes um modelo")
     expect(pagina.locator("#sugestao-ai")).to_be_hidden()
     pagina.locator("#sem-transcritor .cancelar").click()
-    pagina.get_by_label("Modo", exact=True).select_option("tela")
+    escolher_modo(pagina, "Que tela é esta?")
     pagina.locator("#trocar-modo .principal").click()
     expect(botao).to_be_hidden()
+
+
+# ---- os modos salvos ----
+
+def salvar_o_modo(pagina, nome):
+    pagina.get_by_role("button", name="Salvar como modo").click()
+    modal = pagina.locator("#nomear-modo")
+    modal.get_by_label("Nome").fill(nome)
+    modal.get_by_role("button", name="Salvar", exact=True).click()
+    return modal
+
+
+def acao_do_modo(pagina, nome, acao):
+    pagina.locator("#modo-ai").click()
+    pagina.get_by_role("button", name=f"Ações do modo {nome}").click()
+    pagina.get_by_role("menuitem", name=acao).click()
+
+
+def test_salvar_como_modo_e_usar_noutro_fluxo_cria_o_que_falta_num_passo_so(com_teste, app, abrir_editor):
+    pagina = com_teste
+    expect(salvar_o_modo(pagina, "Recibo")).to_be_hidden()
+    expect(pagina.locator("#aviso")).to_contain_text("Modo salvo")
+    pagina.locator("#modo-ai").click()
+    assert [t.split("\n")[0] for t in pagina.locator("#lista-de-modos .escolher-modo").all_inner_texts()] == ["Livre", "Múltipla escolha", "Texto em cálculo", "Que tela é esta?", "Recibo"]
+    app.fechar_editor()
+    pagina = pronto(abrir_editor())
+    adicionar_ai(pagina)
+    antes = pagina.evaluate("foto()")
+    modal = pagina.locator("#trocar-modo")
+    escolher_modo(pagina, "Recibo")
+    expect(modal).to_contain_text("lojanova, string")
+    expect(modal).not_to_contain_text("será trocado")
+    modal.get_by_role("button", name="Cancelar").click()
+    assert pagina.evaluate("foto()") == antes
+    escolher_modo(pagina, "Recibo")
+    modal.get_by_role("button", name="Trocar", exact=True).click()
+    expect(pagina.get_by_label("Contexto", exact=True)).to_have_value("O texto é um recibo.")
+    expect(respostas(pagina).get_by_label("Variável que recebe")).to_have_value("loja")
+    assert pagina.evaluate("estado.variaveis") == [{"nome": "loja", "tipo": "string", "regra": "fixo", "valor": ""}]
+    pagina.keyboard.press("Control+z")
+    ate(pagina, lambda: pagina.evaluate("foto()") == antes)
+
+
+def test_um_nome_repetido_pergunta_antes_de_substituir(com_teste):
+    pagina = com_teste
+    expect(salvar_o_modo(pagina, "Recibo")).to_be_hidden()
+    pagina.get_by_label("Contexto", exact=True).fill("Outro contexto.")
+    modal = salvar_o_modo(pagina, "recibo")
+    expect(modal).to_contain_text("Já existe um modo chamado Recibo")
+    modal.get_by_label("Nome").fill("livre")  # mudar o nome desfaz a pergunta
+    modal.get_by_role("button", name="Salvar", exact=True).click()
+    expect(modal.get_by_role("alert")).to_contain_text("modo do app")
+    modal.get_by_label("Nome").fill("recibo")
+    modal.get_by_role("button", name="Salvar", exact=True).click()
+    modal.get_by_role("button", name="Substituir").click()
+    expect(modal).to_be_hidden()
+    ate(pagina, lambda: pagina.evaluate("modosSalvos.map((m) => m.nome)") == ["recibo"])
+
+
+def test_o_menu_renomeia_e_apaga_so_os_salvos_sem_mudar_o_bloco(com_teste):
+    pagina = com_teste
+    expect(salvar_o_modo(pagina, "Recibo")).to_be_hidden()
+    antes = pagina.evaluate("foto()")
+    acao_do_modo(pagina, "Recibo", "Renomear modo")
+    modal = pagina.locator("#nomear-modo")
+    expect(modal.get_by_label("Nome")).to_have_value("Recibo")
+    modal.get_by_label("Nome").fill("Nota")
+    modal.get_by_role("button", name="Renomear").click()
+    expect(pagina.locator("#lista-de-modos .mais-modo")).to_have_count(1)
+    expect(pagina.locator("#lista-de-modos .escolher-modo").last).to_contain_text("Nota")
+    pagina.locator("#modo-ai").click()
+    acao_do_modo(pagina, "Nota", "Apagar modo")
+    dialogo = pagina.locator("#apagar-decisao")
+    expect(dialogo).to_contain_text("“Nota” sai da lista")
+    dialogo.get_by_role("button", name="Cancelar").click()
+    expect(pagina.locator("#lista-de-modos .mais-modo")).to_have_count(1)
+    pagina.locator("#modo-ai").click()
+    acao_do_modo(pagina, "Nota", "Apagar modo")
+    dialogo.get_by_role("button", name="Apagar").click()
+    expect(pagina.locator("#lista-de-modos .mais-modo")).to_have_count(0)
+    assert pagina.evaluate("foto()") == antes
+
+
+def test_modos_danificados_avisam_e_o_editor_abre(app, abrir_editor, modelo, tmp_path):
+    (tmp_path / "modos.json").write_text("{", encoding="utf-8")
+    pagina = pronto(abrir_editor())
+    expect(pagina.locator("#aviso")).to_contain_text("danificada")
+    adicionar_ai(pagina)
+    expect(do_painel(pagina)).to_be_visible()

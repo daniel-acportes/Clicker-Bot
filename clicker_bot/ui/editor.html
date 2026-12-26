@@ -222,8 +222,9 @@
       <p class="dica">Lê todo o texto, em português ou inglês, e o guarda numa variável String de regra fixa. O bloco seguinte começa assim que o texto chega; se o prazo acabar antes, a execução para. Nada sai do seu PC.</p>
     </div>
     <div data-tipo="ai" hidden>
-      <label class="rotulo-campo" for="modo-ai">Modo</label>
-      <select id="modo-ai" class="campo"></select>
+      <span id="rotulo-modo" class="rotulo-campo">Modo</span>
+      <button type="button" id="modo-ai" class="campo" aria-labelledby="rotulo-modo modo-ai" aria-expanded="false" aria-controls="lista-de-modos"><span></span><span class="icone" aria-hidden="true">expand_more</span></button>
+      <div id="lista-de-modos" role="group" aria-label="Modos" hidden></div>
       <label class="rotulo-campo" for="ler-ai">Texto a ler</label>
       <select id="ler-ai" class="campo"></select>
       <label class="rotulo-campo" for="contexto-ai">Contexto</label>
@@ -251,6 +252,7 @@
           <label class="chip"><input type="radio" name="na-duvida" value="mais_votada"><span class="icone" aria-hidden="true">how_to_vote</span>Usar a mais votada</label>
         </div>
       </div>
+      <button type="button" id="salvar-modo" class="botao escolher-teclas"><span class="icone" aria-hidden="true">bookmark_add</span>Salvar como modo</button>
       <p class="dica">Lê uma variável String e preenche variáveis de regra fixa. EM DÚVIDA não muda nenhuma variável, e também recebe o texto sem os dados e o prazo que acaba. RESPONDEU não garante que a resposta está certa. O raciocínio demora bem mais. Nada sai do seu PC.</p>
       <section id="teste-ai" class="condicao" aria-label="Testar o bloco">
         <div class="cabeca-condicao"><span class="tipo-condicao"><span class="icone" aria-hidden="true">science</span>Testar</span></div>
@@ -447,6 +449,23 @@
     </form>
   </dialog>
 
+  <dialog id="nomear-modo" aria-labelledby="titulo-nomear-modo">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">bookmark_add</span>
+        <h2 id="titulo-nomear-modo"></h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <label>Nome<input name="nome" maxlength="40" autofocus autocomplete="off" spellcheck="false" placeholder="Ex.: Recibo de compra"></label>
+      <p class="dica" aria-live="polite"></p>
+      <p class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal"></button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="sugestao-ai" aria-labelledby="titulo-sugestao-ai">
     <form method="dialog" novalidate>
       <header>
@@ -477,6 +496,7 @@
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
       <p></p>
+      <div class="variaveis-do-modo rolavel"></div>
       <footer>
         <button type="button" class="botao cancelar">Cancelar</button>
         <button class="botao principal">Trocar</button>
@@ -508,6 +528,7 @@
   <script src="editor_campos.js"></script>
   <script src="editor_transcrever.js"></script>
   <script src="editor_ai.js"></script>
+  <script src="editor_modos.js"></script>
   <script src="editor_testar_ai.js"></script>
   <script src="editor_sugerir_ai.js"></script>
   <script src="editor_variaveis.js"></script>

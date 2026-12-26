@@ -12,15 +12,21 @@ function mostrarSugestao() {
   resultadoDaSugestao.hidden = usarSugestao.hidden = !sugerido;
 }
 
+/** Uma variável da resposta que ainda não está no fluxo, ou que ele já tem. */
+function linhaDeVariavel(variavel, descricao, novas, trocadas) {
+  const parte = (tag, classe, texto) => Object.assign(document.createElement(tag), { className: classe, textContent: texto });
+  const nova = novas.find((v) => v.nome === variavel), div = parte("div", "variavel-sugerida", "");
+  div.append(parte("strong", "", variavel), parte("span", "dica", `${nova ? `nova, ${nova.tipo}` : "já existe no fluxo"}${trocadas[variavel] ? `. O nome ${trocadas[variavel]} já é de outra variável` : ""}`));
+  if (descricao) div.append(parte("p", "", descricao));
+  return div;
+}
+
 function desenharSugestao({ pergunta, contexto, resposta, novas, trocadas }) {
   const parte = (tag, classe, texto) => Object.assign(document.createElement(tag), { className: classe, textContent: texto });
   const troca = bloco(selecionado).contexto.trim() ? [parte("p", "aviso-da-troca", "Usar a sugestão troca o contexto e as respostas que estão no bloco.")] : [];
   resultadoDaSugestao.replaceChildren(...troca, parte("span", "rotulo-campo", "Contexto"), parte("p", "contexto-sugerido", contexto), parte("span", "rotulo-campo", "Resposta"));
   for (const { variavel, descricao } of resposta) {
-    const nova = novas.find((v) => v.nome === variavel), div = parte("div", "variavel-sugerida", "");
-    div.append(parte("strong", "", variavel), parte("span", "dica", `${nova ? `nova, ${nova.tipo}` : "já existe no fluxo"}${trocadas[variavel] ? `. O nome ${trocadas[variavel]} já é de outra variável` : ""}`));
-    if (descricao) div.append(parte("p", "", descricao));
-    resultadoDaSugestao.append(div);
+    resultadoDaSugestao.append(linhaDeVariavel(variavel, descricao, novas, trocadas));
   }
   if (pergunta) resultadoDaSugestao.append(parte("p", "dica", `Para melhorar a sugestão, diga no objetivo: ${pergunta}`));
 }

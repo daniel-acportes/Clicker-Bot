@@ -37,11 +37,9 @@ const doModo = (modo) => {
   return structuredClone({ modo, prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", abreviacoes: false, opcoes: undefined, ...campos });
 };
 const novaAi = () => ({ tipo: "ai", ler: null, ...doModo("livre"), respondeu: [], duvida: [] });
-const modoAi = $("#modo-ai"), modalTrocarModo = $("#trocar-modo");
 const opcoesAi = $("#opcoes-ai");
 opcoesAi.append(new Option("Não sei", ""), ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => new Option(n, n)));
 opcoesAi.onchange = () => ajustar({ opcoes: Number(opcoesAi.value) || null });
-modoAi.append(...Object.entries(MODOS_DA_AI).map(([modo, { nome }]) => new Option(nome, modo)));
 
 /** As opções de um seletor de variáveis: as que `serve` aceita e a escolhida, mesmo que não sirva mais (o App recusa ao salvar, dizendo por quê). */
 function oferecerVariaveis(campo, escolhida, serve) {
@@ -52,7 +50,7 @@ function oferecerVariaveis(campo, escolhida, serve) {
 }
 
 function mostrarAi(b) {
-  modoAi.value = b.modo;
+  mostrarModo(b);
   painel.querySelector(".tipo").textContent = MODOS_DA_AI[b.modo].nome;
   oferecerVariaveis(lerAi, b.ler, (v) => v.tipo === "string" && !ehArray(v));
   contextoAi.value = b.contexto;
@@ -126,18 +124,6 @@ function mostrarRespostas(b) {
   novaResposta.hidden = b.modo === "calculo" || b.resposta.length >= MAX_RESPOSTAS;
 }
 
-modoAi.onchange = async () => {
-  const b = bloco(selecionado), novo = modoAi.value, inicial = doModo(b.modo);
-  if (Object.keys(inicial).some((k) => JSON.stringify(b[k]) !== JSON.stringify(inicial[k]))) {
-    modoAi.value = b.modo; // enquanto não confirmar, o modo é o de antes
-    modalTrocarModo.querySelector("p").textContent = `O que você escreveu e escolheu neste bloco será trocado pelo do modo “${MODOS_DA_AI[novo].nome}”. O texto a ler e os blocos dos ramos ficam.`;
-    if (await abrir(modalTrocarModo) !== "ok" || bloco(selecionado) !== b) return;
-  }
-  ajustar(doModo(novo));
-  mostrarAi(b);
-  notar(); // depois da pergunta, nenhum evento da página avisa o desfazer
-};
-modalTrocarModo.querySelector("form").onsubmit = (evento) => { evento.preventDefault(); modalTrocarModo.close("ok"); };
 lerAi.onchange = () => ajustar({ ler: lerAi.value || null });
 contextoAi.oninput = () => ajustar({ contexto: contextoAi.value });
 novaResposta.onclick = () => {

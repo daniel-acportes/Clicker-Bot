@@ -349,7 +349,7 @@ addEventListener("keydown", (evento) => {
   }
 });
 document.addEventListener("pointerdown", (evento) => {
-  if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, #abrir-menu")) fecharMenu();
+  if (ancoraDoMenu && !evento.target.closest("#menu, .mais-bloco, .mais-modo, #abrir-menu")) fecharMenu();
   if (torre.matches(":popover-open") && !evento.target.closest("#torre, #novo-bloco")) fecharTorre();
   if (evento.button === 0 && (selecionado !== null || ramoSelecionado || selecao.size) && !evento.target.closest(".bloco, #painel, #painel-variaveis, #flutuantes, #torre, #menu, #sugestoes, #cabecalho, dialog, #aviso")) selecionar(null);
 }, true);
@@ -374,6 +374,7 @@ async function iniciar() {
   fotoAtual = foto();
   nenhumaAlteracao = serializar();
   if (!dados.original) campoNome.focus();
+  lerModos();
 }
 
 setTimeout(() => temaNaTela || aplicar(TEMA_PADRAO), 3000); // a ponte nunca chegou: mostra a página assim mesmo

@@ -657,7 +657,7 @@ def motivo_do_calculo(bloco, por_nome):
 
 def motivo_das_variaveis_da_ai(bloco, por_nome):
     """Por que o bloco AI não pode ler ou preencher as variáveis que escolheu, ou None (a que não existe e os arrays são ditos à parte)."""
-    lida = por_nome.get(bloco["ler"].casefold())
+    lida = por_nome.get(str(bloco["ler"]).casefold())
     if lida and lida["tipo"] != "string":
         return f"AI: ela só lê uma variável de texto, e {lida['nome']} não é."
     for r in bloco["resposta"]:

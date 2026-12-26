@@ -6,9 +6,10 @@ import pytest
 from playwright.sync_api import expect
 
 from conftest import salvar
-from test_ai import VARIAVEIS, bloco_ai
+from test_ai import VARIAVEIS, bloco_ai, certo
 from test_tela_editor import adicionar, fluxo_salvo, gravacoes, pronto, titulos
 from test_tela_editor_acoes import resumos
+from test_tela_editor_clicar_em import arrastar
 from test_tela_editor_decisao import G, arrastar_para, cartao_de, ramo, salvar_como, salvo
 from test_tela_editor_selecao import caixa, sobre
 from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
@@ -257,3 +258,98 @@ def test_o_aviso_do_transcritor_continua_com_o_texto_dele(abrir_editor, modelo):
     pagina = pronto(abrir_editor())
     pagina.evaluate("() => { avisarSemModelo('transcrever'); }")
     expect(pagina.locator("#sem-transcritor").get_by_role("heading")).to_have_text("Falta o transcritor")
+
+
+# ---- testar ----
+
+
+@pytest.fixture
+def com_teste(app, abrir_editor, modelo):
+    """O fluxo f, só com o AI, e o painel dele aberto."""
+    assert salvar(app, "f", [bloco_ai(), {"tipo": "esperar", "segundos": 1}], variaveis=VARIAVEIS) is None
+    pagina = pronto(abrir_editor("f"), "f")
+    pagina.locator("#fila .cartao").first.click()
+    return pagina
+
+
+def pedir_teste(pagina, texto="PADARIA SOL"):
+    pagina.get_by_label("Texto do teste").fill(texto)
+    pagina.get_by_role("button", name="Testar", exact=True).click()
+
+
+def test_testar_mostra_as_respostas_e_avisa_quando_o_bloco_mudou_depois(com_teste, motor):
+    pagina, resultado = com_teste, com_teste.locator("#resultado-teste-ai")
+    motor.respostas = [[certo(loja="Sol"), certo(loja="Lua"), certo(loja="Sol")]]
+    pedir_teste(pagina)
+    expect(resultado.locator(".ramo-do-teste")).to_have_text("EM DÚVIDA")
+    expect(resultado).to_contain_text("As respostas não bateram")
+    expect(resultado.locator(".valor-do-teste")).to_have_text(["loja = Sol", "loja = Lua", "loja = Sol"])
+    expect(resultado.get_by_text("Motivo: Está no topo.")).to_have_count(3)
+    expect(resultado.get_by_text("Texto lido")).to_have_count(0)
+    antigo = resultado.locator(".teste-antigo")
+    expect(antigo).to_be_hidden()
+    pagina.get_by_label("Contexto", exact=True).fill("Outro contexto.")  # ainda sem salvar
+    expect(antigo).to_be_visible()
+    motor.respostas = [certo(loja="Sol")]
+    pedir_teste(pagina)
+    expect(resultado.locator(".ramo-do-teste")).to_have_text("RESPONDEU")
+    assert motor.pedidos[-1]["instrucao"].startswith("Outro contexto.")
+    pagina.locator("#fila .cartao").nth(1).click()
+    pagina.locator("#fila .cartao").first.click()
+    expect(resultado).to_be_visible()  # o resultado é do bloco, e volta com ele
+
+
+def test_testar_um_bloco_incompleto_diz_o_motivo(com_teste, motor):
+    com_teste.get_by_label("Contexto", exact=True).fill("")
+    pedir_teste(com_teste)
+    expect(com_teste.locator("#aviso")).to_contain_text("escreva o contexto")
+    assert motor.pedidos == []
+
+
+def test_o_teste_se_cancela_e_fechar_o_painel_tambem_cancela(com_teste, motor, app):
+    pagina = com_teste
+    motor.demorar = True
+    fechar_painel = pagina.locator("#painel").get_by_role("button", name="Fechar o painel")
+    for vez, parar in enumerate([pagina.get_by_role("button", name="Cancelar o teste"), fechar_painel], 1):
+        pedir_teste(pagina)
+        expect(pagina.locator("#andamento-teste-ai")).to_be_visible()
+        parar.click()
+        expect(pagina.locator("#andamento-teste-ai")).to_be_hidden()
+        ate(pagina, lambda: motor.fechamentos == vez and not app._teste)
+        expect(pagina.locator("#resultado-teste-ai")).to_be_hidden()
+    pagina.locator("#fila .cartao").first.click()
+    expect(pagina.get_by_role("button", name="Testar", exact=True)).to_be_visible()
+
+
+def test_a_area_do_teste_mostra_o_texto_lido_e_nao_muda_o_fluxo(com_teste, abrir_marcar, motor, transcritor, dispositivo, png_de_teste):
+    pagina = com_teste
+    dispositivo.imagem, dispositivo.tela = png_de_teste, [640, 360]
+    dispositivo.recortes[(50, 30, 50, 40)] = png_de_teste
+    pagina.get_by_role("radio", name="Área da tela").check(force=True)
+    pagina.get_by_role("button", name="Testar", exact=True).click()
+    expect(pagina.locator("#aviso")).to_contain_text("Marque a área")
+    pagina.get_by_role("button", name="Marcar a área do teste").click()
+    janela = abrir_marcar(iniciar=False)
+    expect(janela.locator("html[data-pronto]")).to_be_attached()
+    arrastar(janela, (101, 61), (201, 141))
+    expect(pagina.locator("#miniatura-teste-ai")).to_be_visible()
+    motor.respostas = ["PADARIA <b>SOL</b>", certo(loja="Sol")]
+    pagina.get_by_role("button", name="Testar", exact=True).click()
+    expect(pagina.locator("#resultado-teste-ai .texto-lido")).to_have_text("PADARIA <b>SOL</b>")
+    assert motor.pedidos[0]["imagem"] == png_de_teste
+    assert pagina.evaluate("[sujo(), estado.resolucao]") == [False, None]
+
+
+def test_testar_sem_o_modelo_ou_sem_o_transcritor_leva_ao_download(com_teste, app, monkeypatch, principal):
+    pagina, aviso = com_teste, com_teste.locator("#sem-transcritor")
+    pagina.get_by_role("radio", name="Área da tela").check(force=True)
+    pagina.get_by_role("button", name="Testar", exact=True).click()
+    expect(aviso.get_by_role("heading")).to_have_text("Falta o transcritor")
+    expect(aviso).to_contain_text("Para testar com uma área da tela")
+    aviso.get_by_role("button", name="Agora não").click()
+    monkeypatch.setattr(app._modelos, "_pronto", lambda arquivo: False)
+    pagina.get_by_role("radio", name="Texto colado").check(force=True)
+    pedir_teste(pagina)
+    expect(aviso.get_by_role("heading")).to_have_text("Falta um modelo")
+    aviso.get_by_role("button", name="Ir para o download").click()
+    ate(pagina, lambda: principal.pedidos == ["mostrar"])

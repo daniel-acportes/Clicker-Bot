@@ -81,6 +81,9 @@ EDITOR = {
     "editor-ai-novo": "Fechamento do dia",
     "editor-ai-conferencia": "Fechamento do dia",
     "editor-ai-tela": "Fechamento do dia",
+    "editor-ai-testando": "Fechamento do dia",
+    "editor-ai-teste-respondeu": "Fechamento do dia",
+    "editor-ai-teste-duvida": "Fechamento do dia",
     "editor-ai-trocar-modo": "Fechamento do dia",
     "editor-sem-modelo": "Fechamento do dia",
     "editor-calcular": "Fechamento do dia",
@@ -155,6 +158,20 @@ COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
 )
 TROCAR_MODO = lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("tela")  # noqa: E731
 AI_NOVO = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="AI", exact=True).click())  # noqa: E731
+
+
+def com_teste_da_ai(resultado):
+    """O teste do bloco AI com este `resultado` (JS), ou ainda rodando (None)."""
+    return lambda pagina: pagina.evaluate(
+        """(r) => { const b = bloco(selecionado); teste = { id: b.id, enviado: comoVaiNoTeste(b), busca: r ? null : 1, resultado: r };
+          textoDoTeste.value = "PADARIA SOL\\nTOTAL 9,00\\nDINHEIRO 10,00"; if (r) desenharResultado(r); else andamentoDoTeste.querySelector("span").textContent = "7 s";
+          mostrarTeste(); secaoDoTeste.scrollIntoView({ block: "end", behavior: "instant" }); }""", resultado)
+
+
+def resposta(total, motivo="A loja está no topo, e o total na linha TOTAL.", problema=""):
+    return {"valores": [["loja", "PADARIA SOL"], ["total", total]], "motivo": motivo, "problema": problema}
+
+
 COM_CALCULAR = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = [{ nome: "preço", tipo: "double", regra: "fixo", valor: 2.5 }, { nome: "total", tipo: "double", regra: "fixo", valor: 0 }];
       estado.blocos.push(comId({ tipo: "calcular", conta: "({preço}+1)×2²", variavel: "total" })); desenhar(); centralizar({ animar: false }); }"""
@@ -271,6 +288,10 @@ EDITOR_TELAS = {
                        lambda pagina: pagina.locator("#nova-resposta").scroll_into_view_if_needed()],
     "editor-ai-trocar-modo": [COM_AI, card("AI"), TROCAR_MODO],
     "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica").scroll_into_view_if_needed()],
+    "editor-ai-testando": [COM_AI, card("AI"), com_teste_da_ai(None)],
+    "editor-ai-teste-respondeu": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "respondeu", "porque": "", "segundos": 12.4, "respostas": [resposta("9,00")] * 3})],
+    "editor-ai-teste-duvida": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "duvida", "porque": "as respostas não bateram, total = “9,00” / “10,00” / “9,00”", "segundos": 31.2,
+                               "lido": "PADARIA SOL\nTOTAL 9,00\nDINHEIRO 10,00", "respostas": [resposta("9,00"), resposta("10,00", "O valor pago foi em dinheiro."), resposta("9,00")]})],
     "editor-ai-novo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor .cancelar").click()],
     "editor-sem-modelo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-calcular": [COM_CALCULAR, card("Calcular")],

@@ -16,7 +16,7 @@ from clicker_bot import VERSAO, agendamentos, ai, atualizacao, historico, modelo
 from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
-from clicker_bot.motor import Motor
+from clicker_bot.motor import Interrompido, Motor
 from clicker_bot.regras import (
     ACOES, ajustes_validos, ARQUIVO_ICONES, ARQUIVO_TERMOS, arredondar, arrumar, atalho_valido, ATALHOS, atualizar_valores, bloco_valido, blocos_de,
     caminho_do_ciclo, com_condicoes_proprias, com_dados, com_lacos_proprios, com_os_abertos, com_ponto_de, com_tempo, com_valores_proprios,
@@ -30,6 +30,7 @@ from clicker_bot.regras import (
     tem_pontos, tema_salvo, TIPOS, tirar_item, trocar_gravacao, trocar_variavel, usos_de_fluxos, usos_de_variaveis, VERSAO_DA_EXPORTACAO,
     vezes_validas,
 )
+from clicker_bot.teste_da_ai import testar as testar_o_bloco
 
 
 class App:
@@ -72,6 +73,8 @@ class App:
         self._sem_nome = None  # gravação terminada que ainda não foi salva
         self._destino = None  # nome da gravação que a em curso ou pendente vai substituir (Regravar)
         self._execucao = None  # a Execucao em curso
+        self._teste = None  # o Event que interrompe o teste em curso do bloco AI; o motor é de um só: ou ele, ou a execução
+        self._resultado_do_teste = None  # o que o último teste deu e o editor ainda não buscou
         self._agenda = agendamentos.Agenda(
             pasta / "agendamentos.json", dispositivo.hora, escrever_json, notificar, self._impedimento, self._preparar_agendado, self._motivo_do_alvo
         )
@@ -420,6 +423,8 @@ class App:
             if self._etapas is not None or self._marcando:
                 return
             aviso = f"{self._pendencia()} antes de executar." if self._sem_nome else None
+            if self._teste:
+                aviso = "Um bloco AI está sendo testado no editor. Cancele o teste ou espere ele acabar antes de executar."
             if not aviso and self._em_edicao(*self._selecao or ()):
                 aviso = "Feche o editor antes de executar este fluxo."
             passos = repeticao = tempo = None
@@ -463,12 +468,11 @@ class App:
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um.
         `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa. `variaveis`: as do fluxo."""
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
-        em_uso = self._modelo_em_uso()
         execucao = Execucao(
             self._dispositivo, self._terminou, self._registro, em_fluxo, nome, lambda: self._pausa, self._abrir,
             fluxos=self._fluxos, pontos=self._pontos, temporarios=self._temporarios, documentos=self._documentos,
             motor=self._motor, transcritor=self._modelos.arquivos(modelos.TRANSCRITOR),
-            ai=em_uso and (self._modelos.arquivos(em_uso), {False: modelos.raciocinio(em_uso), True: modelos.raciocinio(em_uso, self._nivel(em_uso))}),
+            ai=self._ai_em_uso(),
         )
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
@@ -651,8 +655,8 @@ class App:
         """Ajustes do item selecionado, ou None se não há como abrir o popup de execução.
         Gravação: {"nome", "velocidade", "ciclos"}; fluxo: {"nome", "repeticao"}. Com tempo de execução, ele vem em "tempo"."""
         with self._trava:
-            if self._sem_nome or self._etapas is not None or self._execucao or not self._selecao or self._em_edicao(*self._selecao):
-                return None  # em edição, `executar` explica
+            if self._sem_nome or self._etapas is not None or self._execucao or self._teste or not self._selecao or self._em_edicao(*self._selecao):
+                return None  # em edição ou testando a AI, `executar` explica
             tipo, nome = self._selecao
             try:
                 if tipo == "fluxo":
@@ -963,6 +967,11 @@ class App:
     def _modelo_em_uso(self):
         return self._modelos.em_uso(self._ia["modelo"], modelos.MODELOS)
 
+    def _ai_em_uso(self):
+        """(os arquivos do modelo em uso, as opções dele {se raciocina: opções}), ou None sem nenhum baixado."""
+        em_uso = self._modelo_em_uso()
+        return em_uso and (self._modelos.arquivos(em_uso), {False: modelos.raciocinio(em_uso), True: modelos.raciocinio(em_uso, self._nivel(em_uso))})
+
     def _nivel(self, modelo):
         niveis, escolhido = modelos.MODELOS[modelo]["raciocinio"], self._ia["raciocinio"].get(modelo)
         return escolhido if escolhido in niveis else niveis[0]
@@ -1009,6 +1018,8 @@ class App:
                 return "Esse modelo não existe."
             if self._execucao:
                 return "Pare a execução antes de apagar."
+            if self._teste:
+                return "Cancele o teste do bloco AI antes de apagar."
             return self._modelos.apagar(item)
 
     def motivo_da_conta(self, conta):
@@ -1061,8 +1072,63 @@ class App:
             finally:
                 self._editor("mostrar")
 
+    def testar_ai(self, bloco, variaveis, entrada):
+        """O Testar do bloco AI: pergunta ao modelo com o `bloco` e as `variaveis` como estão no painel, sem clicar nem mudar nada. `entrada`: {"texto"}
+        ou {"imagem": o recorte que a janela de marcar tirou}. Devolve o motivo, se não começou; o resultado vem em `teste_da_ai`."""
+        if not isinstance(bloco, dict) or bloco.get("tipo") != "ai" or not ai.forma_valida(bloco):
+            return "O bloco não está no formato esperado."
+        bloco = bloco | {ramo: [] for ramo in ai.RAMOS}  # o que há nos ramos não importa para a resposta
+        if motivo := ai.motivo_da_ai(bloco) or motivo_das_variaveis(variaveis):
+            return motivo
+        if recusa := recusa_dos_usos([bloco], variaveis):
+            return recusa["motivo"]
+        texto, imagem = entrada.get("texto"), None
+        with self._trava:
+            if not self._editando:
+                return "Abra o editor de fluxos para testar."
+            if self._etapas is not None or self._execucao or self._marcando:
+                return "Não dá para testar durante uma gravação, execução ou marcação."
+            if self._teste:
+                return "O teste anterior ainda não acabou."
+            if not (em_uso := self._ai_em_uso()):
+                return "Nenhum modelo do bloco AI foi baixado. Baixe um na aba Inteligência artificial."
+            if type(texto) is not str:
+                if not self._modelos.pronto(modelos.TRANSCRITOR):
+                    return "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
+                try:
+                    imagem = self._referencia(entrada.get("imagem")).read_bytes()
+                except (AttributeError, OSError):  # sem recorte, ou ele se foi com o editor anterior
+                    return "Marque a área da tela que a AI vai ler."
+            self._teste, self._resultado_do_teste = Event(), None
+            Thread(target=self._testar, args=(em_uso, bloco, variaveis, texto, imagem, self._teste), daemon=True).start()
+
+    def _testar(self, em_uso, bloco, variaveis, texto, imagem, interromper):
+        inicio = self._dispositivo.agora()
+        try:
+            resultado = testar_o_bloco(self._motor, self._modelos.arquivos(modelos.TRANSCRITOR), em_uso, bloco, variaveis, texto, imagem, interromper)
+            resultado["segundos"] = self._dispositivo.agora() - inicio
+        except Interrompido:
+            resultado = {"cancelado": True}
+        except Exception as erro:
+            resultado = {"motivo": f"Não foi possível testar: {erro}."}
+        with suppress(Exception):
+            self._motor.fechar()  # como na execução: o modelo só ocupa a memória enquanto é usado
+        with self._trava:
+            self._teste, self._resultado_do_teste = None, resultado
+
+    def teste_da_ai(self):
+        """O resultado do teste, uma vez só (None enquanto não acabou): o de `teste_da_ai.testar` com os "segundos", {"cancelado": True} ou {"motivo"}."""
+        with self._trava:
+            resultado, self._resultado_do_teste = self._resultado_do_teste, None
+            return resultado
+
+    def cancelar_teste_da_ai(self):
+        if teste := self._teste:
+            teste.set()
+
     def fechar_editor(self):
         """Fecha o editor (a página já perguntou o que fazer com as alterações). Vale chamar mais de uma vez."""
+        self.cancelar_teste_da_ai()
         with self._trava:
             if not self._editando:
                 return
@@ -1785,6 +1851,8 @@ class App:
             return "uma gravação estava em andamento"
         if self._execucao:
             return "outra execução estava em andamento"
+        if self._teste:
+            return "um bloco AI estava sendo testado no editor"
         if self._sem_nome:
             return "uma gravação sem nome estava esperando"
 
@@ -1842,6 +1910,7 @@ class App:
         """Diz se o app pode fechar sem perder uma gravação."""
         with self._trava:
             self._fechando = True  # nenhum agendamento começa daqui em diante
+            self.cancelar_teste_da_ai()
             execucao = self._execucao
             if self._marcando:
                 self._terminar_marcacao({"cancelada": True})

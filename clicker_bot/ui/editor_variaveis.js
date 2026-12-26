@@ -38,7 +38,10 @@ const RESUMO_DA_REGRA = {
 };
 let emEdicao; // undefined: sem formulário; null: variável nova; número: o índice da que está sendo editada
 
-const marcarPaineis = () => document.body.toggleAttribute("data-painel", !painel.inert || !painelVariaveis.inert);
+function marcarPaineis() {
+  document.body.toggleAttribute("data-painel", !painel.inert || !painelVariaveis.inert);
+  if (painel.inert || selecionado !== teste?.id) cancelarTeste(); // o teste é do bloco que está no painel
+}
 
 function abrirVariaveis() {
   cancelarEscolhaDeTeclas();

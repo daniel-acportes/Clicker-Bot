@@ -360,7 +360,7 @@ body[data-painel] #torre { right: 392px; }
 #form-variavel label.rotulo-campo { margin-bottom: 0; }
 #form-variavel .campo { margin-top: 6px; }
 #form-variavel select.campo { appearance: auto; }
-#form-variavel textarea.campo, #contexto-ai { height: auto; padding: 10px 16px; resize: vertical; }
+#form-variavel textarea.campo, #contexto-ai, #texto-teste-ai { height: auto; padding: 10px 16px; resize: vertical; }
 #form-variavel select.campo option { background: var(--option-bg-color); color: var(--text-color); }
 .valores-proprios { display: grid; gap: 12px; margin-top: 12px; }
 .valor-proprio { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-soft); border-radius: 16px; background: rgba(var(--ink-rgb), .04); }
@@ -410,3 +410,23 @@ body[data-painel] #torre { right: 392px; }
 .tecla-conta:hover { transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 .tecla-conta:active { transform: scale(.97); transition-duration: .18s; }
 .tecla-conta sup { font-size: .65em; }
+
+/* o Testar do bloco AI: a entrada, o andamento e o que a AI respondeu */
+#teste-ai { margin-top: 18px; }
+#teste-ai .campo-ciclos { margin-bottom: 12px; }
+#teste-ai .escolher-teclas { margin-bottom: 0; }
+#area-teste-ai .escolher-teclas { margin-bottom: 14px; }
+#andamento-teste-ai { margin-top: 12px; font-variant-numeric: tabular-nums; }
+#resultado-teste-ai { margin-top: 14px; animation: entrar .5s var(--ease-spring); }
+.ramo-do-teste {
+  width: fit-content; margin: 0 0 8px; padding: 5px 16px; border-radius: 999px; border: 1px solid var(--border-medium); color: var(--secondary-color);
+  font-size: 15px; font-weight: 600; letter-spacing: .14em;
+}
+.ramo-do-teste[data-ramo="respondeu"] { background: var(--face-color); color: var(--on-face-color); border-color: transparent; box-shadow: var(--glow-soft); }
+.painel #resultado-teste-ai .dica { margin: 0 0 6px; overflow-wrap: anywhere; }
+.painel .teste-antigo { color: var(--text-color); }
+.painel .texto-lido { height: auto; max-height: 180px; margin-top: 6px; padding: 10px 16px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resposta-do-teste { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-soft); }
+.valor-do-teste { margin: 4px 0; font-size: 18px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nome-do-valor { color: var(--terciary-color); }
+.problema-do-teste { margin: 4px 0; color: var(--secondary-color); overflow-wrap: anywhere; }

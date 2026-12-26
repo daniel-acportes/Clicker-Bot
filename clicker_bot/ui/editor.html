@@ -231,6 +231,21 @@
         </div>
       </div>
       <p class="dica">Lê uma variável String e preenche variáveis de regra fixa. EM DÚVIDA não muda nenhuma variável, e também recebe o texto sem os dados e o prazo que acaba. RESPONDEU não garante que a resposta está certa. O raciocínio demora bem mais. Nada sai do seu PC.</p>
+      <section id="teste-ai" class="condicao" aria-label="Testar o bloco">
+        <div class="cabeca-condicao"><span class="tipo-condicao"><span class="icone" aria-hidden="true">science</span>Testar</span></div>
+        <div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="entrada-teste" value="texto" checked><span class="icone" aria-hidden="true">content_paste</span>Texto colado</label>
+          <label class="chip"><input type="radio" name="entrada-teste" value="area"><span class="icone" aria-hidden="true">select_all</span>Área da tela</label>
+        </div>
+        <textarea id="texto-teste-ai" class="campo" rows="4" spellcheck="false" aria-label="Texto do teste" placeholder="Cole aqui um texto como o que a AI vai ler"></textarea>
+        <div id="area-teste-ai" hidden>
+          <img id="miniatura-teste-ai" class="miniatura-referencia" alt="A área que o teste lê" hidden>
+          <button type="button" id="marcar-teste-ai" class="botao escolher-teclas"><span class="icone" aria-hidden="true">screenshot_region</span><span class="rotulo-marcar">Marcar a área do teste</span></button>
+        </div>
+        <button type="button" id="testar-ai" class="botao escolher-teclas"><span class="icone" aria-hidden="true">play_arrow</span><span class="rotulo-testar">Testar</span></button>
+        <p id="andamento-teste-ai" class="dica" role="status" hidden>Perguntando à AI… <span aria-hidden="true"></span></p>
+        <div id="resultado-teste-ai" aria-live="polite" hidden></div>
+      </section>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
@@ -450,6 +465,7 @@
   <script src="editor_campos.js"></script>
   <script src="editor_transcrever.js"></script>
   <script src="editor_ai.js"></script>
+  <script src="editor_testar_ai.js"></script>
   <script src="editor_variaveis.js"></script>
   <script src="editor_valores_proprios.js"></script>
   <script src="editor_marcar.js"></script>

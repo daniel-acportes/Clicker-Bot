@@ -41,6 +41,7 @@ function mostrarAi(b) {
   raciocinioAi.checked = b.raciocinio;
   mostrarConferencia(b);
   mostrarRespostas(b);
+  mostrarTeste();
 }
 
 function mostrarConferencia(b) {

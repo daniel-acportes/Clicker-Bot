@@ -13,6 +13,7 @@ from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
 from clicker_bot import VERSAO, agendamentos, atualizacao, historico
+from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
 from clicker_bot.regras import (
@@ -933,6 +934,10 @@ class App:
             finally:
                 self._ajustando = None
         return motivo["motivo"] if isinstance(motivo, dict) else motivo
+
+    def motivo_da_conta(self, conta):
+        """Por que a conta do Calcular não se lê, para o campo dizer enquanto se escreve, ou None."""
+        return motivo_da_conta(conta)
 
     def motivo_da_variavel(self, variavel, outras):
         """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""

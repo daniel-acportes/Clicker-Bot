@@ -4,15 +4,17 @@ import re
 import shutil
 import struct
 from contextlib import suppress
+from decimal import Decimal
 from itertools import count
 from pathlib import Path
 from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
+from clicker_bot.contas import calcular, ErroNaConta
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
-    identidade, itens_do_array, JUNCOES, ler_fluxo, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, OPERADORES,
+    identidade, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, OPERADORES,
     PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
 
@@ -478,6 +480,18 @@ class Execucao:
     def _acao_proximo(self, bloco, ex):
         estado = self._variaveis[bloco["variavel"].casefold()]
         estado[1] = proximo_valor(*estado)
+
+    def _acao_calcular(self, bloco, ex):
+        estado = self._variaveis[bloco["variavel"].casefold()]
+        v = estado[0]
+        valores = {n.casefold(): Decimal(str(self._variaveis[n.casefold()][1])) for n in USO_DE_VARIAVEL.findall(bloco["conta"])}
+        try:
+            resultado = calcular(bloco["conta"], valores, casas_de(v), v["tipo"] == "int", LIMITE_DE_VARIAVEL)
+        except ErroNaConta as erro:
+            raise RuntimeError(f"Calcular {bloco['conta']}: {erro}") from None
+        if self._registro:
+            self._registro.calculo(f"Calcular: {self._com_valores(bloco['conta'])} = {tipo_de(v)[1](resultado)} → {v['nome']}")
+        estado[1] = resultado
 
     def _acao_texto(self, bloco, ex):
         unidades = self._com_valores(bloco["texto"]).encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois

@@ -11,6 +11,7 @@ from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
 
 from clicker_bot import agendamentos
+from clicker_bot.contas import motivo_da_conta, TAMANHO_DA_CONTA
 
 
 CAMPOS = {
@@ -561,6 +562,8 @@ def usos_de_variaveis(blocos):
             yield from ((aqui, b, nome, "Nome do print") for nome in USO_DE_VARIAVEL.findall(b.get("nome", "")))
         elif b["tipo"] == "proximo":
             yield aqui, b, b["variavel"], "Próximo valor"
+        elif b["tipo"] == "calcular":
+            yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b["conta"]), b["variavel"]] if nome)
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel":
                 rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
@@ -583,6 +586,20 @@ def motivo_da_comparacao(c, por_nome):
         return f"{v['nome']}: o operador {c['operador']} não serve para {tipo}."
 
 
+NUMERICOS = ("int", "double")
+
+
+def motivo_do_calculo(bloco, por_nome):
+    """Por que o Calcular não pode usar ou receber as variáveis que escolheu, ou None (a que não existe é dita à parte)."""
+    destino = por_nome.get(str(bloco["variavel"]).casefold())
+    if destino and (destino["regra"] != "fixo" or destino["tipo"] not in NUMERICOS):
+        return f"Calcular: só uma variável numérica de regra fixa recebe o resultado, e {destino['nome']} não é."
+    for nome in USO_DE_VARIAVEL.findall(bloco["conta"]):
+        v = por_nome.get(nome.casefold())
+        if v and v["tipo"] not in NUMERICOS:
+            return f"Calcular: {v['nome']} não é numérica."
+
+
 def recusa_dos_usos(blocos, variaveis):
     """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None."""
     por_nome = {v["nome"].casefold(): v for v in variaveis}
@@ -593,6 +610,8 @@ def recusa_dos_usos(blocos, variaveis):
             return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}
         if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
             return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
+        if b["tipo"] == "calcular" and (motivo := motivo_do_calculo(b, por_nome)):
+            return {"motivo": motivo, "caminho": caminho}
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
                 return {"motivo": motivo, "caminho": caminho}
@@ -614,6 +633,8 @@ def trocar_variavel(blocos, nome, novo):
             b = b | {"nome": troca(b["nome"])}
         elif b["tipo"] == "proximo" and mesmo(b["variavel"]):
             b = b | {"variavel": novo}
+        elif b["tipo"] == "calcular":
+            b = b | {"conta": troca(b["conta"]), "variavel": novo if mesmo(b["variavel"]) else b["variavel"]}
         if "condicoes" in b:
             b = b | {"condicoes": [c | {k: novo for k in ("variavel", "outra") if mesmo(c.get(k))} if c["tipo"] == "variavel" else c for c in b["condicoes"]]}
         return b
@@ -639,6 +660,10 @@ ACOES = {
         "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço; o do print temporário, de 1 a 40 caracteres.",
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
+    "calcular": (
+        lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and motivo_da_conta(r["conta"]) is None,
+        f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
+    ),
     "fluxo": (
         lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos", "imagens"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")
         and all(valores_validos(r[k]) for k in ("valores", "lacos", "imagens") if k in r),

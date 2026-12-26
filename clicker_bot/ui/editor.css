@@ -398,3 +398,15 @@ body[data-painel] #torre { right: 392px; }
 #sugestoes li[aria-selected="true"], #sugestoes li:hover { transform: translateY(-1px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 #sugestoes li:active { transform: scale(.97); transition-duration: .18s; }
 #sugestoes .tipo-sugestao { color: var(--terciary-color); font-weight: 500; font-size: .85em; }
+
+/* os botões da conta: peças pequenas que levantam e brilham (DESIGN.md §2) */
+.teclas-conta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 12px; }
+.tecla-conta {
+  height: 40px; display: grid; place-items: center; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 1.15rem; font-weight: 600; color: var(--text-color);
+  background: var(--primary-dark-opacity-color); border: 1px solid rgba(var(--ink-rgb), .16);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease;
+}
+.tecla-conta:hover { transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+.tecla-conta:active { transform: scale(.97); transition-duration: .18s; }
+.tecla-conta sup { font-size: .65em; }

@@ -177,6 +177,15 @@
       <p class="dica">Roda o fluxo escolhido uma vez, com as variáveis dele, e segue para o próximo bloco. Para repetir, ponha o bloco dentro de um laço.</p>
       <div id="valores-proprios" class="valores-proprios"></div>
     </div>
+    <div data-tipo="calcular" hidden>
+      <label class="rotulo-campo" for="conta">Conta</label>
+      <input type="text" id="conta" class="campo" maxlength="300" autocomplete="off" spellcheck="false" placeholder="({ouro} + 7) × 2³">
+      <div class="teclas-conta" role="group" aria-label="Inserir na conta"><button type="button" class="tecla-conta" data-conta="+" aria-label="Somar">+</button><button type="button" class="tecla-conta" data-conta="−" aria-label="Subtrair">−</button><button type="button" class="tecla-conta" data-conta="×" aria-label="Multiplicar">×</button><button type="button" class="tecla-conta" data-conta="÷" aria-label="Dividir">÷</button><button type="button" class="tecla-conta" data-conta="^" aria-label="Potência"><span>x<sup>y</sup></span></button><button type="button" class="tecla-conta" data-conta="(" aria-label="Abrir parêntese">(</button><button type="button" class="tecla-conta" data-conta=")" aria-label="Fechar parêntese">)</button><button type="button" class="tecla-conta" data-conta="{" aria-label="Variável"><span class="icone" aria-hidden="true">data_object</span></button></div>
+      <output id="erro-conta" class="erro erro-variavel" role="alert"></output>
+      <label class="rotulo-campo" for="destino-calcular">Guardar em</label>
+      <select id="destino-calcular" class="campo" aria-label="Guardar em"></select>
+      <p class="dica">Primeiro os parênteses, depois a potência, × e ÷ e, por fim, + e −. No teclado, * vira ×, / vira ÷ e ^ abre o expoente. Só variáveis numéricas de regra fixa recebem o resultado.</p>
+    </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
     </div>

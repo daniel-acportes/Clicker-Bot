@@ -41,7 +41,7 @@ function inserirSugestao(nome) {
 }
 function atualizarSugestoes(campo) {
   const aberto = /\{([^{}]*)$/.exec(campo.value.slice(0, campo.selectionStart));
-  const itens = aberto ? estado.variaveis.filter((v) => !ehArray(v) && v.nome.toLowerCase().startsWith(aberto[1].toLowerCase())) : [];
+  const itens = aberto ? estado.variaveis.filter((v) => !ehArray(v) && (campo !== campoConta || ehNumero(v.tipo)) && v.nome.toLowerCase().startsWith(aberto[1].toLowerCase())) : [];
   if (!itens.length) return sugestao.campo === campo && fecharSugestoes();
   Object.assign(sugestao, { campo, de: aberto.index, itens });
   sugestoes.replaceChildren(...itens.map((v, i) => {
@@ -82,6 +82,50 @@ function ligarSugestoes(campo) {
   });
 }
 addEventListener("scroll", () => sugestao.campo && fecharSugestoes(), true);
+/* o Calcular: o campo da conta (o teclado vira a escrita visual), os botões dela, o erro enquanto se escreve e o destino */
+const campoConta = $("#conta"), erroConta = $("#erro-conta"), destinoConta = $("#destino-calcular");
+const SOBRESCRITOS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const paraCima = (d) => [...d].map((c) => SOBRESCRITOS[c]).join("");
+/** `*` vira ×, `/` vira ÷ e o `^` seguido de dígitos vira expoente; um expoente com vírgula ou de outro expoente fica como `^`. */
+const contaVisual = (s) => s.replace(/[*×]\*/g, "^").replace(/\*/g, "×").replace(/\//g, "÷")
+  .replace(new RegExp(`([${SOBRESCRITOS}]+)([.,])`, "g"), (_, e, p) => `^${[...e].map((c) => SOBRESCRITOS.indexOf(c)).join("")}${p}`)
+  .replace(new RegExp(`(?<![${SOBRESCRITOS}])\\^(\\d+)(?![\\d.,])`, "g"), (_, d) => paraCima(d))
+  .replace(new RegExp(`([${SOBRESCRITOS}])(\\d+)(?![\\d.,])`, "g"), (_, a, d) => a + paraCima(d));
+let vezDaConta = 0; // a resposta do App que chega depois de outra digitação é descartada
+async function conferirConta() {
+  const vez = ++vezDaConta, motivo = campoConta.value.trim() ? await api().motivo_da_conta(campoConta.value) : null;
+  if (vez !== vezDaConta) return;
+  erroConta.textContent = motivo ?? "";
+  campoConta.setAttribute("aria-invalid", String(Boolean(motivo)));
+}
+function mostrarCalcular(b) {
+  campoConta.value = b.conta;
+  const nomes = estado.variaveis.filter((v) => v.regra === "fixo" && ehNumero(v.tipo)).map((v) => v.nome);
+  if (b.variavel && !nomes.includes(b.variavel)) nomes.push(b.variavel); // o App recusa ao salvar, dizendo por quê
+  destinoConta.replaceChildren(new Option("Escolha a variável", ""), ...nomes.map((n) => new Option(n, n)));
+  destinoConta.value = b.variavel ?? "";
+  conferirConta();
+}
+campoConta.oninput = () => {
+  const visual = contaVisual(campoConta.value);
+  if (visual !== campoConta.value) {
+    const cursor = contaVisual(campoConta.value.slice(0, campoConta.selectionStart)).length;
+    campoConta.value = visual;
+    campoConta.setSelectionRange(cursor, cursor);
+  }
+  ajustar({ conta: campoConta.value });
+  conferirConta();
+};
+for (const botao of painel.querySelectorAll("[data-conta]")) {
+  botao.onmousedown = (evento) => evento.preventDefault(); // o cursor fica onde estava no campo
+  botao.onclick = () => {
+    campoConta.focus();
+    campoConta.setRangeText(botao.dataset.conta, campoConta.selectionStart, campoConta.selectionEnd, "end");
+    campoConta.dispatchEvent(new Event("input", { bubbles: true })); // abre a lista, no `{`
+  };
+}
+destinoConta.onchange = () => ajustar({ variavel: destinoConta.value || null });
+ligarSugestoes(campoConta);
 ligarSugestoes($("#texto"));
 ligarSugestoes($("#nome-print"));
 $("#nome-temporario").oninput = () => {

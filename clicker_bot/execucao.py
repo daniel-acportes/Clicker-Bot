@@ -345,12 +345,12 @@ class Execucao:
         resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
         variaveis = {r["variavel"]: self._variaveis[r["variavel"].casefold()][0] for r in bloco["resposta"]}
         try:
-            conferir_lido(lido)
+            conferir_lido(bloco, lido)
             instrucao, esquema = pedido(bloco, variaveis)
             arquivos, raciocinio = self._ai
             vezes = VEZES if bloco["conferir"] else 1
             respostas = self._motor.responder(
-                arquivos, instrucao, como_dado(lido), esquema, raciocinio[bloco["raciocinio"]], vezes, min(resto, bloco["prazo"]), ex.interromper
+                arquivos, instrucao, como_dado(bloco, lido), esquema, raciocinio[bloco["raciocinio"]], vezes, min(resto, bloco["prazo"]), ex.interromper
             )
             valores, motivo, iguais = decidir(bloco, respostas, variaveis, lido)
         except Interrompido:
@@ -586,18 +586,25 @@ class Execucao:
     def _acao_calcular(self, bloco, ex):
         estado = self._variaveis[bloco["variavel"].casefold()]
         v = estado[0]
-        usadas = [self._variaveis[n.casefold()] for n in USO_DE_VARIAVEL.findall(bloco["conta"])]
+        conta, titulo = bloco.get("conta"), "Calcular"
+        if "da_ai" in bloco:
+            conta, titulo = self._variaveis[bloco["da_ai"].casefold()][1], f"Calcular a conta de {bloco['da_ai']}"
+            if not conta.strip():
+                raise RuntimeError(f"{titulo}: ela está vazia.")
+            if "{" in conta:  # só a conta escrita no bloco usa variáveis
+                raise RuntimeError(f"{titulo}: {comeco_de(conta)} não é uma conta.")
+        usadas = [self._variaveis[n.casefold()] for n in USO_DE_VARIAVEL.findall(conta)]
         valores = {u["nome"].casefold(): como_decimal(atual) for u, atual in usadas}
         formato = formato_de(v)
         try:
-            resultado = calcular(bloco["conta"], valores, casas_de(v), v["tipo"] == "int",
+            resultado = calcular(conta, valores, casas_de(v), v["tipo"] == "int",
                                  LIMITE_DE_VARIAVEL if formato == "numero" else LIMITE_COM_FORMATO, formato != "numero")
         except ErroNaConta as erro:
-            raise RuntimeError(f"Calcular {bloco['conta']}: {erro}") from None
-        registrado = self._registro and self._com_valores(bloco["conta"])  # antes: no Auto, o resultado muda o formato
+            raise RuntimeError(f"Calcular {comeco_de(conta) if 'da_ai' in bloco else conta}: {erro}") from None
+        registrado = self._registro and self._com_valores(conta)  # antes: no Auto, o resultado muda o formato
         if formato == "auto":
             operandos = {u.get("formato_atual", "numero") if formato_de(u) == "auto" else formato_de(u) for u, _ in usadas}
-            v["formato_atual"] = formato_do_resultado(operandos | formatos_dos_numeros(bloco["conta"]), resultado)
+            v["formato_atual"] = formato_do_resultado(operandos | formatos_dos_numeros(conta), resultado)
         if self._registro:
             self._registro.calculo(f"Calcular: {registrado} = {tipo_de(v)[1](resultado)} → {v['nome']}")
         estado[1] = resultado

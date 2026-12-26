@@ -349,7 +349,7 @@ const RESUMOS = {
     return `${onde === "tela" ? "Tela inteira" : onde === "area" ? `Á${area}` : `Print '${temporario}'${area && `, á${area}`}`} → ${variavel ?? "?"}`;
   },
   ai: ({ ler, resposta }) => (ler ? `${ler} → ${resposta.map((r) => r.variavel ?? "?").join(", ")}` : "Escolha o texto a ler"),
-  calcular: ({ conta, variavel }) => (conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
+  calcular: ({ conta, da_ai, variavel }) => (da_ai !== undefined ? (da_ai ? `conta em ${da_ai} → ${variavel ?? "?"}` : "Escolha a conta da AI") : conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
   fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,

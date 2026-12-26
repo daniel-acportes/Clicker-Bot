@@ -5,6 +5,8 @@ import re
 from decimal import Decimal, localcontext
 
 from clicker_bot.ai import Duvida, MAX_LIDO
+from clicker_bot.calculo_da_ai import explicar, INCOGNITA, problema_da_conta, resultado, sem_explicar
+from clicker_bot.contas import ErroNaConta
 from clicker_bot.multipla_escolha import escolher
 from clicker_bot.numeros import EXATO, ler_quantia, LIMITE_COM_FORMATO, separador_decimal
 from clicker_bot.regras import casas_de, formato_de, ler_data, ler_hora, LIMITE_DE_VARIAVEL, NUMERICOS
@@ -18,12 +20,14 @@ MES_ANTES = re.compile(r"(?P<m>[a-z]{3,})\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?,? (?
 HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
 
 
-def conferir_lido(lido):
+def conferir_lido(b, lido):
     """Lança Duvida se nem vale perguntar."""
     if not lido.strip():
         raise Duvida("o texto lido está vazio")
     if len(lido) > MAX_LIDO:  # cortar em silêncio poderia tirar justamente a resposta
         raise Duvida(f"o texto lido tem {len(lido)} caracteres, e a AI lê até {MAX_LIDO}")
+    if b["modo"] == "calculo" and (m := INCOGNITA.search(lido)):  # o modelo às vezes inventa um valor para ela
+        raise Duvida(f"o texto tem uma incógnita, em {comeco_de(lido[max(0, m.start() - 10) : m.end() + 10])}")
 
 
 def sem_espacos_extras(texto):
@@ -95,6 +99,8 @@ def ler_respostas(b, respostas, variaveis, lido):
         except Duvida as duvida:
             return duvida
 
+    if b["abreviacoes"]:
+        respostas = [sem_explicar(r, lido) for r in respostas]
     if b["modo"] != "escolha":
         return [tentar(_ler_resposta, b, r, variaveis, lido) for r in respostas]
     copias = [tentar(_ler_copia, r) for r in respostas]
@@ -127,10 +133,20 @@ def _da_escolha(b, copia, escolha, variaveis, lido):
     return {nome: (converter(variaveis[nome], t, lido), t) for nome, t in textos.items()}, motivo, faltam
 
 
+def _conferir_conta(conta, lido):
+    try:
+        resultado(conta)
+    except ErroNaConta as erro:
+        raise Duvida(f"a conta {comeco_de(conta)} não se calcula: {erro}") from None
+    if problema := problema_da_conta(conta, lido):
+        raise Duvida(problema)
+
+
 def _ler_resposta(b, resposta, variaveis, lido):
     try:
         dados = json.loads(resposta)
-        motivo, textos, faltam = dados["motivo"], {r["variavel"]: dados["resposta"][r["variavel"]] for r in b["resposta"]}, dados["faltam_dados"]
+        escritas = {b["resposta"][0]["variavel"]: dados["resposta"]} if b["modo"] == "calculo" else dados["resposta"]
+        motivo, textos, faltam = dados["motivo"], {r["variavel"]: escritas[r["variavel"]] for r in b["resposta"]}, dados["faltam_dados"]
         if type(motivo) is not str or type(faltam) is not bool or any(type(t) is not str for t in textos.values()):
             raise ValueError
         textos = {nome: t.strip() for nome, t in textos.items()}
@@ -141,6 +157,8 @@ def _ler_resposta(b, resposta, variaveis, lido):
     try:
         if vazia := next((nome for nome, t in textos.items() if not t), None):
             raise Duvida(f"{vazia} ficou sem resposta")
+        if b["modo"] == "calculo":
+            _conferir_conta(*textos.values(), explicar(lido) if b["abreviacoes"] else lido)
         return {nome: (converter(variaveis[nome], t, lido), t) for nome, t in textos.items()}, motivo, faltam
     except Duvida as duvida:
         raise Duvida("faltam dados no texto" if faltam else str(duvida), motivo) from None
@@ -158,7 +176,7 @@ def decidir(b, respostas, variaveis, lido):
         for _, motivo, faltam in lidas:
             if faltam:
                 raise Duvida("faltam dados no texto", motivo)
-    comparavel = lambda valor: sem_espacos_extras(valor) if type(valor) is str else valor  # noqa: E731
+    comparavel = resultado if b["modo"] == "calculo" else lambda valor: sem_espacos_extras(valor) if type(valor) is str else valor
     iguais = {}
     for valores, motivo, _ in lidas:
         iguais.setdefault(tuple(comparavel(valor) for valor, _ in valores.values()), []).append((valores, motivo))

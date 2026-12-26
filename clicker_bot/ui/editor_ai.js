@@ -1,6 +1,7 @@
 /* o bloco AI: o modo, o texto a ler, o contexto, as variáveis da resposta com a descrição de cada uma o prazo, o raciocínio e a conferência */
 const lerAi = $("#ler-ai"), contextoAi = $("#contexto-ai"), respostasAi = $("#respostas-ai"), prazoAi = $("#prazo-ai"), novaResposta = $("#nova-resposta");
 const raciocinioAi = $("#raciocinio-ai"), conferirAi = $("#conferir-ai"), naDuvidaAi = document.querySelectorAll("[name=na-duvida]");
+const abreviacoesAi = $("#abreviacoes-ai");
 const MAX_RESPOSTAS = 10;
 /* De onde cada modo parte: o que ele preenche no bloco, que depois se edita à vontade. */
 const MODOS_DA_AI = {
@@ -10,6 +11,13 @@ const MODOS_DA_AI = {
     contexto: `Você lê a transcrição de uma questão de múltipla escolha. Escolha a opção que atende ao que é pedido, e não a que só repete as palavras do enunciado. Uma opção como "outro valor" é a certa quando nenhuma outra bate com o resultado.`,
     resposta: [{ variavel: null, recebe: "texto" }],
     opcoes: null, // quantas a questão tem; null: "Não sei"
+  },
+  calculo: {
+    nome: "Texto em cálculo",
+    contexto: `Você lê um enunciado e o transforma na conta que dá a resposta pedida.`,
+    resposta: [{ variavel: null }],
+    raciocinio: true, // medido: com ele o 4B acerta mais contas, e o 9B, as mesmas
+    abreviacoes: true,
   },
   tela: {
     nome: "Que tela é esta?",
@@ -26,7 +34,7 @@ const RECEBE_NA_ESCOLHA = { texto: "O texto da opção", posicao: "A posição (
 /** O que o `modo` põe no bloco: tudo menos o texto a ler e os ramos. */
 const doModo = (modo) => {
   const { nome, ...campos } = MODOS_DA_AI[modo];
-  return structuredClone({ modo, prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", opcoes: undefined, ...campos });
+  return structuredClone({ modo, prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", abreviacoes: false, opcoes: undefined, ...campos });
 };
 const novaAi = () => ({ tipo: "ai", ler: null, ...doModo("livre"), respondeu: [], duvida: [] });
 const modoAi = $("#modo-ai"), modalTrocarModo = $("#trocar-modo");
@@ -52,6 +60,8 @@ function mostrarAi(b) {
   $("#da-escolha-ai").hidden = b.modo !== "escolha";
   opcoesAi.value = b.opcoes ?? "";
   raciocinioAi.checked = b.raciocinio;
+  abreviacoesAi.checked = b.abreviacoes;
+  $("#da-conta-ai").hidden = b.modo !== "calculo";
   mostrarConferencia(b);
   mostrarRespostas(b);
   mostrarTeste();
@@ -74,13 +84,13 @@ function mostrarRespostas(b) {
       <label class="rotulo-campo descricao-da-resposta">O que entra nela<input type="text" class="campo" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Exemplo: o nome da loja"></label>
       <label class="rotulo-campo valores-da-resposta">Valores possíveis<textarea class="campo" rows="4" spellcheck="false" aria-label="Valores possíveis" placeholder="Opcional: de 2 a 10, um por linha"></textarea></label>`;
     const [variavel, descricao, valores, tirar] = [".variavel-da-resposta select", "input", "textarea", ".remover-condicao"].map((s) => div.querySelector(s));
-    const naEscolha = b.modo === "escolha", recebe = div.querySelector(".o-que-recebe select");
+    const naEscolha = b.modo === "escolha", soTexto = b.modo === "calculo", recebe = div.querySelector(".o-que-recebe select");
     const mudar = (campo) => ajustar({ resposta: bloco(selecionado).resposta.map((o, n) => (n === i ? { ...o, ...campo } : o)) });
-    const oferecer = (escolhida) => oferecerVariaveis(variavel, escolhida, (v) => v.regra === "fixo" && (!naEscolha || (recebe.value === "posicao" ? ehNumero(v.tipo) : v.tipo === "string")));
+    const oferecer = (escolhida) => oferecerVariaveis(variavel, escolhida, (v) => v.regra === "fixo" && (soTexto || naEscolha && recebe.value !== "posicao" ? v.tipo === "string" : !naEscolha || ehNumero(v.tipo)));
     recebe.append(...Object.entries(RECEBE_NA_ESCOLHA).map(([valor, nome]) => new Option(nome, valor)));
     recebe.value = r.recebe ?? "";
     recebe.parentElement.hidden = !naEscolha;
-    div.querySelector(".descricao-da-resposta").hidden = naEscolha;
+    div.querySelector(".descricao-da-resposta").hidden = naEscolha || soTexto;
     recebe.onchange = () => {
       const antes = variavel.value;
       oferecer(null);
@@ -89,7 +99,7 @@ function mostrarRespostas(b) {
     };
     oferecer(r.variavel);
     const tipo = () => estado.variaveis.find((v) => v.nome === variavel.value)?.tipo;
-    const mostrarValores = () => { valores.parentElement.hidden = naEscolha || tipo() !== "string" && !valores.value; };
+    const mostrarValores = () => { valores.parentElement.hidden = naEscolha || soTexto || tipo() !== "string" && !valores.value; };
     valores.value = (r.valores ?? []).join("\n");
     valores.oninput = () => {
       const linhas = valores.value.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -112,7 +122,7 @@ function mostrarRespostas(b) {
     };
     return div;
   }));
-  novaResposta.hidden = b.resposta.length >= MAX_RESPOSTAS;
+  novaResposta.hidden = b.modo === "calculo" || b.resposta.length >= MAX_RESPOSTAS;
 }
 
 modoAi.onchange = async () => {
@@ -136,6 +146,7 @@ novaResposta.onclick = () => {
   respostasAi.lastElementChild.querySelector(".variavel-da-resposta select").focus();
 };
 raciocinioAi.onchange = () => ajustar({ raciocinio: raciocinioAi.checked });
+abreviacoesAi.onchange = () => ajustar({ abreviacoes: abreviacoesAi.checked });
 conferirAi.onchange = () => {
   ajustar({ conferir: conferirAi.checked });
   mostrarConferencia(bloco(selecionado));

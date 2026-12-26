@@ -6,6 +6,7 @@ from test_tela_editor import fluxo_salvo, pronto
 from test_tela_editor_acoes import adicionar_acao, resumos
 from test_tela_editor_decisao import salvar_como, salvo
 from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
+from test_tela_fluxos import ate
 
 
 def campo(pagina):
@@ -98,3 +99,24 @@ def test_o_teclado_nao_estraga_um_numero_com_letra_depois_do_expoente(abrir_edit
     pagina.keyboard.type("2^1M")
     expect(campo(pagina)).to_have_value("2^1M")
     expect(pagina.locator("#erro-conta")).to_be_empty()
+
+
+def test_usar_a_conta_da_ai_escolhe_a_variavel_de_texto_e_volta(abrir_editor, tmp_path):
+    pagina = com_calcular(abrir_editor)
+    origem = pagina.get_by_label("Variável com a conta")
+    expect(pagina.get_by_role("radio", name="Escrever a conta")).to_be_checked()
+    expect(origem).to_be_hidden()
+    pagina.locator("label.chip", has_text="Usar a conta da AI").click()
+    expect(campo(pagina)).to_be_hidden()
+    assert origem.locator("option").all_inner_texts() == ["Escolha a variável", "nome"] and resumos(pagina) == ["Escolha a conta da AI"]
+    origem.select_option("nome")
+    pagina.get_by_label("Guardar em").select_option("total")
+    assert resumos(pagina) == ["conta em nome → total"]
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"] == [{"tipo": "calcular", "da_ai": "nome", "variavel": "total"}]
+    pagina.locator("label.chip", has_text="Escrever a conta").click()
+    expect(origem).to_be_hidden()
+    campo(pagina).fill("1+1")
+    pagina.keyboard.press("Control+s")
+    ate(pagina, lambda: fluxo_salvo(tmp_path, "f")["blocos"] == [{"tipo": "calcular", "conta": "1+1", "variavel": "total"}])

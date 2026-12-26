@@ -158,7 +158,7 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
 .escolher-teclas .icone { font-size: 22px; }
 .escolher-teclas[data-escolhendo] { border-color: var(--primary-color); box-shadow: var(--glow-strong); }
 .chip:has(input:disabled) { opacity: .45; }
-[data-tipo="clicar_em"] .campo-ciclos, [data-tipo="transcrever"] .campo-ciclos, [data-tipo="ai"] .campo-ciclos { flex-wrap: wrap; }
+[data-tipo="clicar_em"] .campo-ciclos, [data-tipo="transcrever"] .campo-ciclos, [data-tipo="ai"] .campo-ciclos, [data-tipo="calcular"] .campo-ciclos { flex-wrap: wrap; }
 :is([data-tipo="transcrever"], [data-tipo="ai"]) .chip-duplo { width: fit-content; margin-bottom: 14px; }
 .chip {
   position: relative; display: flex; flex: none; align-items: center; gap: 6px; height: 47px; margin: 0; padding: 0 16px 0 12px;
@@ -411,7 +411,7 @@ body[data-painel] #torre { right: 392px; }
 .tecla-conta:active { transform: scale(.97); transition-duration: .18s; }
 .tecla-conta sup { font-size: .65em; }
 
-#da-escolha-ai .dica { margin-bottom: 14px; }
+#da-escolha-ai .dica, #da-conta-ai, #dica-abreviacoes, #conta-escrita .dica, #conta-pronta .dica { margin-bottom: 14px; }
 
 /* o Testar do bloco AI: a entrada, o andamento e o que a AI respondeu */
 #teste-ai { margin-top: 18px; }

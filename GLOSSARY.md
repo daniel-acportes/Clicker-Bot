@@ -95,11 +95,14 @@ A ação que lê todo o texto de uma área, da tela inteira ou de um print tempo
 _Avoid_: OCR (é a técnica), ler texto (é o que a condição de texto faz)
 
 **Calcular**:
-A ação que resolve uma conta e guarda o resultado numa variável numérica.
+A ação que resolve uma conta, escrita nela ou guardada pela AI numa variável de texto, e guarda o resultado numa variável numérica.
 
 **Conta**:
 Uma expressão com números, variáveis numéricas, soma, subtração, multiplicação, divisão, potência e parênteses. Não tem incógnita.
 _Avoid_: Fórmula, equação, expressão
+
+**Abreviação**:
+Um número escrito de forma curta, como 1.33M ou 2 mil. O bloco AI pode explicá-la ao modelo, pondo o valor ao lado, sem mudar o texto guardado.
 
 **Formato do número**:
 Como uma variável numérica aparece: Número (1000000), Letras (1M), Notação científica (1 × 10⁶) ou Auto, que repete o formato em que o valor chegou.

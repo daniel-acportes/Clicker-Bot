@@ -98,14 +98,25 @@ async function conferirConta() {
   erroConta.textContent = motivo ?? "";
   campoConta.setAttribute("aria-invalid", String(Boolean(motivo)));
 }
+const contaDaAi = $("#conta-da-ai"), deOndeVemAConta = painel.querySelectorAll("[name=de-onde-conta]");
 function mostrarCalcular(b) {
-  campoConta.value = b.conta;
+  const daAi = b.da_ai !== undefined;
+  for (const r of deOndeVemAConta) r.checked = (r.value === "ai") === daAi;
+  $("#conta-escrita").hidden = daAi;
+  $("#conta-pronta").hidden = !daAi;
+  oferecerVariaveis(contaDaAi, b.da_ai, (v) => v.tipo === "string" && !ehArray(v));
+  campoConta.value = b.conta ?? "";
   const nomes = estado.variaveis.filter((v) => v.regra === "fixo" && ehNumero(v.tipo)).map((v) => v.nome);
   if (b.variavel && !nomes.includes(b.variavel)) nomes.push(b.variavel); // o App recusa ao salvar, dizendo por quê
   destinoConta.replaceChildren(new Option("Escolha a variável", ""), ...nomes.map((n) => new Option(n, n)));
   destinoConta.value = b.variavel ?? "";
   conferirConta();
 }
+for (const r of deOndeVemAConta) r.onchange = () => {
+  ajustar(r.value === "ai" ? { conta: undefined, da_ai: null } : { conta: "", da_ai: undefined });
+  mostrarCalcular(bloco(selecionado));
+};
+contaDaAi.onchange = () => ajustar({ da_ai: contaDaAi.value || null });
 campoConta.oninput = () => {
   const visual = contaVisual(campoConta.value);
   if (visual !== campoConta.value) {

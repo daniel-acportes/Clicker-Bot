@@ -21,7 +21,7 @@ def bloco_ai(*resposta, ler="lido", respondeu=(), duvida=(), **campos):
     return {
         "tipo": "ai", "modo": "livre", "ler": ler, "contexto": "O texto é um recibo.",
         "resposta": [{"variavel": v, "descricao": d} | ({"valores": valores[0]} if valores else {}) for v, d, *valores in resposta or [("loja", "o nome da loja")]],
-        "prazo": 300, "raciocinio": False, "conferir": True, "na_duvida": "duvida", "respondeu": list(respondeu), "duvida": list(duvida),
+        "prazo": 300, "raciocinio": False, "conferir": True, "na_duvida": "duvida", "abreviacoes": False, "respondeu": list(respondeu), "duvida": list(duvida),
     } | campos  # fmt: skip
 
 

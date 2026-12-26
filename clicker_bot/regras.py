@@ -610,7 +610,7 @@ def usos_de_variaveis(blocos):
         elif b["tipo"] == "proximo":
             yield aqui, b, b["variavel"], "Próximo valor"
         elif b["tipo"] == "calcular":
-            yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b["conta"]), b["variavel"]] if nome)
+            yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b.get("conta", "")), b.get("da_ai"), b["variavel"]] if nome)
         elif b["tipo"] == "transcrever":
             yield aqui, b, b["variavel"], "Transcrever"
         elif b["tipo"] == "ai":
@@ -647,7 +647,9 @@ def motivo_do_calculo(bloco, por_nome):
     destino = por_nome.get(str(bloco["variavel"]).casefold())
     if destino and (destino["regra"] != "fixo" or destino["tipo"] not in NUMERICOS):
         return f"Calcular: só uma variável numérica de regra fixa recebe o resultado, e {destino['nome']} não é."
-    for nome in USO_DE_VARIAVEL.findall(bloco["conta"]):
+    if (da_ai := por_nome.get(str(bloco.get("da_ai")).casefold())) and da_ai["tipo"] != "string":
+        return f"Calcular: a conta da AI fica numa variável de texto, e {da_ai['nome']} não é."
+    for nome in USO_DE_VARIAVEL.findall(bloco.get("conta", "")):
         v = por_nome.get(nome.casefold())
         if v and v["tipo"] not in NUMERICOS:
             return f"Calcular: {v['nome']} não é numérica."
@@ -664,6 +666,8 @@ def motivo_das_variaveis_da_ai(bloco, por_nome):
             return f"AI: só uma variável de regra fixa recebe a resposta, e {v['nome']} não é."
         if v and "valores" in r and v["tipo"] != "string":
             return f"AI: só uma variável de texto tem valores possíveis, e {v['nome']} não é."
+        if v and bloco["modo"] == "calculo" and v["tipo"] != "string":
+            return f"AI: a conta fica numa variável de texto, e {v['nome']} não é."
         if v and "recebe" in r and (v["tipo"] in NUMERICOS) != (r["recebe"] == "posicao"):
             return f"AI: {v['nome']} precisa ser uma variável numérica para receber a posição." if r["recebe"] == "posicao" else (
                 f"AI: {v['nome']} precisa ser uma variável de texto para receber {'a letra ou o número' if r['recebe'] == 'rotulo' else 'o texto'} da opção.")
@@ -708,7 +712,7 @@ def trocar_variavel(blocos, nome, novo):
         elif b["tipo"] in ("proximo", "transcrever") and mesmo(b["variavel"]):
             b = b | {"variavel": novo}
         elif b["tipo"] == "calcular":
-            b = b | {"conta": troca(b["conta"]), "variavel": novo if mesmo(b["variavel"]) else b["variavel"]}
+            b = b | {k: novo if mesmo(b[k]) else b[k] for k in ("da_ai", "variavel") if k in b} | ({"conta": troca(b["conta"])} if "conta" in b else {})
         elif b["tipo"] == "ai":
             b = b | {"ler": novo if mesmo(b["ler"]) else b["ler"], "resposta": [r | {"variavel": novo} if mesmo(r["variavel"]) else r for r in b["resposta"]]}
         if "condicoes" in b:
@@ -737,8 +741,9 @@ ACOES = {
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
     "calcular": (
-        lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and r["variavel"] != "" and motivo_da_conta(r["conta"]) is None,
-        f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
+        lambda r: type(r.get("variavel")) is str and r["variavel"] != ""
+        and (r.keys() == {"conta", "variavel"} and motivo_da_conta(r["conta"]) is None or r.keys() == {"da_ai", "variavel"} and type(r["da_ai"]) is str and r["da_ai"] != ""),
+        f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, ou escolha a variável com a conta da AI, e escolha a que recebe o resultado.",
     ),
     "transcrever": (
         lambda r: transcrever_valido(r),  # definida adiante, junto do "Clicar em"

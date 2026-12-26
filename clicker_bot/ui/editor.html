@@ -178,13 +178,25 @@
       <div id="valores-proprios" class="valores-proprios"></div>
     </div>
     <div data-tipo="calcular" hidden>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="de-onde-conta" value="escrita"><span class="icone" aria-hidden="true">edit</span>Escrever a conta</label>
+        <label class="chip"><input type="radio" name="de-onde-conta" value="ai"><span class="icone" aria-hidden="true">neurology</span>Usar a conta da AI</label>
+      </div>
+      <div id="conta-escrita">
       <label class="rotulo-campo" for="conta">Conta</label>
       <input type="text" id="conta" class="campo" maxlength="300" autocomplete="off" spellcheck="false" placeholder="({ouro} + 7) × 2³">
       <div class="teclas-conta" role="group" aria-label="Inserir na conta"><button type="button" class="tecla-conta" data-conta="+" aria-label="Somar">+</button><button type="button" class="tecla-conta" data-conta="−" aria-label="Subtrair">−</button><button type="button" class="tecla-conta" data-conta="×" aria-label="Multiplicar">×</button><button type="button" class="tecla-conta" data-conta="÷" aria-label="Dividir">÷</button><button type="button" class="tecla-conta" data-conta="^" aria-label="Potência"><span>x<sup>y</sup></span></button><button type="button" class="tecla-conta" data-conta="(" aria-label="Abrir parêntese">(</button><button type="button" class="tecla-conta" data-conta=")" aria-label="Fechar parêntese">)</button><button type="button" class="tecla-conta" data-conta="{" aria-label="Inserir variável"><span class="icone" aria-hidden="true">data_object</span></button></div>
       <output id="erro-conta" class="erro erro-variavel" role="alert"></output>
+        <p class="dica">Primeiro os parênteses, depois a potência, × e ÷ e, por fim, + e −. No teclado, * vira ×, / vira ÷ e ^ abre o expoente.</p>
+      </div>
+      <div id="conta-pronta" hidden>
+        <label class="rotulo-campo" for="conta-da-ai">Variável com a conta</label>
+        <select id="conta-da-ai" class="campo"></select>
+        <p class="dica">A variável de texto que o bloco AI preenche no modo “Texto em cálculo”. Se ela estiver vazia ou não tiver uma conta, a execução para e diz o motivo.</p>
+      </div>
       <label class="rotulo-campo" for="destino-calcular">Guardar em</label>
       <select id="destino-calcular" class="campo" aria-label="Guardar em"></select>
-      <p class="dica">Primeiro os parênteses, depois a potência, × e ÷ e, por fim, + e −. No teclado, * vira ×, / vira ÷ e ^ abre o expoente. Só variáveis numéricas de regra fixa recebem o resultado.</p>
+      <p class="dica">Só variáveis numéricas de regra fixa recebem o resultado.</p>
     </div>
     <div data-tipo="transcrever" hidden>
       <span class="rotulo-campo">Ler</span>
@@ -222,11 +234,14 @@
         <p class="dica">Leia só a área da questão: na tela inteira, o transcritor às vezes pula uma opção, e a posição sai errada. Para clicar na certa, guarde o texto dela e use “Clicar em” com a variável.</p>
       </div>
       <span class="rotulo-campo">Resposta</span>
+      <p id="da-conta-ai" class="dica" hidden>A variável guarda a conta, não o resultado. Para resolvê-la, ponha um Calcular em RESPONDEU e escolha “Usar a conta da AI”.</p>
       <div id="respostas-ai" class="condicoes"></div>
       <button type="button" id="nova-resposta" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar resposta</button>
       <label class="rotulo-campo" for="prazo-ai">Prazo da resposta (min)</label>
       <input type="number" id="prazo-ai" class="campo" min="5" max="30" step="1" inputmode="numeric">
       <label class="chip chip-duplo"><input type="checkbox" id="raciocinio-ai"><span class="icone" aria-hidden="true">psychology</span>Usar raciocínio</label>
+      <label class="chip chip-duplo"><input type="checkbox" id="abreviacoes-ai"><span class="icone" aria-hidden="true">123</span>Explicar números abreviados</label>
+      <p id="dica-abreviacoes" class="dica">A AI lê 1.33M como 1.33M (= 1330000). O texto guardado na variável não muda.</p>
       <label class="chip chip-duplo"><input type="checkbox" id="conferir-ai"><span class="icone" aria-hidden="true">fact_check</span>Conferir com três respostas</label>
       <div id="na-duvida-ai">
         <span class="rotulo-campo">Se as três não baterem</span>

@@ -82,6 +82,8 @@ EDITOR = {
     "editor-ai-conferencia": "Fechamento do dia",
     "editor-ai-tela": "Fechamento do dia",
     "editor-ai-escolha": "Fechamento do dia",
+    "editor-ai-calculo": "Fechamento do dia",
+    "editor-calcular-da-ai": "Fechamento do dia",
     "editor-ai-testando": "Fechamento do dia",
     "editor-ai-teste-respondeu": "Fechamento do dia",
     "editor-ai-teste-duvida": "Fechamento do dia",
@@ -154,7 +156,7 @@ COM_TRANSCREVER_PRINT = lambda pagina: pagina.evaluate(  # noqa: E731
 COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = ["lido", "loja", "total"].map((nome) => ({ nome, tipo: "string", regra: "fixo", valor: "" }));
       estado.blocos = [comId({ tipo: "ai", modo: "livre", ler: "lido", contexto: "O texto é um recibo de compra. Ache o nome da loja e o valor total pago.",
-        resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida",
+        resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", abreviacoes: false,
         respondeu: [comId({ tipo: "texto", texto: "{loja}: {total}" })], duvida: [] })]; desenhar(); centralizar({ animar: false }); }"""
 )
 TROCAR_MODO = lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("tela")  # noqa: E731
@@ -291,6 +293,9 @@ EDITOR_TELAS = {
     "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica").scroll_into_view_if_needed()],
     "editor-ai-escolha": [COM_AI, card("AI"), lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("escolha"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
                           lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("loja"), lambda pagina: pagina.locator("#nova-resposta").scroll_into_view_if_needed()],
+    "editor-ai-calculo": [COM_AI, card("AI"), lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("calculo"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
+                          lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("total"), lambda pagina: pagina.locator("#abreviacoes-ai").scroll_into_view_if_needed()],
+    "editor-calcular-da-ai": [COM_CALCULAR, card("Calcular"), lambda pagina: pagina.locator("label.chip", has_text="Usar a conta da AI").click()],
     "editor-ai-testando": [COM_AI, card("AI"), com_teste_da_ai(None)],
     "editor-ai-teste-respondeu": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "respondeu", "porque": "", "segundos": 12.4, "respostas": [resposta("9,00")] * 3})],
     "editor-ai-teste-duvida": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "duvida", "porque": "as respostas não bateram, total = “9,00” / “10,00” / “9,00”", "segundos": 31.2,

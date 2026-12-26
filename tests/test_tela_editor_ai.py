@@ -164,7 +164,7 @@ def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_
     pagina = com_ai(abrir_editor)
     modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
     assert do_painel(pagina).locator("select, input, textarea").first.get_attribute("id") == "modo-ai"
-    assert modo.locator("option").all_inner_texts() == ["Livre", "Múltipla escolha", "Que tela é esta?"]
+    assert modo.locator("option").all_inner_texts() == ["Livre", "Múltipla escolha", "Texto em cálculo", "Que tela é esta?"]
     modo.select_option("Que tela é esta?")  # nada foi escrito: não pergunta
     expect(pagina.locator("#trocar-modo")).to_be_hidden()
     assert "tela" in contexto.input_value()
@@ -213,6 +213,30 @@ def test_multipla_escolha_pede_o_que_cada_variavel_recebe(abrir_editor, modelo, 
     respostas(pagina).get_by_label("Variável que recebe").select_option("loja")
     pagina.keyboard.press("Control+s")
     ate(pagina, lambda: fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("loja", ""), contexto="É um recibo.")])  # nada da escolha fica no bloco
+
+
+def test_texto_em_calculo_guarda_a_conta_numa_variavel_de_texto(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    modo, abreviacoes = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Explicar números abreviados")
+    expect(abreviacoes).not_to_be_checked()
+    expect(pagina.locator("#da-conta-ai")).to_be_hidden()
+    modo.select_option("Texto em cálculo")
+    expect(abreviacoes).to_be_checked()
+    expect(pagina.get_by_label("Usar raciocínio")).to_be_checked()
+    expect(pagina.locator("#da-conta-ai")).to_contain_text("Usar a conta da AI")
+    expect(pagina.get_by_role("button", name="Adicionar resposta")).to_be_hidden()
+    for campo in ("O que entra nela", "Valores possíveis", "O que guardar"):
+        expect(respostas(pagina).get_by_label(campo)).to_be_hidden()
+    destino = respostas(pagina).get_by_label("Variável que recebe")
+    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja"]
+    destino.select_option("loja")
+    expect(respostas(pagina).get_by_label("Valores possíveis")).to_be_hidden()
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    abreviacoes.uncheck()
+    salvar_como(pagina)
+    salvo(pagina)
+    [b] = fluxo_salvo(tmp_path, "f")["blocos"]
+    assert b["modo"] == "calculo" and b["abreviacoes"] is False and b["resposta"] == [{"variavel": "loja"}]
 
 
 def test_trocar_de_modo_num_bloco_editado_pergunta_antes(abrir_editor, modelo):

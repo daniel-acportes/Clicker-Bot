@@ -24,11 +24,11 @@ def testar(motor, transcritor, ai, bloco, variaveis, texto, imagem, interromper)
     da_resposta = {r["variavel"]: por_nome[r["variavel"].casefold()] for r in bloco["resposta"]}
     respostas, ramo, porque = [], "duvida", ""
     try:
-        conferir_lido(texto)
+        conferir_lido(bloco, texto)
         instrucao, esquema = pedido(bloco, da_resposta)
         arquivos, raciocinio = ai
         vezes = VEZES if bloco["conferir"] else 1
-        vieram = motor.responder(arquivos, instrucao, como_dado(texto), esquema, raciocinio[bloco["raciocinio"]], vezes, bloco["prazo"], interromper)
+        vieram = motor.responder(arquivos, instrucao, como_dado(bloco, texto), esquema, raciocinio[bloco["raciocinio"]], vezes, bloco["prazo"], interromper)
         respostas = [_contar(r, da_resposta) for r in ler_respostas(bloco, vieram, da_resposta, texto)]
         iguais = decidir(bloco, vieram, da_resposta, texto)[2]
         ramo, porque = "respondeu", f"a mais votada, {iguais} de {vezes}" if iguais < vezes else ""

@@ -2,6 +2,7 @@
 
 import errno
 import shutil
+import time
 import zipfile
 from contextlib import suppress
 from http.client import HTTPException
@@ -22,6 +23,18 @@ CATALOGO = [  # endereços com revisão fixa; o `.zip` é o motor
 ]
 FOLGA = 300_000_000  # o motor extraído, e um pouco para o Windows
 ARQUIVOS_DO_MOTOR = "llama-server.exe"
+ESPERA_DO_ANTIVIRUS = 30  # segundos: ele segura por uns 2 s os .exe recém-extraídos, e trocar o nome é recusado
+
+
+def trocar_nome(origem, destino):
+    fim = time.monotonic() + ESPERA_DO_ANTIVIRUS
+    while True:
+        try:
+            return origem.replace(destino)
+        except PermissionError:
+            if time.monotonic() >= fim:
+                raise
+            time.sleep(0.2)
 
 
 class Modelos:
@@ -105,7 +118,7 @@ class Modelos:
                     if atual["nome"].endswith(".zip"):
                         self._extrair(parcial)
                     else:
-                        parcial.replace(self._pasta / atual["nome"])
+                        trocar_nome(parcial, self._pasta / atual["nome"])
                 feito += atual["tamanho"]
                 progresso(0, {"tamanho": 0})
         except atualizacao.Cancelado:
@@ -116,6 +129,7 @@ class Modelos:
             self._erro = f"O arquivo {atual['nome']} veio diferente do esperado e foi apagado. Baixe de novo."
         except (OSError, HTTPException) as erro:
             self._erro = ("O disco encheu durante o download. Libere espaço e baixe de novo para continuar." if getattr(erro, "errno", None) == errno.ENOSPC
+                          else "O Windows não deixou gravar na pasta dos modelos. Feche o que a estiver usando e baixe de novo para continuar." if isinstance(erro, PermissionError)
                           else "A internet caiu ou o servidor não respondeu. Baixe de novo para continuar de onde parou.")
         finally:
             self._baixando = False
@@ -131,5 +145,5 @@ class Modelos:
                 raise ValueError("o pacote do motor tem um caminho que sai da pasta")
             z.extractall(destino)
         shutil.rmtree(self.motor, ignore_errors=True)
-        destino.replace(self.motor)
+        trocar_nome(destino, self.motor)
         pacote.unlink()

@@ -5,7 +5,7 @@ import io
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread
+from threading import Event, Thread, Timer
 
 import pytest
 
@@ -161,6 +161,27 @@ def test_entrada_que_sai_da_pasta_e_recusada(criar, tmp_path):
     m.baixar()
     assert terminar(m)["estado"] == "erro"
     assert not (tmp_path / "modelos" / "fora.txt").exists() and not m.motor.exists()
+
+
+def test_o_antivirus_segurando_o_motor_so_atrasa_a_troca_de_nome(tmp_path):
+    pasta = tmp_path / "motor.part"
+    pasta.mkdir()
+    preso = open(pasta / "llama-server.exe", "wb")  # um arquivo aberto lá dentro: o Windows recusa renomear a pasta
+    with pytest.raises(PermissionError):
+        pasta.replace(tmp_path / "motor")
+    Timer(0.5, preso.close).start()
+    modelos.trocar_nome(pasta, tmp_path / "motor")
+    assert (tmp_path / "motor" / "llama-server.exe").is_file()
+
+
+def test_o_disco_recusar_nao_culpa_a_internet(criar, monkeypatch):
+    def recusar(*a):
+        raise PermissionError(13, "acesso negado")
+
+    monkeypatch.setattr(modelos, "trocar_nome", recusar)
+    m, _ = criar()
+    assert m.baixar() is None
+    assert "pasta dos modelos" in terminar(m)["erro"]
 
 
 def test_falta_de_espaco_e_avisada_antes_de_comecar(criar, monkeypatch):

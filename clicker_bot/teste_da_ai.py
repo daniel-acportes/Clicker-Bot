@@ -1,7 +1,7 @@
 """O Testar do bloco AI no editor: pergunta como a execução perguntaria e conta o que veio, sem mudar variáveis nem seguir por um ramo."""
 
 from clicker_bot.ai import como_dado, pedido, VEZES
-from clicker_bot.conferencia import conferir_lido, decidir, Duvida, ler_resposta
+from clicker_bot.conferencia import conferir_lido, decidir, Duvida, ler_respostas
 from clicker_bot.motor import PrazoEsgotado, TextoLongo
 from clicker_bot.numeros import formato_do_texto
 from clicker_bot.regras import formato_de, tipo_de
@@ -29,7 +29,7 @@ def testar(motor, transcritor, ai, bloco, variaveis, texto, imagem, interromper)
         arquivos, raciocinio = ai
         vezes = VEZES if bloco["conferir"] else 1
         vieram = motor.responder(arquivos, instrucao, como_dado(texto), esquema, raciocinio[bloco["raciocinio"]], vezes, bloco["prazo"], interromper)
-        respostas = [_contar(bloco, resposta, da_resposta, texto) for resposta in vieram]
+        respostas = [_contar(r, da_resposta) for r in ler_respostas(bloco, vieram, da_resposta, texto)]
         iguais = decidir(bloco, vieram, da_resposta, texto)[2]
         ramo, porque = "respondeu", f"a mais votada, {iguais} de {vezes}" if iguais < vezes else ""
     except Duvida as duvida:
@@ -41,11 +41,10 @@ def testar(motor, transcritor, ai, bloco, variaveis, texto, imagem, interromper)
     return lido | {"respostas": respostas, "ramo": ramo, "porque": porque}
 
 
-def _contar(bloco, resposta, variaveis, lido):
-    try:
-        valores, motivo, faltam = ler_resposta(bloco, resposta, variaveis, lido)
-    except Duvida as duvida:
-        return {"valores": [], "motivo": duvida.motivo, "problema": str(duvida)}
+def _contar(lida, variaveis):
+    if isinstance(lida, Duvida):
+        return {"valores": [], "motivo": lida.motivo, "problema": str(lida)}
+    valores, motivo, faltam = lida
     return {"valores": [[nome, _mostrar(variaveis[nome], *valor)] for nome, valor in valores.items()], "motivo": motivo, "problema": "faltam dados no texto" if faltam else ""}
 
 

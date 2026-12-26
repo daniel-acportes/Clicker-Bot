@@ -216,6 +216,11 @@
       <select id="ler-ai" class="campo"></select>
       <label class="rotulo-campo" for="contexto-ai">Contexto</label>
       <textarea id="contexto-ai" class="campo" rows="6" spellcheck="false" placeholder="Exemplo: o texto é um recibo de compra. Ache o nome da loja, o valor total pago e a data. Se houver desconto, use o valor já com ele."></textarea>
+      <div id="da-escolha-ai" hidden>
+        <label class="rotulo-campo" for="opcoes-ai">Quantas opções a questão tem</label>
+        <select id="opcoes-ai" class="campo"></select>
+        <p class="dica">Leia só a área da questão: na tela inteira, o transcritor às vezes pula uma opção, e a posição sai errada. Para clicar na certa, guarde o texto dela e use “Clicar em” com a variável.</p>
+      </div>
       <span class="rotulo-campo">Resposta</span>
       <div id="respostas-ai" class="condicoes"></div>
       <button type="button" id="nova-resposta" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar resposta</button>

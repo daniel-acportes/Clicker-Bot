@@ -1,0 +1,779 @@
+{
+ "1": {
+  "texto": "LOST LETTER\nI want to climb things. Our door frames are tired of me.\nWhich gift is it?\n1 more waiting at the desk\nA climbing rope\nA new door\nA step stool\nFarah, 8\nRight gift: +1.33M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": []
+ },
+ "2": {
+  "texto": "LOST LETTER\nI want to make a volcano go off in the kitchen.\nA small one. A safe one. Mostly.\n\nWhich gift is it?\nA mop and bucket\nA real volcano\nA volcano science kit\n\nDiego, 7\n\nRight gift: +1.33M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": []
+ },
+ "3": {
+  "texto": "LOST LETTER\n\nI want to be tall for one day. Or at least walk tall. With sticks on my feet?\n\nWhich gift is it?\n\nHigh heels\n1\n\nStilts\n2\n\nA ladder\n3\n\nMabel, 6\n\nRight gift: +1.52M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": []
+ },
+ "4": {
+  "texto": "LOST LETTER\n\nI want to see fish without getting my face wet.\nOr with getting my face wet, but on purpose.\n\nWhich gift is it?\n1 more waiting at the desk\n\nA fish finger\n\nAn umbrella\n\nA snorkel set\n\nZane, 9\n\nRight gift: +1.52M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": []
+ },
+ "5": {
+  "texto": "LOST LETTER\nI want to know which way is north. I got lost in the garden. It is not a big garden.\nWhich gift is it?\nA smaller garden\nA compass\nA weather vane hat\nViktor, 8\nRight gift: +1.52M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": []
+ },
+ "6": {
+  "texto": "LOST LETTER\nI want to jump over a rope many times while my friends sing the rhyme about the teddy bear.\nWhich gift is it?\n1 more waiting at the desk\nA jump rope\nA song book\nA teddy bear\nPoppy, 7\nRight gift: +1.62M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": [
+   [
+    [
+     [
+      "A jump rope",
+      "A song book",
+      "A teddy bear",
+      "1 more waiting at the desk"
+     ],
+     "A jump rope",
+     false
+    ],
+    [
+     [
+      "A jump rope",
+      "A song book",
+      "A teddy bear"
+     ],
+     "A jump rope",
+     false
+    ],
+    [
+     [
+      "A jump rope",
+      "A song book",
+      "A teddy bear"
+     ],
+     "A jump rope",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "more waiting at the desk",
+      "A jump rope",
+      "A song book",
+      "A teddy bear"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "A jump rope",
+      "A song book",
+      "A teddy bear",
+      "outro valor"
+     ],
+     "A jump rope",
+     false
+    ],
+    [
+     [
+      "A jump rope",
+      "A song book",
+      "A teddy bear"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ]
+  ]
+ },
+ "7": {
+  "texto": "Which gift is it?\n\nI keep losing at hide and seek because my shoes light up. Please send plain ones.\n\nPlain sneakers\n\nA bell\n\nHugo, 9\n\nRight gift: +1.79M Cheer\nA wrong gift still pays a quarter.",
+  "respostas": [
+   [
+    [
+     [
+      "Plain sneakers",
+      "A bell",
+      "Hugo, 9"
+     ],
+     "Plain sneakers",
+     false
+    ],
+    [
+     [
+      "Plain sneakers",
+      "A bell",
+      "Hugo, 9"
+     ],
+     "Plain sneakers",
+     false
+    ],
+    [
+     [
+      "Plain sneakers",
+      "A bell",
+      "Hugo, 9",
+      "Right gift: +1.79M Cheer",
+      "A wrong gift still pays a quarter"
+     ],
+     "Plain sneakers",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "Plain sneakers",
+      "A bell"
+     ],
+     "A bell",
+     false
+    ],
+    [
+     [
+      "Plain sneakers",
+      "A bell"
+     ],
+     "Plain sneakers",
+     false
+    ],
+    [
+     [
+      "Plain sneakers",
+      "A bell",
+      "outro valor"
+     ],
+     "outro valor",
+     true
+    ]
+   ]
+  ]
+ },
+ "8": {
+  "texto": "Which gift is it?\n\n1\n\nOsso de Brinquedo\n\nRacão cara\n\nUma imagem da criança\n\nHugo, 9\n\nRight gift: +1.79M Cheer\n\nA wrong gift still pays a quarter.",
+  "respostas": [
+   [
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança"
+     ],
+     "Uma imagem da criança",
+     true
+    ],
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança",
+      "Hugo, 9",
+      "Right gift: +1.79M Cheer",
+      "A wrong gift still pays a quarter."
+     ],
+     "Uma imagem da criança",
+     false
+    ],
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança",
+      "Hugo, 9"
+     ],
+     "Osso de Brinquedo",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança"
+     ],
+     "faltam_dados=true",
+     true
+    ],
+    [
+     [
+      "Osso de Brinquedo",
+      "Racão cara",
+      "Uma imagem da criança",
+      "Hugo, 9"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ]
+  ]
+ },
+ "9": {
+  "texto": "RACIOCÍNIO LÓGICO\n@MESTRE.DO.QUIZ\n1) ANDANDO POR UMA RUA, UM HOMEM CONTA 10 ÁRVORES À SUA DIREITA. NA VOLTA, CONTA 10 ÁRVORES À SUA ESQUERDA. QUANTAS ÁRVORES ELE VIU NO TOTAL?\n@MESTRE.DO.QUIZ\nA) 10\nB) 20\nC) 30",
+  "respostas": [
+   [
+    [
+     [
+      "A) 10",
+      "B) 20",
+      "C) 30"
+     ],
+     "A) 10",
+     false
+    ],
+    [
+     [
+      "A) 10",
+      "B) 20",
+      "C) 30"
+     ],
+     "A) 10",
+     false
+    ],
+    [
+     [
+      "10",
+      "20",
+      "30"
+     ],
+     "10",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "10",
+      "20",
+      "30"
+     ],
+     "20",
+     false
+    ],
+    [
+     [
+      "10",
+      "20",
+      "30"
+     ],
+     "20",
+     false
+    ],
+    [
+     [
+      "10",
+      "20",
+      "30"
+     ],
+     "10",
+     false
+    ]
+   ]
+  ]
+ },
+ "10": {
+  "texto": "SE ANA É BONDOSA, CAMILA É DEDICADA E BRUNA É CALMA, ENTÃO LIA É:\na) LEGAL\nb) AMÁVEL\nc) GENIAL\nd) MEIGA",
+  "respostas": [
+   [
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ],
+   [
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "LEGAL",
+      "AMÁVEL",
+      "GENIAL",
+      "MEIGA"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ]
+  ]
+ },
+ "11": {
+  "texto": "CHARADA\nMeu avô tem 4 filhos.\nCada filho tem 4 filhos.\nQuantos primos eu tenho?\nwww.matematicagensial.com\na) 16\nb) 12\nc) 15",
+  "respostas": [
+   [
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "12",
+     false
+    ],
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "12",
+     false
+    ],
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "12",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "12",
+     false
+    ],
+    [
+     [
+      "16",
+      "12",
+      "15"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ]
+  ]
+ },
+ "12": {
+  "texto": "Quem descobriu o Brasil?\n( ) Cristóvão Colombo\n( ) Pero Vaz de Caminha\n( ) Luís Gama\n( ) Pedro Álvares Cabral",
+  "respostas": [
+   [
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pero Vaz de Caminha",
+      "Luís Gama",
+      "Pedro Álvares Cabral"
+     ],
+     "Cristóvão Colombo",
+     false
+    ]
+   ]
+  ]
+ },
+ "13": {
+  "texto": "HISTÓRIA DO BRASIL\n#1-Descobrimento e Colonização\n1. Quem foi o navegador que descobriu o Brasil em 1500?\nA Cristóvão Colombo\nB Pedro Álvares Cabral\nC Vasco da Gama",
+  "respostas": [
+   [
+    [
+     [
+      "A Cristóvão Colombo",
+      "B Pedro Álvares Cabral",
+      "C Vasco da Gama"
+     ],
+     "B Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pedro Álvares Cabral",
+      "Vasco da Gama"
+     ],
+     "B Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "A Cristóvão Colombo",
+      "B Pedro Álvares Cabral",
+      "C Vasco da Gama"
+     ],
+     "B Pedro Álvares Cabral",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "Cristóvão Colombo",
+      "Pedro Álvares Cabral",
+      "Vasco da Gama"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pedro Álvares Cabral",
+      "Vasco da Gama"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ],
+    [
+     [
+      "Cristóvão Colombo",
+      "Pedro Álvares Cabral",
+      "Vasco da Gama"
+     ],
+     "Pedro Álvares Cabral",
+     false
+    ]
+   ]
+  ]
+ },
+ "14": {
+  "texto": "2- O ser humano precisa trabalhar para integrar-se ao contexto da sociedade\n_____ vive.\nMarque a opção que completa corretamente a frase por atender à regência do\nverbo.\na) que\nb) a que\nc) com que\nd) por que\ne) em que",
+  "respostas": [
+   [
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "a que",
+     false
+    ],
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "em que",
+     false
+    ],
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "b) a que",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "em que",
+     false
+    ],
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "que",
+     false
+    ],
+    [
+     [
+      "que",
+      "a que",
+      "com que",
+      "por que",
+      "em que"
+     ],
+     "em que",
+     false
+    ]
+   ]
+  ]
+ },
+ "15": {
+  "texto": "121. Na tirinha, Calvin se divertia em um balanço antes de soltar-se dele e cair ao chão. Em sua fala, ele demonstra ter imaginado que permaneceria em movimento circular. Porém, a força gravitacional, que permanece atuando no garoto, modifica a direção de sua velocidade, fazendo com que ele chegue ao chão da maneira ilustrada no último quadrinho.\nQual vetor representa a força resultante exercida pelo chão sobre Calvin no exato momento em que ele toca o chão?\nA\nB\nC\nA\nD\nE\nH\nHOUSTON, ESTAMOS\nCOM UM PROBLEMA NA\nTRAJETÓRIA ORBITAL.\nWATTERSON, B. Disponível em: https://tiras-do-calvin.tumblr.com. Acesso em: 19 nov. 2021 (adaptado).",
+  "respostas": [
+   [
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ],
+     "E",
+     true
+    ],
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ],
+     "C",
+     true
+    ],
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ],
+     "A",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "A",
+      "D",
+      "E",
+      "H",
+      "HOUSTON, ESTAMOS",
+      "COM UM PROBLEMA NA",
+      "TRAJETÓRIA ORBITAL."
+     ],
+     "B",
+     false
+    ],
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E"
+     ],
+     "A",
+     false
+    ],
+    [
+     [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "H",
+      "HOUSTON",
+      "ESTAMOS"
+     ],
+     "faltam_dados",
+     true
+    ]
+   ]
+  ]
+ },
+ "16": {
+  "texto": "5.Leia com atenção a tira da Turma da Mônica mostrada abaixo e analise as afirmativas que se seguem, considerando os princípios da Mecânica Clássica.\n\nTURMA DA MÔNICA/Maurício de Sousa\n\nI. O Cascão encontra-se em movimento em relação ao skate e também em relação ao amigo Cebolinha.\n\nII. O Cascão encontra-se em repouso em relação ao skate, mas em movimento em relação ao amigo Cebolinha.\n\nIII. O Cebolinha encontra-se em movimento em relação ao amigo Cascão.\n\nEstá(ão) corretas(s):\n\na) I\n\nb) I e II\n\nc) I e III\n\nd) II e III\n\ne) I, II e III",
+  "respostas": [
+   [
+    [
+     [
+      "a) I",
+      "b) I e II",
+      "c) I e III",
+      "d) II e III",
+      "e) I, II e III"
+     ],
+     "d) II e III",
+     false
+    ],
+    [
+     [
+      "a) I",
+      "b) I e II",
+      "c) I e III",
+      "d) II e III",
+      "e) I, II e III"
+     ],
+     "d) II e III",
+     false
+    ],
+    [
+     [
+      "a) I",
+      "b) I e II",
+      "c) I e III",
+      "d) II e III",
+      "e) I, II e III"
+     ],
+     "d) II e III",
+     false
+    ]
+   ],
+   [
+    [
+     [
+      "I",
+      "I e II",
+      "I e III",
+      "II e III",
+      "I, II e III"
+     ],
+     "faltam_dados",
+     true
+    ],
+    [
+     [
+      "a) I",
+      "b) I e II",
+      "c) I e III",
+      "d) II e III",
+      "e) I, II e III"
+     ],
+     "d",
+     false
+    ],
+    [
+     [
+      "I",
+      "I e II",
+      "I e III",
+      "II e III",
+      "I, II e III"
+     ],
+     "I e II",
+     false
+    ]
+   ]
+  ]
+ }
+}

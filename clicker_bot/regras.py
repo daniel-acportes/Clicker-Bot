@@ -664,6 +664,9 @@ def motivo_das_variaveis_da_ai(bloco, por_nome):
             return f"AI: só uma variável de regra fixa recebe a resposta, e {v['nome']} não é."
         if v and "valores" in r and v["tipo"] != "string":
             return f"AI: só uma variável de texto tem valores possíveis, e {v['nome']} não é."
+        if v and "recebe" in r and (v["tipo"] in NUMERICOS) != (r["recebe"] == "posicao"):
+            return f"AI: {v['nome']} precisa ser uma variável numérica para receber a posição." if r["recebe"] == "posicao" else (
+                f"AI: {v['nome']} precisa ser uma variável de texto para receber {'a letra ou o número' if r['recebe'] == 'rotulo' else 'o texto'} da opção.")
 
 
 def recusa_dos_usos(blocos, variaveis):

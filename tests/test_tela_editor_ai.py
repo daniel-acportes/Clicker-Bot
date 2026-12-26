@@ -164,7 +164,7 @@ def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_
     pagina = com_ai(abrir_editor)
     modo, contexto = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Contexto", exact=True)
     assert do_painel(pagina).locator("select, input, textarea").first.get_attribute("id") == "modo-ai"
-    assert modo.locator("option").all_inner_texts() == ["Livre", "Que tela é esta?"]
+    assert modo.locator("option").all_inner_texts() == ["Livre", "Múltipla escolha", "Que tela é esta?"]
     modo.select_option("Que tela é esta?")  # nada foi escrito: não pergunta
     expect(pagina.locator("#trocar-modo")).to_be_hidden()
     assert "tela" in contexto.input_value()
@@ -178,6 +178,41 @@ def test_que_tela_e_esta_ja_vem_preenchido_e_editavel(abrir_editor, modelo, tmp_
     salvo(pagina)
     [b] = fluxo_salvo(tmp_path, "f")["blocos"]
     assert b["modo"] == "tela" and b["resposta"][0]["valores"] == ["questão", "fim"]
+
+
+def test_multipla_escolha_pede_o_que_cada_variavel_recebe(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    modo, opcoes = pagina.get_by_label("Modo", exact=True), pagina.get_by_label("Quantas opções a questão tem")
+    expect(opcoes).to_be_hidden()
+    modo.select_option("Múltipla escolha")
+    expect(opcoes).to_have_value("")
+    expect(do_painel(pagina)).to_contain_text("Leia só a área da questão")
+    expect(pagina.get_by_label("Usar raciocínio")).not_to_be_checked()
+    expect(respostas(pagina).get_by_label("O que entra nela")).to_be_hidden()
+    recebe, destino = respostas(pagina).nth(0).get_by_label("O que guardar"), respostas(pagina).nth(0).get_by_label("Variável que recebe")
+    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja"]
+    destino.select_option("loja")
+    expect(respostas(pagina).get_by_label("Valores possíveis")).to_be_hidden()
+    recebe.select_option("A posição (1 é a primeira)")
+    expect(destino).to_have_value("")  # a posição é um número
+    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "n"]
+    destino.select_option("n")
+    pagina.get_by_role("button", name="Adicionar resposta").click()
+    expect(respostas(pagina).nth(1).get_by_label("O que guardar")).to_have_value("texto")
+    respostas(pagina).nth(1).get_by_label("Variável que recebe").select_option("loja")
+    opcoes.select_option("4")
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    salvar_como(pagina)
+    salvo(pagina)
+    [b] = fluxo_salvo(tmp_path, "f")["blocos"]
+    assert b["modo"] == "escolha" and b["opcoes"] == 4 and b["resposta"] == [{"variavel": "n", "recebe": "posicao"}, {"variavel": "loja", "recebe": "texto"}]
+    modo.select_option("Livre")
+    pagina.locator("#trocar-modo").get_by_role("button", name="Trocar", exact=True).click()
+    expect(opcoes).to_be_hidden()
+    pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
+    respostas(pagina).get_by_label("Variável que recebe").select_option("loja")
+    pagina.keyboard.press("Control+s")
+    ate(pagina, lambda: fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("loja", ""), contexto="É um recibo.")])  # nada da escolha fica no bloco
 
 
 def test_trocar_de_modo_num_bloco_editado_pergunta_antes(abrir_editor, modelo):

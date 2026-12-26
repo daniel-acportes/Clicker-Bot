@@ -4,7 +4,8 @@ import json
 import re
 from decimal import Decimal, localcontext
 
-from clicker_bot.ai import MAX_LIDO
+from clicker_bot.ai import Duvida, MAX_LIDO
+from clicker_bot.multipla_escolha import escolher
 from clicker_bot.numeros import EXATO, ler_quantia, LIMITE_COM_FORMATO, separador_decimal
 from clicker_bot.regras import casas_de, formato_de, ler_data, ler_hora, LIMITE_DE_VARIAVEL, NUMERICOS
 
@@ -15,14 +16,6 @@ ANO_ANTES = re.compile(r"(?P<a>\d{4})-(?P<m>\d\d)-(?P<d>\d\d)")
 POR_EXTENSO = re.compile(r"(?P<d>\d{1,2})[º°]?(?: de)? (?P<m>[a-zç]{3,})\.?(?: de|,)? (?P<a>\d{4})")
 MES_ANTES = re.compile(r"(?P<m>[a-z]{3,})\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?,? (?P<a>\d{4})")
 HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
-
-
-class Duvida(Exception):
-    """A resposta não serve: o bloco segue por EM DÚVIDA. `porque` vem do app; `motivo`, do modelo."""
-
-    def __init__(self, porque, motivo=""):
-        super().__init__(porque)
-        self.motivo = motivo
 
 
 def conferir_lido(lido):
@@ -93,8 +86,48 @@ def converter(v, texto, lido):
     return valor
 
 
-def ler_resposta(b, resposta, variaveis, lido):
-    """({variável: (valor de trabalho, como o modelo o escreveu)}, motivo, se faltam dados) do que o modelo respondeu, ou lança Duvida."""
+def ler_respostas(b, respostas, variaveis, lido):
+    """O que o modelo respondeu, cada resposta como ({variável: (valor de trabalho, como foi escrito)}, motivo, se faltam dados) ou a Duvida dela."""
+
+    def tentar(ler, *args):
+        try:
+            return ler(*args)
+        except Duvida as duvida:
+            return duvida
+
+    if b["modo"] != "escolha":
+        return [tentar(_ler_resposta, b, r, variaveis, lido) for r in respostas]
+    copias = [tentar(_ler_copia, r) for r in respostas]
+    boas = [c for c in copias if not isinstance(c, Duvida)]
+    com_posicao = any(r["recebe"] == "posicao" for r in b["resposta"])
+    # as opções saem das listas de todas as respostas juntas
+    escolhas = iter(escolher(lido, [c["opcoes"] for c in boas], [c["resposta"] for c in boas], b["opcoes"], com_posicao) if boas else ())
+    return [c if isinstance(c, Duvida) else tentar(_da_escolha, b, c, next(escolhas), variaveis, lido) for c in copias]
+
+
+def _ler_copia(resposta):
+    """O que o modelo copiou na Múltipla escolha."""
+    try:
+        dados = json.loads(resposta)
+        textos = [dados["motivo"], dados["resposta"], *dados["opcoes"]]
+        if type(dados["opcoes"]) is not list or type(dados["faltam_dados"]) is not bool or any(type(t) is not str for t in textos):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Duvida("a resposta veio fora da forma pedida") from None
+    return dados
+
+
+def _da_escolha(b, copia, escolha, variaveis, lido):
+    motivo, faltam = copia["motivo"], copia["faltam_dados"]
+    if isinstance(escolha, Duvida):
+        raise Duvida("faltam dados no texto" if faltam else str(escolha), motivo)
+    if not escolha["rotulo"] and any(r["recebe"] == "rotulo" for r in b["resposta"]):
+        raise Duvida(f"a opção {comeco_de(escolha['texto'])} não tem letra nem número no texto", motivo)
+    textos = {r["variavel"]: str(escolha[r["recebe"]]) for r in b["resposta"]}
+    return {nome: (converter(variaveis[nome], t, lido), t) for nome, t in textos.items()}, motivo, faltam
+
+
+def _ler_resposta(b, resposta, variaveis, lido):
     try:
         dados = json.loads(resposta)
         motivo, textos, faltam = dados["motivo"], {r["variavel"]: dados["resposta"][r["variavel"]] for r in b["resposta"]}, dados["faltam_dados"]
@@ -116,12 +149,8 @@ def ler_resposta(b, resposta, variaveis, lido):
 def decidir(b, respostas, variaveis, lido):
     """({variável: (valor, como foi escrito)}, motivo, quantas respostas deram esses valores) do que o modelo respondeu às VEZES perguntas sobre o
     texto `lido`, ou lança Duvida. `variaveis`: as da resposta, pelo nome que está no bloco. Vale a escrita da primeira resposta igual."""
-    lidas, problema = [], None
-    for resposta in respostas:
-        try:
-            lidas.append(ler_resposta(b, resposta, variaveis, lido))
-        except Duvida as duvida:
-            problema = problema or duvida
+    vieram = ler_respostas(b, respostas, variaveis, lido)
+    lidas, problema = [r for r in vieram if not isinstance(r, Duvida)], next((r for r in vieram if isinstance(r, Duvida)), None)
     votada = b["conferir"] and b["na_duvida"] == "mais_votada"
     if not votada:
         if problema:

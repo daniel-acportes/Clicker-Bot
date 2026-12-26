@@ -411,6 +411,8 @@ body[data-painel] #torre { right: 392px; }
 .tecla-conta:active { transform: scale(.97); transition-duration: .18s; }
 .tecla-conta sup { font-size: .65em; }
 
+#da-escolha-ai .dica { margin-bottom: 14px; }
+
 /* o Testar do bloco AI: a entrada, o andamento e o que a AI respondeu */
 #teste-ai { margin-top: 18px; }
 #teste-ai .campo-ciclos { margin-bottom: 12px; }

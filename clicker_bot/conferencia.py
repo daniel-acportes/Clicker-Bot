@@ -19,6 +19,8 @@ POR_EXTENSO = re.compile(r"(?P<d>\d{1,2})[º°]?(?: de)? (?P<m>[a-zç]{3,})\.?(?
 MES_ANTES = re.compile(r"(?P<m>[a-z]{3,})\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?,? (?P<a>\d{4})")
 HORARIO = re.compile(r"(\d{1,2}) ?(?:h|:(?=\d)|(?=[ap]\.?m)) ?(\d\d)?(?::(\d\d))? ?(?:min|m)? ?(?:([ap])\.?m\.?)?")
 
+DATA_E_HORA = re.compile(r"(?P<date>.+?),? (?:[aà]s |at )?(?P<time>\d{1,2} ?(?:h|:|[ap]\.?m).*)")  # copiadas juntas, como num recibo
+
 
 def conferir_lido(b, lido):
     """Lança Duvida se nem vale perguntar."""
@@ -85,6 +87,8 @@ def converter(v, texto, lido):
     limpo, o_que = sem_espacos_extras(texto), "data" if v["tipo"] == "date" else "hora"
     if not re.search(rf"(?<!\d)(?<!\d[:/.-]){re.escape(limpo)}(?!\d|[:/.-]\d| ?[ap]\.?m\b)", sem_espacos_extras(lido)):
         raise Duvida(f"{v['nome']}: a {o_que} {comeco_de(texto)} não está no texto lido")
+    if (juntas := DATA_E_HORA.fullmatch(limpo)) and _data(juntas["date"]) is not None and _hora(juntas["time"]) is not None:
+        limpo = juntas[v["tipo"]]
     if (valor := (_data if v["tipo"] == "date" else _hora)(limpo)) is None:
         raise Duvida(f"{v['nome']}: {comeco_de(texto)} não é uma {o_que} que o app entende")
     return valor

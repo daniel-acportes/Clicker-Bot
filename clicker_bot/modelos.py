@@ -47,9 +47,9 @@ CATALOGO = {  # os arquivos de cada item, que se baixa e apaga sozinho; endereç
 }  # fmt: skip
 # Os modelos do bloco AI, na ordem da tela: `raciocinio` são os níveis que cada um aceita (o primeiro é o padrão).
 MODELOS = {
-    "qwen3.5-9b": {"nome": "Qwen3.5 9B", "recomendado": True, "sobre": "O que mais acertou nos nossos testes.", "raciocinio": ["ligado"]},
+    "qwen3.5-9b": {"nome": "Qwen3.5 9B", "recomendado": True, "sobre": "Acerta bem e pesa metade do gpt-oss-20b.", "raciocinio": ["ligado"]},
     "qwen3.5-4b": {"nome": "Qwen3.5 4B", "recomendado": False, "sobre": "Mais leve e mais rápido, mas acerta menos.", "raciocinio": ["ligado"]},
-    "gpt-oss-20b": {"nome": "gpt-oss-20b", "recomendado": False, "sobre": "O maior dos três. Deixa escolher quanto ele raciocina.", "raciocinio": ["baixo", "medio", "alto"]},
+    "gpt-oss-20b": {"nome": "gpt-oss-20b", "recomendado": False, "sobre": "Acertou um pouco mais nos nossos testes, mas ocupa quase toda a memória de um PC com 16 GB. Deixa escolher quanto ele raciocina.", "raciocinio": ["baixo", "medio", "alto"]},
 }
 NIVEIS = {"baixo": "low", "medio": "medium", "alto": "high"}
 

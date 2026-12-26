@@ -87,3 +87,11 @@ def test_reabrir_o_painel_mostra_a_conta_e_o_desfazer_a_volta(abrir_editor):
     pagina.get_by_role("button", name="Fechar o painel").click()
     pagina.keyboard.press("Control+z")
     expect(pagina.locator("#fila .resumo-bloco")).to_have_text(["Escreva a conta"])
+
+
+def test_o_teclado_nao_estraga_um_numero_com_letra_depois_do_expoente(abrir_editor):
+    pagina = com_calcular(abrir_editor)
+    campo(pagina).focus()
+    pagina.keyboard.type("2^1M")
+    expect(campo(pagina)).to_have_value("2^1M")
+    expect(pagina.locator("#erro-conta")).to_be_empty()

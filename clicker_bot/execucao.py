@@ -11,8 +11,8 @@ from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
-from clicker_bot.contas import calcular, ErroNaConta
-from clicker_bot.numeros import como_decimal, EXATO, formato_do_texto
+from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
+from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
     identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, OPERADORES,
@@ -518,13 +518,20 @@ class Execucao:
     def _acao_calcular(self, bloco, ex):
         estado = self._variaveis[bloco["variavel"].casefold()]
         v = estado[0]
-        valores = {n.casefold(): Decimal(str(self._variaveis[n.casefold()][1])) for n in USO_DE_VARIAVEL.findall(bloco["conta"])}
+        usadas = [self._variaveis[n.casefold()] for n in USO_DE_VARIAVEL.findall(bloco["conta"])]
+        valores = {u["nome"].casefold(): como_decimal(atual) for u, atual in usadas}
+        formato = formato_de(v)
         try:
-            resultado = calcular(bloco["conta"], valores, casas_de(v), v["tipo"] == "int", LIMITE_DE_VARIAVEL)
+            resultado = calcular(bloco["conta"], valores, casas_de(v), v["tipo"] == "int",
+                                 LIMITE_DE_VARIAVEL if formato == "numero" else LIMITE_COM_FORMATO, formato != "numero")
         except ErroNaConta as erro:
             raise RuntimeError(f"Calcular {bloco['conta']}: {erro}") from None
+        registrado = self._registro and self._com_valores(bloco["conta"])  # antes: no Auto, o resultado muda o formato
+        if formato == "auto":
+            operandos = {u.get("formato_atual", "numero") if formato_de(u) == "auto" else formato_de(u) for u, _ in usadas}
+            v["formato_atual"] = formato_do_resultado(operandos | formatos_dos_numeros(bloco["conta"]), resultado)
         if self._registro:
-            self._registro.calculo(f"Calcular: {self._com_valores(bloco['conta'])} = {tipo_de(v)[1](resultado)} → {v['nome']}")
+            self._registro.calculo(f"Calcular: {registrado} = {tipo_de(v)[1](resultado)} → {v['nome']}")
         estado[1] = resultado
 
     def _acao_texto(self, bloco, ex):

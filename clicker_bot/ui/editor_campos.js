@@ -88,9 +88,9 @@ const SOBRESCRITOS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 const paraCima = (d) => [...d].map((c) => SOBRESCRITOS[c]).join("");
 /** `*` vira ×, `/` vira ÷ e o `^` seguido de dígitos vira expoente; um expoente com vírgula ou de outro expoente fica como `^`. */
 const contaVisual = (s) => s.replace(/[*×]\*/g, "^").replace(/\*/g, "×").replace(/\//g, "÷")
-  .replace(new RegExp(`([${SOBRESCRITOS}]+)([.,])`, "g"), (_, e, p) => `^${[...e].map((c) => SOBRESCRITOS.indexOf(c)).join("")}${p}`)
-  .replace(new RegExp(`(?<![${SOBRESCRITOS}])\\^(\\d+)(?![\\d.,])`, "g"), (_, d) => paraCima(d))
-  .replace(new RegExp(`([${SOBRESCRITOS}])(\\d+)(?![\\d.,])`, "g"), (_, a, d) => a + paraCima(d));
+  .replace(new RegExp(`([${SOBRESCRITOS}]+)([.,A-Za-z])`, "g"), (_, e, p) => `^${[...e].map((c) => SOBRESCRITOS.indexOf(c)).join("")}${p}`)
+  .replace(new RegExp(`(?<![${SOBRESCRITOS}])\\^(\\d+)(?![\\d.,A-Za-z])`, "g"), (_, d) => paraCima(d))
+  .replace(new RegExp(`([${SOBRESCRITOS}])(\\d+)(?![\\d.,A-Za-z])`, "g"), (_, a, d) => a + paraCima(d));
 let vezDaConta = 0; // a resposta do App que chega depois de outra digitação é descartada
 async function conferirConta() {
   const vez = ++vezDaConta, motivo = campoConta.value.trim() ? await api().motivo_da_conta(campoConta.value) : null;

@@ -3,11 +3,13 @@
 import re
 from decimal import Decimal, DivisionByZero, InvalidOperation, localcontext, Overflow, ROUND_HALF_UP
 
+from clicker_bot.numeros import formato_do_texto, ler_numero, motivo_do_milhao
+
 TAMANHO_DA_CONTA = 300
 PROFUNDIDADE = 50  # parênteses e sinais um dentro do outro: o leitor é recursivo
 MAIOR_EXPOENTE = 1000
 SOBRESCRITOS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
-PARTES = re.compile(rf"(?P<numero>\d+(?:[.,]\d+)?)|\{{(?P<variavel>[^\W\d_]\w*)\}}|(?P<sobre>[{SOBRESCRITOS}]+)|(?P<op>\*\*|//|[-+−*×/÷^()%])|(?P<espaco>\s+)")
+PARTES = re.compile(rf"(?P<numero>\d+(?:[.,]\d+)?(?:[eE][-+]?\d{{1,3}}|[A-Za-z]+)?)|\{{(?P<variavel>[^\W\d_]\w*)\}}|(?P<sobre>[{SOBRESCRITOS}]+)|(?P<op>\*\*|//|[-+−*×/÷^()%])|(?P<espaco>\s+)")
 MESMA_OPERACAO = {"−": "-", "×": "*", "÷": "/", "**": "^"}
 
 
@@ -25,6 +27,8 @@ def _partes(texto):
         tipo, valor = m.lastgroup, m[m.lastgroup]
         if valor in ("//", "%"):
             raise ErroNaConta(f"“{valor}” não é aceito numa conta (posição {i + 1}).")
+        if tipo == "numero" and ler_numero(valor) is None:
+            raise ErroNaConta(f"{motivo_do_milhao(valor) or f'“{valor}” não é um número.'} (posição {i + 1}).")
         if tipo != "espaco":
             partes.append((tipo, MESMA_OPERACAO.get(valor, valor) if tipo == "op" else valor, i))
         i = m.end()
@@ -92,7 +96,7 @@ def ler_conta(texto):
         tipo, valor, _ = partes[i]
         if tipo == "numero":
             comer()
-            return "n", Decimal(valor.replace(",", "."))
+            return "n", ler_numero(valor)
         if tipo == "variavel":
             comer()
             return "v", valor
@@ -109,6 +113,12 @@ def ler_conta(texto):
     if partes[i][0] != "fim":
         falhar("Falta um operador antes disto" if atual() != ")" else "Há um parêntese a mais")
     return arvore
+
+
+def formatos_dos_numeros(texto):
+    """Os formatos dos números escritos na conta (lida sem erro), para o Auto: `2 × 10^6` é notação científica."""
+    formatos = {formato_do_texto(valor) for tipo, valor, _ in _partes(texto) if tipo == "numero"}
+    return formatos | ({"cientifica"} if re.search(r"\d\s*[×*x]\s*10\s*(?:\^|\*\*|[⁰¹²³⁴⁵⁶⁷⁸⁹⁻])", texto) else set())
 
 
 def motivo_da_conta(texto):
@@ -145,9 +155,9 @@ def _valor(no, valores):
     return a ** b
 
 
-def calcular(texto, valores, casas, inteiro, limite):
+def calcular(texto, valores, casas, inteiro, limite, exato=False):
     """O resultado da conta com os `valores` ({nome sem maiúsculas: Decimal}), arredondado só no fim (metade para longe do zero): int se
-    `inteiro`, senão float com `casas` casas. Lança ErroNaConta."""
+    `inteiro`, senão float com `casas` casas; com `exato`, Decimal (as variáveis fora do formato Número). Lança ErroNaConta."""
     arvore = ler_conta(texto)
     with localcontext() as contexto:
         contexto.prec, contexto.Emax, contexto.Emin = 60, 100, -100  # o que passa de 10^100 já estourou
@@ -161,7 +171,8 @@ def calcular(texto, valores, casas, inteiro, limite):
         except InvalidOperation:  # raiz de negativo (e 0^0)
             raise ErroNaConta("potência sem resultado real") from None
         if not inteiro:
-            return float(r.quantize(Decimal(1).scaleb(-casas), ROUND_HALF_UP)) + 0.0  # + 0.0: sem "-0"
+            r = r.quantize(Decimal(1).scaleb(-casas), ROUND_HALF_UP)
+            return r + 0 if exato else float(r) + 0.0  # + 0: sem "-0"
         if r != r.to_integral_value():
             raise ErroNaConta(f"o resultado {r.normalize():f} não é inteiro, e a variável é int".replace(".", ","))
-        return int(r)
+        return Decimal(int(r)) if exato else int(r)

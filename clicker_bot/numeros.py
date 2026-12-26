@@ -43,6 +43,13 @@ def formato_do_texto(texto):
     return "numero" if not m else "letras" if m["letras"] else "cientifica" if m["e"] or m["chapeu"] or m["sobre"] else "numero"
 
 
+def formato_do_resultado(formatos, valor):
+    """O formato que o Auto dá ao resultado de uma conta, pelos formatos dos operandos: o app decide, não quem escreveu a conta."""
+    if "cientifica" in formatos:
+        return "cientifica"
+    return "letras" if "letras" in formatos or abs(valor) > 1_000_000_000 else "numero"
+
+
 def como_decimal(x):
     """Um valor salvo ou de trabalho (número ou texto) como Decimal."""
     return ler_numero(x) if type(x) is str else Decimal(str(x))

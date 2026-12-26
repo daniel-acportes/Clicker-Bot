@@ -162,3 +162,57 @@ def test_renomear_troca_na_conta_e_no_destino(app):
 def test_apagar_variavel_em_uso_diz_onde(app):
     assert app.usos_da_variavel([conta("{n}")], "n") == ["Calcular (bloco 1)"]
     assert app.usos_da_variavel([conta("1")], "r") == ["Calcular (bloco 1)"]
+
+
+# ---- letras, notação científica e Auto ----
+
+
+def em(v, formato):
+    return v | {"formato": formato}
+
+
+@pytest.mark.parametrize("escrita, resultado", [("1,5M × 2", 3_000_000), ("2 × 10^6", 2_000_000), ("2e6", 2_000_000), ("2×10⁶", 2_000_000), ("1k + 1K", 2000)])
+def test_contas_aceitam_letras_e_notacao_cientifica(escrita, resultado):
+    assert calc(escrita, inteiro=True, casas=0) == resultado
+
+
+@pytest.mark.parametrize("escrita, trecho", [("5m + 1", "milhão"), ("2x", "posição 1"), ("1,5Zz", "posição 1")])
+def test_letra_errada_na_conta_e_recusada(escrita, trecho):
+    assert trecho in motivo_da_conta(escrita)
+
+
+def rodar_e_digitar(variaveis, blocos, dispositivo, esperar_fim, rodar):
+    rodar(variaveis, *blocos)
+    esperar_fim()
+    return digitado(dispositivo)
+
+
+def test_a_conta_usa_o_valor_exato_da_variavel_em_qualquer_formato(app, dispositivo, esperar_fim, rodar):
+    variaveis = [em(fixa("ouro", "1234567"), "letras"), em(fixa("r", "0"), "letras"), fixa("n", 0)]
+    blocos = [conta("{ouro} + 500K"), conta("{r} − 1734000", "n"), texto("{r};{n}")]
+    assert rodar_e_digitar(variaveis, blocos, dispositivo, esperar_fim, rodar) == "1,73M;567"
+
+
+@pytest.mark.parametrize("formato, escrita, erro", [("numero", "999999999 + 2", True), ("letras", "999999999 + 2", False), ("letras", "1Dc × 2000", True)])
+def test_o_limite_e_o_da_variavel_que_recebe(app, dispositivo, esperar_fim, rodar, formato, escrita, erro):
+    destino = em(fixa("r", "0"), formato) if formato != "numero" else fixa("r", 0)
+    rodar([destino], conta(escrita))
+    esperar_fim()
+    [execucao] = app.historico()
+    assert (execucao["resultado"] == "erro") == erro
+
+
+@pytest.mark.parametrize("escrita, saida", [
+    ("1M + 2e3", "1 × 10⁶"), ("2 × 10^3 + 1K", "3 × 10³"), ("1K + 500", "1,5K"), ("2 + 3", "5"), ("999999999 + 2", "1B"),
+    ("{letras} + 1", "1,5K"), ("{cientifica} + 1", "2 × 10³"), ("{auto} × 2", "3M"), ("{numero} + 1", "4"),
+])
+def test_o_auto_decide_o_formato_pelos_operandos(app, dispositivo, esperar_fim, rodar, escrita, saida):
+    variaveis = [em(fixa("r", "0"), "auto"), em(fixa("letras", "1,499K"), "letras"), em(fixa("cientifica", "2 × 10^3"), "cientifica"),
+                 em(fixa("auto", "1,5M"), "auto"), fixa("numero", 3)]
+    assert rodar_e_digitar(variaveis, [conta(escrita), texto("{r}")], dispositivo, esperar_fim, rodar) == saida
+
+
+def test_o_historico_mostra_os_valores_no_formato_de_cada_variavel(app, dispositivo, esperar_fim, rodar):
+    rodar([em(fixa("a", "1500"), "letras"), em(fixa("r", "0"), "cientifica")], conta("{a} × 2"))
+    esperar_fim()
+    assert [l["texto"] for l in linhas(app)] == ["Calcular: 1,5K × 2 = 3 × 10³ → r"]

@@ -12,7 +12,7 @@ from secrets import token_hex
 from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
-from clicker_bot import VERSAO, agendamentos, atualizacao, historico
+from clicker_bot import VERSAO, agendamentos, atualizacao, historico, modelos
 from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
@@ -63,6 +63,7 @@ class App:
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
+        self._modelos = modelos.Modelos(pasta / "modelos", abrir_url, lambda estado: notificar("modelos", estado))
         self._importacao = None  # o pacote lido que espera o "sim" para substituir o que já existe
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
         self._etapas = None  # lista enquanto grava
@@ -934,6 +935,23 @@ class App:
             finally:
                 self._ajustando = None
         return motivo["motivo"] if isinstance(motivo, dict) else motivo
+
+    def inteligencia_artificial(self):
+        """O estado do transcritor: veja Modelos.estado."""
+        return self._modelos.estado()
+
+    def baixar_transcritor(self):
+        """Baixa o motor e o transcritor (o evento "modelos" leva o progresso). Devolve o motivo, se não dá para começar."""
+        return self._modelos.baixar()
+
+    def cancelar_download(self):
+        self._modelos.cancelar()
+
+    def apagar_transcritor(self):
+        with self._trava:
+            if self._execucao:
+                return "Pare a execução antes de apagar o transcritor."
+            return self._modelos.apagar()
 
     def motivo_da_conta(self, conta):
         """Por que a conta do Calcular não se lê, para o campo dizer enquanto se escreve, ou None."""

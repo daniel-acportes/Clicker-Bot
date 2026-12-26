@@ -276,6 +276,14 @@ MARCAR = {
     "marcar-area": [lambda pagina: (pagina.mouse.move(300, 130), pagina.mouse.down(), pagina.mouse.move(760, 340, steps=8))],
 }
 
+IA = lambda pagina: (pagina.get_by_role("tab", name="Inteligência artificial").click(), pagina.locator("#aba-ia .estado").get_by_text("Não baixado").wait_for())
+
+
+def transcritor(**campos):
+    dados = {"estado": "nao_baixado", "progresso": 0, "tamanho": 1_848_731_113, "ocupa": 0, "erro": ""} | campos
+    return lambda pagina: pagina.evaluate("d => aoNotificar('modelos', d)", dados)
+
+
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
 TELAS = {
     "gravacoes": [GRAVACAO],
@@ -289,6 +297,11 @@ TELAS = {
     "nomear": [lambda pagina: pagina.evaluate("() => { nomear(); }")],
     "descartar": [lambda pagina: pagina.evaluate("() => { nomear(); }"), lambda pagina: pagina.keyboard.press("Escape")],
     "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
+    "ia-vazia": [IA],
+    "ia-baixando": [IA, transcritor(estado="baixando", progresso=37, ocupa=684_000_000)],
+    "ia-pronta": [IA, transcritor(estado="pronto", ocupa=1_848_731_113)],
+    "ia-erro": [IA, transcritor(estado="erro", erro="A internet caiu ou o servidor não respondeu. Baixe de novo para continuar de onde parou.", ocupa=684_000_000)],
+    "ia-apagar": [IA, transcritor(estado="pronto", ocupa=1_848_731_113), "#aba-ia .apagar-modelo"],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
     "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
@@ -362,6 +375,7 @@ JANELAS = {
     "temas": "temas",
     "exportar": "exportar",
     "substituir-importacao": "importar-aviso",
+    "apagar-transcritor": "ia-apagar",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

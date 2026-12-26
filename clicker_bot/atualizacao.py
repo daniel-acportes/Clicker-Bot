@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from http.client import HTTPException
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 ULTIMA = "https://api.github.com/repos/daniel-acportes/Clicker-Bot/releases/latest"
 
@@ -27,16 +27,40 @@ def procurar(atual, abrir=urlopen):
         pass
 
 
-def baixar(nova, destino, progresso, abrir=urlopen):
-    """Baixa o instalador em `destino`, chamando `progresso` com a porcentagem. Lança um erro se falhar ou vier diferente."""
+class ArquivoDiferente(OSError):
+    """O que veio não tem o SHA-256 publicado."""
+
+
+class Cancelado(Exception):
+    pass
+
+
+def baixar(nova, destino, progresso, abrir=urlopen, retomar=False, cancelado=lambda: False):
+    """Baixa `nova` ({"url", "sha256", "tamanho"}) em `destino`, chamando `progresso` com a porcentagem. Lança um erro se falhar ou vier diferente.
+    Com `retomar`, continua um `destino` parcial (pede o resto ao servidor; se ele não aceitar, recomeça) e uma interrupção lança OSError,
+    deixando o parcial. `cancelado()` verdadeiro lança Cancelado."""
     hash_, baixado, porcento = hashlib.sha256(), 0, -1
-    with abrir(nova["url"], timeout=30) as resposta, open(destino, "wb") as saida:
-        while bloco := resposta.read(1 << 16):
-            saida.write(bloco)
-            hash_.update(bloco)
-            baixado += len(bloco)
-            if (agora := min(100, baixado * 100 // max(1, nova["tamanho"]))) != porcento:
-                porcento = agora
-                progresso(porcento)
+    if retomar and destino.is_file() and destino.stat().st_size <= nova["tamanho"]:
+        with open(destino, "rb") as antes:
+            while bloco := antes.read(1 << 20):
+                hash_.update(bloco)
+                baixado += len(bloco)
+    if not baixado or baixado < nova["tamanho"]:
+        url = Request(nova["url"], headers={"Range": f"bytes={baixado}-"}) if baixado else nova["url"]
+        with abrir(url, timeout=30) as resposta:
+            if baixado and getattr(resposta, "status", None) != 206:
+                hash_, baixado = hashlib.sha256(), 0
+            with open(destino, "ab" if baixado else "wb") as saida:
+                while bloco := resposta.read(1 << 16):
+                    if cancelado():
+                        raise Cancelado
+                    saida.write(bloco)
+                    hash_.update(bloco)
+                    baixado += len(bloco)
+                    if (agora := min(100, baixado * 100 // max(1, nova["tamanho"]))) != porcento:
+                        porcento = agora
+                        progresso(porcento)
+    if retomar and baixado < nova["tamanho"]:
+        raise OSError("o download foi interrompido")
     if hash_.hexdigest() != nova["sha256"]:
-        raise OSError("o arquivo baixado não é o publicado")
+        raise ArquivoDiferente("o arquivo baixado não é o publicado")

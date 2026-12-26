@@ -53,9 +53,9 @@ h1 {
 .redondo:active { transform: translateY(-1px) scale(.97); transition-duration: .18s; }
 .redondo[hidden] { display: none; }
 #abrir-atualizacao { background: var(--face-color); color: var(--on-face-color); animation: entrar .5s var(--ease-spring); }
-#atualizacao progress { appearance: none; width: 100%; height: 8px; margin-top: 18px; border: 0; border-radius: 999px; overflow: hidden; background: rgba(var(--ink-rgb), .14); }
-#atualizacao progress::-webkit-progress-bar { background: none; }
-#atualizacao progress::-webkit-progress-value { border-radius: 999px; background: var(--face-color); transition: inline-size .3s var(--ease-out); }
+#atualizacao progress, .painel-modelo progress { appearance: none; width: 100%; height: 8px; margin-top: 18px; border: 0; border-radius: 999px; overflow: hidden; background: rgba(var(--ink-rgb), .14); }
+#atualizacao progress::-webkit-progress-bar, .painel-modelo progress::-webkit-progress-bar { background: none; }
+#atualizacao progress::-webkit-progress-value, .painel-modelo progress::-webkit-progress-value { border-radius: 999px; background: var(--face-color); transition: inline-size .3s var(--ease-out); }
 #vazio, #vazio-fluxos, #vazio-agendamentos, #vazio-historico { text-align: center; color: var(--terciary-color); }
 .itens { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 18px; }
 
@@ -248,7 +248,7 @@ dialog, #aviso, #barra-selecao, .rotulo, .nome-aba {
 #executar:active, #gravar:active, #novo-fluxo:active, #novo-agendamento:active, #apagar-historico:active { transition-duration: .18s; }
 #flutuantes:not([data-aba="gravacoes"]) #gravar, #flutuantes:not([data-aba="fluxos"]) #novo-fluxo,
 #flutuantes:not([data-aba="agendamentos"]) #novo-agendamento, #flutuantes:not([data-aba="historico"]) #apagar-historico,
-#flutuantes:is([data-aba="agendamentos"], [data-aba="historico"]) #executar {
+#flutuantes:is([data-aba="agendamentos"], [data-aba="historico"], [data-aba="ia"]) #executar {
   opacity: 0; visibility: hidden; pointer-events: none; margin-bottom: -82px; transform: scale(.6);
   transition: transform .25s var(--ease-in-out), opacity .25s var(--ease-in-out), margin-bottom .25s var(--ease-in-out), visibility 0s .25s;
 }
@@ -872,12 +872,12 @@ dialog footer .excluir-agendamento {
 #parada .botao { white-space: nowrap; }
 
 /* histórico: o painel das fotos, os cartões das execuções e o botão de apagar, em tom de perigo */
-:is(.painel-fotos, .painel-pausa) {
+:is(.painel-fotos, .painel-pausa, .painel-modelo) {
   display: flex; align-items: center; gap: 16px; max-width: 760px; margin: 0 auto 28px; padding: 14px 24px 14px 14px; border-radius: 28px;
   background: var(--primary-dark-opacity-color); backdrop-filter: blur(20px) saturate(1.2);
   border: 1px solid rgba(var(--ink-rgb), .16); box-shadow: 0 10px 24px -10px rgba(0, 0, 0, .8), inset 0 1px 0 rgba(var(--ink-rgb), .08);
 }
-:is(.painel-fotos, .painel-pausa) .caixa { flex: none; }
+:is(.painel-fotos, .painel-pausa, .painel-modelo) .caixa { flex: none; }
 .texto-fotos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .texto-fotos strong { font-size: 21px; font-weight: 600; line-height: 1.2; }
 .texto-fotos .estado { margin-left: 6px; font-size: 16px; font-weight: 500; color: var(--secondary-color); }
@@ -1039,3 +1039,11 @@ dialog footer .excluir-agendamento {
 
 /* importar: a lista dos nomes que o aviso vai substituir */
 .conflitos { margin: 0 0 12px; padding-left: 20px; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; }
+
+/* a aba Inteligência artificial */
+.painel-modelo { flex-wrap: wrap; }
+.painel-modelo .texto-fotos { min-width: 260px; }
+.painel-modelo .erro { margin: 10px 0 0; }
+.botoes-modelo { display: flex; gap: 10px; margin-left: auto; }
+.botoes-modelo .botao { display: inline-flex; align-items: center; gap: 6px; }
+.botoes-modelo .apagar-modelo { color: var(--danger-soft-color); border-color: var(--danger-color); }

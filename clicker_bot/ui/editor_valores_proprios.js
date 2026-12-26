@@ -148,7 +148,7 @@ function secaoDoValorProprio(b, v, indice) {
   function atualizar() {
     const mudados = {};
     for (const [campo, entrada] of Object.entries(entradas)) {
-      const lido = campo === "itens" ? lerItens(v.tipo, entrada.value) : lerTexto(entrada.value, campo, v.tipo);
+      const lido = campo === "itens" ? lerItens(v.tipo, entrada.value, v.formato ?? "numero") : lerTexto(entrada.value, campo, v.tipo, v.formato);
       if (JSON.stringify(lido) !== JSON.stringify(v[campo])) mudados[campo] = lido;
     }
     guardar(mudados);

@@ -4,7 +4,7 @@ import re
 import shutil
 import struct
 from contextlib import suppress
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from itertools import count
 from pathlib import Path
 from random import randint, randrange
@@ -12,9 +12,10 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 from clicker_bot.contas import calcular, ErroNaConta
+from clicker_bot.numeros import como_decimal, EXATO, formato_do_texto
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
-    identidade, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, OPERADORES,
+    identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, OPERADORES,
     PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
 
@@ -30,22 +31,42 @@ ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo v
 def sortear(v):
     """Um valor ao acaso entre o mínimo e o máximo (incluídos); a double, com as casas dela."""
     escala = 10 ** casas_de(v) if v["tipo"] == "double" else 1
-    n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
+    with localcontext(EXATO):
+        n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
+        if formato_de(v) != "numero":
+            return Decimal(n) / escala
     return n / escala if escala > 1 else n
+
+
+def valor_de_trabalho(v, bruto):
+    """Um item de array no jeito de trabalho da variável `v` que o percorre: no formato Número, int ou float; nos outros, Decimal."""
+    if v["tipo"] not in NUMERICOS:
+        return TIPOS_DE_VARIAVEL[v["tipo"]][3](bruto)
+    valor = como_decimal(bruto)
+    return valor if formato_de(v) != "numero" else int(valor) if v["tipo"] == "int" else float(valor)
 
 
 def com_valores_de_trabalho(v, agora):
     """A variável pronta para executar: valores no formato de trabalho de cada tipo ("hoje" e "agora" lidos de `agora`) e o passo da hora em segundos."""
-    ler = TIPOS_DE_VARIAVEL[v["tipo"]][3]
+    ler = tipo_de(v)[3]
     palavra, formato = AGORA.get(v["tipo"], (None, None))
     pronta = v | {k: ler(agora.strftime(formato) if v[k] == palavra else v[k]) for k in CAMPOS_DE_VALOR if v.get(k) is not None}
+    if formato_de(v) != "numero" and "passo" in v:
+        pronta["passo"] = ler(v["passo"])
     return pronta | {"passo": pronta["passo"] * UNIDADES[pronta.pop("unidade")]} if "unidade" in pronta else pronta
+
+
+def item_atual(v):
+    """O item do array na posição da variável que o percorre; no Auto, ela passa a mostrá-lo no formato em que foi escrito."""
+    if "formatos" in v:
+        v["formato_atual"] = v["formatos"][v["indice"]]
+    return v["itens"][v["indice"]]
 
 
 def valor_inicial(v):
     if v["regra"] == "percorrer":  # `indice`: a posição no array, guardada na cópia de trabalho da execução
         v["indice"] = {"progressivo": 0, "regressivo": len(v["itens"]) - 1, "aleatorio": randrange(len(v["itens"]))}[v["ordem"]]
-        return v["itens"][v["indice"]]
+        return item_atual(v)
     return sortear(v) if v["regra"] == "aleatorio" else v["valor"] if v["regra"] == "fixo" else v["inicial"]
 
 
@@ -54,13 +75,14 @@ def proximo_valor(v, atual):
     if v["regra"] == "percorrer":
         n = len(v["itens"])
         v["indice"] = randrange(n) if v["ordem"] == "aleatorio" else (v["indice"] + (1 if v["ordem"] == "progressivo" else -1)) % n
-        return v["itens"][v["indice"]]
+        return item_atual(v)
     if v["regra"] == "fixo":
         return atual
     if v["regra"] == "aleatorio":
         return sortear(v)
     sobe = v["regra"] == "progressivo"
-    novo = round(atual + v["passo"] if sobe else atual - v["passo"], casas_de(v))  # arredondar nas casas tira o erro do ponto flutuante; no inteiro, não muda nada
+    with localcontext(EXATO):
+        novo = round(atual + v["passo"] if sobe else atual - v["passo"], casas_de(v))  # arredondar nas casas tira o erro do ponto flutuante; no inteiro, não muda nada
     passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
     passou = passou or v["tipo"] == "date" and not PRIMEIRO_DIA <= novo <= ULTIMO_DIA  # o dd/mm/aa só diz o ano de 2000 a 2099
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
@@ -191,10 +213,17 @@ class Execucao:
     def _variaveis_de(self, variaveis):
         """As variáveis de um fluxo prontas para a execução, cada uma no valor inicial; o valor segue entre as repetições."""
         por_nome = {v["nome"].casefold(): v for v in variaveis}
-        prontas = [  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
-            com_valores_de_trabalho(v, self._dispositivo.hora()) | ({"itens": [TIPOS_DE_VARIAVEL[v["tipo"]][3](i) for i in itens_do_array(por_nome[v["array"].casefold()], por_nome)]} if v["regra"] == "percorrer" else {})
-            for v in variaveis if v["regra"] not in ARRAYS
-        ]
+        def pronta(v):  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
+            auto = formato_de(v) == "auto"
+            extra = {}
+            if v["regra"] == "percorrer":
+                itens = itens_do_array(por_nome[v["array"].casefold()], por_nome)
+                extra = {"itens": [valor_de_trabalho(v, i) for i in itens]} | ({"formatos": [formato_do_texto(i) for i in itens]} if auto else {})
+            elif auto:
+                extra = {"formato_atual": formato_do_texto(next(v[k] for k in ("valor", "inicial", "minimo") if k in v))}
+            return com_valores_de_trabalho(v, self._dispositivo.hora()) | extra
+
+        prontas = [pronta(v) for v in variaveis if v["regra"] not in ARRAYS]
         return {v["nome"].casefold(): [v, valor_inicial(v)] for v in prontas}
 
     def _depois_de_avancar(self, ex):
@@ -400,8 +429,13 @@ class Execucao:
     def _condicao_variavel(self, condicao):
         """A variável está como a condição diz em relação ao valor fixo ou à outra variável?"""
         valor = lambda nome: self._variaveis[nome.casefold()][1]  # noqa: E731
-        ler = TIPOS_DE_VARIAVEL[self._variaveis[condicao["variavel"].casefold()][0]["tipo"]][3]
-        return OPERADORES[condicao["operador"]](valor(condicao["variavel"]), ler(condicao["valor"]) if "valor" in condicao else valor(condicao["outra"]))
+        tipo = self._variaveis[condicao["variavel"].casefold()][0]["tipo"]
+        a, b = valor(condicao["variavel"]), condicao["valor"] if "valor" in condicao else valor(condicao["outra"])
+        if tipo in NUMERICOS:  # o valor, seja qual for o formato: Decimal exato
+            a, b = como_decimal(a), como_decimal(b)
+        elif "valor" in condicao:
+            b = TIPOS_DE_VARIAVEL[tipo][3](b)
+        return OPERADORES[condicao["operador"]](a, b)
 
     def _condicao_texto(self, condicao):
         """O OCR do Windows lê o texto procurado na tela inteira (ou na área marcada), sem diferenciar maiúsculas nem espaços extras?"""

@@ -46,7 +46,7 @@ def test_os_botoes_montam_a_conta(abrir_editor):
         pagina.get_by_role("button", name=nome, exact=True).click()
     expect(campo(pagina)).to_have_value("(+−×÷^)")
     campo(pagina).fill("2")
-    pagina.get_by_role("button", name="Variável", exact=True).click()
+    pagina.get_by_role("button", name="Inserir variável").click()
     expect(pagina.get_by_role("listbox")).to_be_visible()
     assert [o.split()[0] for o in pagina.get_by_role("option").filter(has=pagina.locator(".nome-sugestao")).all_inner_texts()] == ["total", "n", "sobe"]
     pagina.keyboard.press("Enter")
@@ -79,7 +79,9 @@ def test_o_destino_so_oferece_numericas_fixas_o_cartao_mostra_a_conta_e_salva(ab
 
 def test_reabrir_o_painel_mostra_a_conta_e_o_desfazer_a_volta(abrir_editor):
     pagina = com_calcular(abrir_editor)
+    pagina.wait_for_function("!agendado")  # o Desfazer já fotografou o bloco novo: digitar antes disso juntaria os dois passos
     campo(pagina).fill("1+1")
+    expect(pagina.locator("#fila .resumo-bloco")).to_have_text(["1+1 → ?"])
     pagina.get_by_role("button", name="Calcular. 1+1", exact=False).click()
     expect(campo(pagina)).to_have_value("1+1")
     pagina.get_by_role("button", name="Fechar o painel").click()

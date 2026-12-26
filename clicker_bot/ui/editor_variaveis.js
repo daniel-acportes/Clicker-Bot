@@ -68,7 +68,7 @@ function mostrarVariaveis() {
       <button type="button" class="acao-variavel editar-variavel icone">edit</button>
       <button type="button" class="acao-variavel apagar-variavel icone">delete</button>`;
     item.querySelector(".titulo-bloco").textContent = v.nome;
-    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo} · ${RESUMO_DA_REGRA[v.regra](v)}${v.editavel ? " · editável" : ""}`;
+    item.querySelector(".resumo-bloco").textContent = `${ehArray(v) ? "array " : ""}${v.tipo}${v.formato ? ` · ${FORMATOS[v.formato]}` : ""} · ${RESUMO_DA_REGRA[v.regra](v)}${v.editavel ? " · editável" : ""}`;
     const proximo = item.querySelector(".proximo-da-variavel");
     proximo.hidden = v.regra === "fixo" || ehArray(v); // a fixa e o array não mudam: não têm "Próximo valor"
     proximo.setAttribute("aria-label", `Adicionar Próximo valor de ${v.nome}`);
@@ -91,6 +91,7 @@ function mostrarCamposDaRegra() {
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
   for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
   $("#rotulo-casas").hidden = tipo !== "double";
+  $("#rotulo-formato").hidden = !ehNumero(tipo);
   $("#v-editavel").closest("label").hidden = !$("#v-editavel").closest("label").dataset.regras.split(" ").includes(regra);
   $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
 }
@@ -102,6 +103,7 @@ function abrirFormulario(indice) {
   $("#variavel-tipo").value = tipoDoFormulario = v.tipo;
   $("#v-unidade").value = v.unidade ?? "segundos";
   $("#v-casas").value = v.casas ?? 2;
+  $("#v-formato").value = v.formato ?? "numero";
   for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.checked = r.value === v.regra;
   preencherCampos(v, PADRAO_DOS_CAMPOS[grupoDe(v.tipo)]);
   $("#v-itens").value = (v.itens ?? []).map(mostrarValor).join("\n");
@@ -128,17 +130,19 @@ function fecharFormulario() {
 }
 
 /** O texto de um campo da regra como valor do arquivo: número, texto ou null (em branco). Serve ao formulário da variável e ao valor próprio do bloco. */
-const lerTexto = (bruto, campo, tipo) => {
+const lerTexto = (bruto, campo, tipo, formato = "numero") => {
+  if (ehNumero(tipo) && formato !== "numero") return bruto.trim() || null; // o app lê o texto: a página perderia dígitos
   if (campo === "passo" || ehNumero(tipo)) {
     const t = bruto.trim().replace(",", ".");
     return t === "" ? null : isNaN(t) ? t : Number(t); // o que não é número segue como texto, para o app recusar com o motivo
   }
   return tipo === "string" ? bruto : bruto.trim() === "" ? null : bruto.trim();
 };
-const lerCampo = (campo, tipo) => lerTexto($(`#v-${campo}`).value, campo, tipo);
+const formatoDoFormulario = () => (ehNumero($("#variavel-tipo").value) ? $("#v-formato").value : "numero");
+const lerCampo = (campo, tipo) => lerTexto($(`#v-${campo}`).value, campo, tipo, formatoDoFormulario());
 
 /** Um item por linha (linha em branco não conta); o número que não é número segue como texto, para o app recusar com o motivo. */
-const lerItens = (tipo, texto = $("#v-itens").value) => texto.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && l.replace(",", ".") !== "" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
+const lerItens = (tipo, texto = $("#v-itens").value, formato = formatoDoFormulario()) => texto.split("\n").map((l) => l.trim()).filter((l) => l !== "").map((l) => (ehNumero(tipo) && formato === "numero" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l));
 
 formVariavel.onsubmit = async (evento) => {
   evento.preventDefault();
@@ -150,6 +154,7 @@ formVariavel.onsubmit = async (evento) => {
   if (regra === "percorrer") Object.assign(v, { array: $("#v-array").value, ordem: $("#v-ordem").value });
   if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
   if (tipo === "double" && $("#v-casas").value !== "2") v.casas = Number($("#v-casas").value); // 2 é o padrão: não vai no arquivo
+  if (formatoDoFormulario() !== "numero") v.formato = formatoDoFormulario(); // Número é o padrão: não vai no arquivo
   if ($("#v-editavel").checked && !$("#v-editavel").closest("label").hidden) v.editavel = true;
   const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao));
   if (motivo) {

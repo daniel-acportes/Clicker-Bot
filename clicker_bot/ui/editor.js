@@ -30,6 +30,8 @@ const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao"
 const OPERADORES = ["=", "≠", "<", ">", "≤", "≥"];
 const OPERADORES_DA_STRING = ["=", "≠", "contém"];
 const ehNumero = (tipo) => tipo === undefined || tipo === "int" || tipo === "double"; // sem variável escolhida ainda, vale como número
+const FORMATOS = { numero: "número", letras: "letras", cientifica: "notação científica", auto: "auto" };
+const comoTexto = (v) => Boolean(v?.formato) && v.formato !== "numero"; // fora do Número, o valor é guardado como o usuário escreveu
 const mostrarValor = (x) => (typeof x === "string" ? x : numero(x)); // texto, data e hora ficam como o usuário escreveu
 const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
 let proximaCondicao = 1; // dá a cada condição de cor o seu grupo de botões "Ponto marcado" / "cursor"
@@ -196,6 +198,8 @@ const CONDICOES = {
       escolher(outra, c.outra);
       valor.value = c.valor ?? "";
       const tipoDe = (nomeDaVariavel) => estado.variaveis.find((v) => v.nome === nomeDaVariavel)?.tipo;
+      const textual = () => comoTexto(estado.variaveis.find((v) => v.nome === c.variavel));
+      const valorNovo = () => (!ehNumero(tipoDe(c.variavel)) ? "" : textual() ? "0" : 0);
       const operadores = () => {
         const lista = tipoDe(c.variavel) === "string" ? OPERADORES_DA_STRING : OPERADORES;
         if (!lista.includes(c.operador)) c.operador = "=";
@@ -204,16 +208,17 @@ const CONDICOES = {
       };
       operadores();
       nome.onchange = () => {
-        const mudouDeTipo = ehNumero(tipoDe(c.variavel)) !== ehNumero(tipoDe(nome.value)) || tipoDe(c.variavel) !== tipoDe(nome.value) && !ehNumero(tipoDe(nome.value));
+        const antes = [ehNumero(tipoDe(c.variavel)), textual()];
+        const mudouDeTipo = antes[0] !== ehNumero(tipoDe(nome.value)) || tipoDe(c.variavel) !== tipoDe(nome.value) && !ehNumero(tipoDe(nome.value));
         c.variavel = nome.value || null;
-        if (mudouDeTipo && "valor" in c) { c.valor = ehNumero(tipoDe(c.variavel)) ? 0 : ""; valor.value = c.valor; }
+        if ((mudouDeTipo || antes[1] !== textual()) && "valor" in c) { c.valor = valorNovo(); valor.value = c.valor; }
         operadores();
         mudou();
       };
       outra.onchange = () => { c.outra = outra.value || null; mudou(); };
       operador.onchange = () => { c.operador = operador.value; mudou(); };
       valor.oninput = () => {
-        if (!ehNumero(tipoDe(c.variavel))) {
+        if (!ehNumero(tipoDe(c.variavel)) || textual()) {
           c.valor = tipoDe(c.variavel) === "string" ? valor.value : valor.value.trim();
           return mudou();
         }
@@ -225,7 +230,7 @@ const CONDICOES = {
         r.checked = r.value === ("outra" in c ? "outra" : "valor");
         r.onchange = () => {
           if (r.value === "outra") Object.assign(c, { outra: null }), delete c.valor;
-          else Object.assign(c, { valor: ehNumero(tipoDe(c.variavel)) ? 0 : "" }), delete c.outra;
+          else Object.assign(c, { valor: valorNovo() }), delete c.outra;
           valor.value = c.valor ?? "";
           escolher(outra, c.outra);
           mostrar();

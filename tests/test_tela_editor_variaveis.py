@@ -21,7 +21,7 @@ def abrir_variaveis(pagina):
     expect(painel(pagina)).to_be_visible()
 
 
-def criar_variavel(pagina, nome, tipo="int", regra="Fixa", Casas_decimais=None, **campos):
+def criar_variavel(pagina, nome, tipo="int", regra="Fixa", Casas_decimais=None, Formato_do_numero=None, **campos):
     """Preenche o formulário do painel e salva; `campos`: rótulo (com _ no lugar de espaço) -> valor."""
     p = painel(pagina)
     p.get_by_role("button", name="Nova variável").click()
@@ -30,6 +30,8 @@ def criar_variavel(pagina, nome, tipo="int", regra="Fixa", Casas_decimais=None, 
     p.get_by_role("radio", name=regra).check()
     if Casas_decimais:
         p.get_by_label("Casas decimais").select_option(Casas_decimais)
+    if Formato_do_numero:
+        p.get_by_label("Formato do número").select_option(Formato_do_numero)
     for rotulo, valor in campos.items():
         p.get_by_label(rotulo.replace("_", " ").replace("Limite opcional", "Limite (opcional)"), exact=True).fill(valor)
     p.get_by_role("button", name="Salvar variável").click()
@@ -357,3 +359,47 @@ def test_casas_decimais_so_na_double_comeca_em_2_e_vai_ao_arquivo(abrir_editor, 
     salvar_como(pagina)
     salvo(pagina)
     assert fluxo_salvo(tmp_path, "f")["variaveis"] == [fixa("a", 0.5, "double"), fixa("b", 0.00001, "double") | {"casas": 5}]
+
+
+# ---- formato do número ----
+
+
+def test_o_formato_comeca_em_numero_so_nas_numericas_e_guarda_o_texto(abrir_editor, tmp_path):
+    pagina = pronto(abrir_editor())
+    abrir_variaveis(pagina)
+    p = painel(pagina)
+    p.get_by_role("button", name="Nova variável").click()
+    formato = p.get_by_label("Formato do número")
+    expect(formato).to_have_value("numero")
+    p.get_by_label("Tipo", exact=True).select_option("string")
+    expect(formato).to_be_hidden()
+    p.get_by_role("button", name="Cancelar").click()
+    criar_variavel(pagina, "ouro", Formato_do_numero="letras", Valor="1,5M")
+    ver_resumos(pagina, ["int · letras · fixa em 1,5M"])
+    adicionar_acao(pagina, "Esperar")
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["variaveis"] == [fixa("ouro", "1,5M") | {"formato": "letras"}]
+
+
+def test_a_condicao_de_variavel_em_letras_guarda_o_texto(abrir_editor, tmp_path):
+    pagina = pronto(abrir_editor())
+    abrir_variaveis(pagina)
+    criar_variavel(pagina, "ouro", Formato_do_numero="letras", Valor="1M")
+    painel(pagina).get_by_role("button", name="Fechar o painel").click()
+    adicionar_decisao(pagina)
+    pagina.get_by_role("button", name="Condição de variável").click()
+    pagina.get_by_label("Variável", exact=True).select_option("ouro")
+    pagina.locator("#condicoes").get_by_label("Valor", exact=True).fill("5Qa")
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"][0]["condicoes"][0]["valor"] == "5Qa"
+
+
+def test_a_pagina_e_o_app_aceitam_e_recusam_os_mesmos_textos(abrir_editor, app):
+    pagina = pronto(abrir_editor())
+    for escrito in ("1M", "1,5B", "1.5B", "5Qa", "10k", "2 × 10^6", "2e6", "5m", "x", "", "1,5"):
+        lido = pagina.evaluate("t => lerTexto(t, 'valor', 'int', 'letras')", escrito)
+        v = {"nome": "n", "tipo": "int", "regra": "fixo", "valor": lido, "formato": "letras"}
+        do_python = app.motivo_da_variavel(v | {"valor": escrito.strip() or None}, []) is None
+        assert (app.motivo_da_variavel(v, []) is None) == do_python, escrito

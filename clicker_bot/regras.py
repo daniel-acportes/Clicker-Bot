@@ -7,11 +7,13 @@ import os
 import re
 from contextlib import suppress
 from datetime import date
+from decimal import Decimal, localcontext
 from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
 
 from clicker_bot import agendamentos
 from clicker_bot.contas import motivo_da_conta, TAMANHO_DA_CONTA
+from clicker_bot.numeros import como_decimal, escrever_numero, EXATO, FORMATOS, ler_numero, LIMITE_COM_FORMATO, motivo_do_milhao
 
 
 CAMPOS = {
@@ -249,7 +251,7 @@ def _double(casas):
 # tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim, valor salvo -> valor de trabalho).
 # Um tipo novo entra aqui.
 TIPOS_DE_VARIAVEL = {
-    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros, de até 1 bilhão", lambda n: n),
+    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, lambda n: f"{n:f}" if type(n) is Decimal else str(n), "números inteiros, de até 1 bilhão", lambda n: n),
     "double": _double(CASAS_PADRAO),
     "string": (lambda t: type(t) is str and len(t) <= 1000, str, "um texto de até 1000 caracteres", lambda t: t),
     "date": (lambda t: ler_data(t) is not None, lambda n: date.fromordinal(n).strftime("%d/%m/%y"), "datas no formato dd/mm/aa, como 31/01/26", ler_data),
@@ -275,8 +277,33 @@ OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "cont�
 OPERADORES_DA_STRING = ("=", "≠", "contém")
 
 
+NUMERICOS = ("int", "double")
+
+
+def formato_de(v):
+    return v.get("formato", "numero") if v["tipo"] in NUMERICOS else "numero"
+
+
+def _com_formato(v):
+    """A variável numérica fora do formato Número: o valor salvo é o texto, o de trabalho é Decimal, até 10³⁶."""
+    casas = casas_de(v) if v["tipo"] == "double" else None
+
+    def valido(x):
+        valor = ler_numero(x)
+        if valor is None or abs(valor) > LIMITE_COM_FORMATO:
+            return False
+        with localcontext(EXATO):
+            return valor == valor.quantize(Decimal(1).scaleb(-(casas or 0)))
+
+    formato = v.get("formato_atual", "numero") if v["formato"] == "auto" else v["formato"]  # o Auto repete o do valor que chegou
+    como = f"números com até {casas} casas decimais" if casas is not None else "números inteiros"
+    return valido, lambda n: escrever_numero(como_decimal(n), formato, casas), f"{como}, de até 10³⁶, como 1,5M ou 2 × 10^6", ler_numero
+
+
 def tipo_de(v):
-    """A linha de TIPOS_DE_VARIAVEL da variável; na double, com as casas dela."""
+    """A linha de TIPOS_DE_VARIAVEL da variável: com as casas e o formato dela."""
+    if formato_de(v) != "numero":
+        return _com_formato(v)
     return _double(casas_de(v)) if v["tipo"] == "double" else TIPOS_DE_VARIAVEL[v["tipo"]]
 
 
@@ -288,6 +315,8 @@ def motivo_do_array(v, outras):
         itens = v["itens"]
         if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
             return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
+        if milhao := next(filter(None, map(motivo_do_milhao, itens)), None):
+            return f"{nome}: {milhao}" if formato_de(v) != "numero" else f"{nome}: use {tipo_de(v)[2]}."
         if not all(tipo_de(v)[0](x) for x in itens):
             return f"{nome}: use {tipo_de(v)[2]}."
         return
@@ -325,7 +354,7 @@ def motivo_da_variavel(v, outras=()):
     if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
         return "A variável não está no formato esperado."
     unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
-    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel", "casas"}:
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel", "casas", "formato"}:
         return "A variável não está no formato esperado."
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
@@ -337,6 +366,8 @@ def motivo_da_variavel(v, outras=()):
     tipo = v["tipo"]
     if "casas" in v and (tipo != "double" or type(v["casas"]) is not int or not 0 <= v["casas"] <= MAX_CASAS):
         return f"{nome}: só a double tem casas decimais, de 0 a {MAX_CASAS}."
+    if "formato" in v and (tipo not in NUMERICOS or v["formato"] not in FORMATOS):
+        return f"{nome}: só a variável numérica tem formato: Número, Letras, Notação científica ou Auto."
     if v["regra"] in ARRAYS + ("percorrer",):
         return motivo_do_array(v, outras)
     valido, _, dizer, ler = tipo_de(v)
@@ -344,12 +375,20 @@ def motivo_da_variavel(v, outras=()):
         return f"{nome}: a variável String só tem a regra fixa."
     palavra = AGORA.get(tipo, ("",))[0]
     valores = {k: x for k, x in v.items() if k in CAMPOS_DE_VALOR and not (k == "limite" and x is None)}
+    if formato_de(v) != "numero" and (milhao := next(filter(None, map(motivo_do_milhao, valores.values())), None)):
+        return f"{nome}: {milhao}"
     if not all(valido(x) or x == palavra and k in ("valor", "inicial") for k, x in valores.items()):
         return f"{nome}: use {dizer}."
     if "unidade" in v and v["unidade"] not in UNIDADES:
         return f"{nome}: a unidade do passo é segundos, minutos ou horas."
     passo = v.get("passo", 1)
-    if tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in ("int", "double") and not valido(passo):
+    if "passo" not in v:
+        passo = 1
+    elif tipo in NUMERICOS and formato_de(v) != "numero":
+        passo = ler(passo) if valido(passo) else 0
+        if passo <= 0:
+            return f"{nome}: o passo precisa ser maior que zero; use {dizer}."
+    elif tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in NUMERICOS and not valido(passo):
         casas = f", com até {casas_de(v)} casas decimais" if tipo == "double" else ""
         return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão{casas}."
     if passo <= 0:
@@ -369,7 +408,7 @@ def motivo_das_variaveis(variaveis):
             return motivo
 
 
-VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel", "casas"}  # o que um valor próprio nunca muda
+VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel", "casas", "formato"}  # o que um valor próprio nunca muda
 
 
 def motivo_dos_valores(valores, variaveis):
@@ -578,15 +617,17 @@ def motivo_da_comparacao(c, por_nome):
     tipo, grupo = v["tipo"], lambda t: "numero" if t in ("int", "double") else t  # noqa: E731
     if "outra" in c:
         igual = grupo(outra["tipo"]) == grupo(tipo)
+    elif grupo(tipo) == "numero" and formato_de(v) != "numero":
+        if milhao := motivo_do_milhao(c["valor"]):
+            return f"{v['nome']}: {milhao}"
+        valor = como_decimal(c["valor"]) if type(c["valor"]) in (str, int, float) else None
+        igual = valor is not None and abs(valor) <= LIMITE_COM_FORMATO
     else:
         igual = numero_entre(c["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL) if grupo(tipo) == "numero" else TIPOS_DE_VARIAVEL[tipo][0](c["valor"])
     if not igual:
         return f"{v['nome']}: compare com um valor ou uma variável do mesmo tipo ({tipo}); {TIPOS_DE_VARIAVEL[tipo][2]}."
     if c["operador"] not in OPERADORES_DA_STRING if tipo == "string" else c["operador"] == "contém":
         return f"{v['nome']}: o operador {c['operador']} não serve para {tipo}."
-
-
-NUMERICOS = ("int", "double")
 
 
 def motivo_do_calculo(bloco, por_nome):

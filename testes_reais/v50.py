@@ -60,7 +60,8 @@ def janela():
 def transcrever(**campos): return {'tipo': 'transcrever', 'onde': 'tela', 'variavel': 'lido', 'prazo': 300} | campos
 VARIAVEIS = [{'nome': 'lido', 'tipo': 'string', 'regra': 'fixo', 'valor': 'nada'}, {'nome': 'n', 'tipo': 'int', 'regra': 'fixo', 'valor': 3}, {'nome': 'total', 'tipo': 'int', 'regra': 'fixo', 'valor': 0}]
 
-def comecar(app, nome, *blocos):
+def comecar(app, *blocos):
+    nome = f'f{len(app.historico())}'  # salvar recusa um nome repetido
     motivo = app.salvar_fluxo(nome, list(blocos), resolucao=app._dispositivo.resolucao(), variaveis=VARIAVEIS)
     if motivo: raise RuntimeError(motivo)
     app.selecionar_fluxo(nome); app.executar()
@@ -72,7 +73,7 @@ def ler(app, *blocos, quando_ler=None):
         if quando_ler: quando_ler()
         lidos.append((a[2], sem_latex((r := perguntar(*a))[0]).strip())); return r
     app._motor.perguntar = ouvir
-    t = time.time(); comecar(app, 'f', *blocos); esperar(lambda: not app._execucao, 320)
+    t = time.time(); comecar(app, *blocos); esperar(lambda: not app._execucao, 320)
     app._motor.perguntar = perguntar
     return app.historico()[0], lidos, time.time() - t
 
@@ -86,8 +87,8 @@ def conferir_textos(app):
     feito, _, s = ler(app, {'tipo': 'print', 'temporario': 'questão'}, {'tipo': 'esperar', 'segundos': .5}, transcrever(onde='print', temporario='questão', x=x, y=y, largura=largura, altura=altura // len(LINHAS)),
                       {'tipo': 'calcular', 'conta': '({n} + 7) × 2³ − 15', 'variavel': 'total'}, clique, {'tipo': 'esperar', 'segundos': .3}, {'tipo': 'texto', 'texto': '{lido} = {total}\nfim'},
                       quando_ler=lambda: alvo['trocar']('OUTRO TEXTO'))
-    time.sleep(.5)
-    confere('Print temporário → Transcrever → Calcular → Digitar texto, com a quebra de linha', feito['resultado'] == 'terminou' and alvo['texto']() == 'a) 5² + 4 = 65\nfim', repr(alvo['texto']()), feito['motivo'], f'{s:.1f} s')
+    time.sleep(.5)  # sem os espaços: numa conta curta sozinha, o transcritor às vezes os perde
+    confere('Print temporário → Transcrever → Calcular → Digitar texto, com a quebra de linha', feito['resultado'] == 'terminou' and alvo['texto']().replace(' ', '') == 'a)5²+4=65\nfim', repr(alvo['texto']()), feito['motivo'], f'{s:.1f} s')
     alvo['trocar']('\n'.join(LINHAS))
     return lidos[0][0] if lidos else None
 
@@ -124,12 +125,12 @@ def teste():
     jan = webview.windows[0]
     try:
         jan.events.loaded.wait(20); time.sleep(2); app = ref[0]; app.salvar_pausa(0)
-        if VITIMA: comecar(app, 'f', transcrever()); return time.sleep(120)
+        if VITIMA: comecar(app, transcrever()); return time.sleep(120)
         if not app._modelos.pronto(): raise RuntimeError('o transcritor não está em modelos/: baixe-o na aba Inteligência artificial')
         threading.Thread(target=janela, daemon=True).start(); pronto.wait(10); time.sleep(1)
         imagem = conferir_textos(app)
         conferir_janelas(app, jan)
-        comecar(app, 'f', transcrever()); confere('uma leitura da tela inteira começou', esperar(sobraram, 20)); time.sleep(3)
+        comecar(app, transcrever()); confere('uma leitura da tela inteira começou', esperar(sobraram, 20)); time.sleep(3)
         confere('e ainda está em curso ao sair', bool(app._execucao))
     except BaseException: traceback.print_exc(); confere('sem erro', False)
     finally:

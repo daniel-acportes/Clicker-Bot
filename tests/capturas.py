@@ -294,12 +294,18 @@ MARCAR = {
     "marcar-area": [lambda pagina: (pagina.mouse.move(300, 130), pagina.mouse.down(), pagina.mouse.move(760, 340, steps=8))],
 }
 
-IA = lambda pagina: (pagina.get_by_role("tab", name="Inteligência artificial").click(), pagina.locator("#aba-ia .estado").get_by_text("Não baixado").wait_for())
+IA = lambda pagina: (pagina.get_by_role("tab", name="Inteligência artificial").click(), pagina.locator("[data-item=transcritor] .estado").get_by_text("Não baixado").wait_for())
 
 
-def transcritor(**campos):
-    dados = {"estado": "nao_baixado", "progresso": 0, "tamanho": 1_848_731_113, "ocupa": 0, "erro": ""} | campos
-    return lambda pagina: pagina.evaluate("d => aoNotificar('modelos', d)", dados)
+NOS_MODELOS = lambda pagina: pagina.locator("[data-item=gpt-oss-20b]").scroll_into_view_if_needed()  # noqa: E731
+
+
+def modelos_ia(**itens):
+    """O evento com o estado de cada item: `transcritor`, `q9`, `q4` ou `oss`; os outros ficam como o App os diz."""
+    ids = {"q9": "qwen3.5-9b", "q4": "qwen3.5-4b", "oss": "gpt-oss-20b"}
+    trocas = {ids.get(k, k): v for k, v in itens.items()}
+    return lambda pagina: pagina.evaluate("""async (t) => { const d = await api().inteligencia_artificial();
+      Object.assign(d.transcritor, t.transcritor); for (const m of d.modelos) Object.assign(m, t[m.id]); aoNotificar("modelos", d); }""", trocas)
 
 
 # Nome do print e os passos que levam até a tela: clique (seletor) ou digitação ((seletor, texto)).
@@ -316,10 +322,13 @@ TELAS = {
     "descartar": [lambda pagina: pagina.evaluate("() => { nomear(); }"), lambda pagina: pagina.keyboard.press("Escape")],
     "substituir": [lambda pagina: pagina.evaluate("() => { substituir('Relatório'); }")],
     "ia-vazia": [IA],
-    "ia-baixando": [IA, transcritor(estado="baixando", progresso=37, ocupa=684_000_000)],
-    "ia-pronta": [IA, transcritor(estado="pronto", ocupa=1_848_731_113)],
-    "ia-erro": [IA, transcritor(estado="erro", erro="A internet caiu ou o servidor não respondeu. Baixe de novo para continuar de onde parou.", ocupa=684_000_000)],
-    "ia-apagar": [IA, transcritor(estado="pronto", ocupa=1_848_731_113), "#aba-ia .apagar-modelo"],
+    "ia-baixando": [IA, modelos_ia(transcritor=dict(estado="baixando", progresso=37, ocupa=684_000_000))],
+    "ia-pronta": [IA, modelos_ia(transcritor=dict(estado="pronto", ocupa=1_848_731_113))],
+    "ia-modelo-baixando": [IA, modelos_ia(q9=dict(estado="baixando", progresso=62, ocupa=3_840_000_000)), NOS_MODELOS],
+    "ia-modelos-prontos": [IA, modelos_ia(transcritor=dict(estado="pronto", ocupa=1_817_539_296), q9=dict(estado="pronto", ocupa=6_169_341_984, em_uso=False), oss=dict(estado="pronto", ocupa=12_109_566_624, em_uso=True, nivel="medio")), NOS_MODELOS],
+    "ia-memoria": [IA, modelos_ia(q9=dict(grande=True), oss=dict(grande=True)), NOS_MODELOS],
+    "ia-erro": [IA, modelos_ia(transcritor=dict(estado="erro", erro="A internet caiu ou o servidor não respondeu. Baixe de novo para continuar de onde parou.", ocupa=684_000_000))],
+    "ia-apagar": [IA, modelos_ia(transcritor=dict(estado="pronto", ocupa=1_848_731_113)), "[data-item=transcritor] .apagar-modelo"],
     "temas": ["#abrir-temas"],
     "atalhos": ["#abrir-atalhos"],
     "atalhos-gravar-em": ["#abrir-atalhos"],  # com dois modos aceitos e o menor escolhido (ver test_captura)
@@ -393,7 +402,7 @@ JANELAS = {
     "temas": "temas",
     "exportar": "exportar",
     "substituir-importacao": "importar-aviso",
-    "apagar-transcritor": "ia-apagar",
+    "apagar-modelo": "ia-apagar",
     "sem-transcritor": "editor-sem-transcritor",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}

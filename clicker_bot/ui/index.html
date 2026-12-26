@@ -58,21 +58,30 @@
     </section>
     <section id="aba-ia" role="tabpanel" aria-labelledby="botao-ia" hidden>
       <h1>Inteligência artificial</h1>
-      <div class="painel-modelo">
-        <span class="caixa icone" aria-hidden="true">document_scanner</span>
-        <div class="texto-fotos">
-          <strong>Transcritor <span class="estado" role="status"></span></strong>
-          <span class="dica">Lê o texto da tela para a ação Transcrever. Roda no seu PC: nada do que é lido sai dele.</span>
-          <span class="dica tamanho"></span>
-          <progress max="100" aria-label="Progresso do download" hidden></progress>
-          <p class="erro" role="alert" hidden></p>
+      <div id="ia-transcritor"></div>
+      <h2 class="grupo-ia">Modelos do bloco AI</h2>
+      <p class="dica nota-ia">Leem um texto e respondem no seu PC, sem internet, sem conta e sem limite de uso. Baixe um deles; se baixar mais, escolha qual usar.</p>
+      <div id="ia-modelos"></div>
+      <template id="cartao-modelo">
+        <div class="painel-modelo">
+          <span class="caixa icone" aria-hidden="true"></span>
+          <div class="texto-fotos">
+            <strong><span class="nome-modelo"></span> <span class="selo-recomendado" hidden>Recomendado</span><span class="estado" role="status"></span></strong>
+            <span class="dica sobre"></span>
+            <span class="dica tamanho"></span>
+            <p class="aviso-memoria" hidden><span class="icone" aria-hidden="true">warning</span>Grande demais para a memória deste PC: pode ficar muito lento ou não abrir. Dá para baixar mesmo assim.</p>
+            <progress max="100" aria-label="Progresso do download" hidden></progress>
+            <p class="erro" role="alert" hidden></p>
+            <div class="raciocinio" role="group" aria-label="Nível do raciocínio" hidden><span class="dica">Raciocínio, nos blocos que o usam:</span></div>
+          </div>
+          <div class="botoes-modelo">
+            <button type="button" class="botao usar-modelo"><span class="icone" aria-hidden="true">check</span>Usar</button>
+            <button type="button" class="botao principal baixar-modelo"><span class="icone" aria-hidden="true">download</span>Baixar</button>
+            <button type="button" class="botao cancelar-download">Cancelar</button>
+            <button type="button" class="botao apagar-modelo" aria-haspopup="dialog"><span class="icone" aria-hidden="true">delete</span>Apagar</button>
+          </div>
         </div>
-        <div class="botoes-modelo">
-          <button type="button" class="botao principal baixar-modelo"><span class="icone" aria-hidden="true">download</span>Baixar</button>
-          <button type="button" class="botao cancelar-download">Cancelar</button>
-          <button type="button" class="botao apagar-modelo" aria-haspopup="dialog"><span class="icone" aria-hidden="true">delete</span>Apagar</button>
-        </div>
-      </div>
+      </template>
     </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
@@ -82,14 +91,14 @@
     <button type="button" class="botao excluir-selecao"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
     <button type="button" class="fechar icone" aria-label="Limpar seleção">close</button>
   </div>
-  <dialog id="apagar-transcritor" class="perigo" aria-labelledby="titulo-apagar-transcritor">
+  <dialog id="apagar-modelo" class="perigo" aria-labelledby="titulo-apagar-modelo">
     <form method="dialog">
       <header>
         <span class="caixa icone" aria-hidden="true">delete</span>
-        <h2 id="titulo-apagar-transcritor">Apagar o transcritor</h2>
+        <h2 id="titulo-apagar-modelo">Apagar o <span class="alvo-titulo"></span></h2>
         <button type="button" class="fechar icone" aria-label="Fechar">close</button>
       </header>
-      <p>O motor e o transcritor saem do PC e liberam <strong class="liberado"></strong>. Para usar Transcrever de novo, será preciso baixá-los outra vez.</p>
+      <p>Ele sai do PC e libera <strong class="liberado"></strong>. Para usá-lo de novo, será preciso baixar outra vez.</p>
       <footer>
         <button type="button" class="botao cancelar">Cancelar</button>
         <button class="botao principal">Apagar</button>

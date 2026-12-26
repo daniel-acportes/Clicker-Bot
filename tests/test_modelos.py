@@ -1,8 +1,12 @@
-"""O catálogo e os downloads do transcritor, contra um servidor HTTP local de mentira."""
+"""O catálogo e os downloads do transcritor e dos modelos do bloco AI, contra um servidor HTTP local de mentira."""
 
 import hashlib
 import io
+import json
+import os
+import re
 import stat
+import subprocess
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,7 +15,7 @@ from threading import Event, Thread, Timer
 import pytest
 
 from clicker_bot import modelos
-from clicker_bot.modelos import CATALOGO, Modelos
+from clicker_bot.modelos import CATALOGO, MODELOS, MOTOR, Modelos
 
 
 def zipado(*entradas):
@@ -48,7 +52,7 @@ class Servidor(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def servidor():
-    Servidor.arquivos = {"motor.zip": zipado(), "modelo.gguf": bytes(range(256)) * 2000, "mmproj.gguf": b"m" * 300_000}
+    Servidor.arquivos = {"motor.zip": zipado(), "modelo.gguf": bytes(range(256)) * 2000, "mmproj.gguf": b"m" * 300_000, "a.gguf": b"a" * 200_000, "b.gguf": b"b" * 100_000}
     Servidor.pedidos, Servidor.cortar, Servidor.sem_range, Servidor.segurar = [], {}, False, None
     http = ThreadingHTTPServer(("127.0.0.1", 0), Servidor)
     Thread(target=http.serve_forever, daemon=True).start()
@@ -61,35 +65,38 @@ def servidor():
 def criar(servidor, tmp_path):
     def criar(**trocas):
         _, base = servidor
-        catalogo = [
-            {"nome": nome, "url": base + nome, "tamanho": len(dados), "sha256": hashlib.sha256(dados).hexdigest()} | trocas.get(nome.split(".")[0], {})
+        arquivos = {
+            nome: {"nome": nome, "url": base + nome, "tamanho": len(dados), "sha256": hashlib.sha256(dados).hexdigest()} | trocas.get(nome.split(".")[0], {})
             for nome, dados in Servidor.arquivos.items()
-        ]
+        }
+        catalogo = {"t": [arquivos[n] for n in ("motor.zip", "modelo.gguf", "mmproj.gguf")], "a": [arquivos[n] for n in ("motor.zip", "a.gguf")], "b": [arquivos[n] for n in ("motor.zip", "b.gguf")]}
         estados = []
-        return Modelos(tmp_path / "modelos", ao_mudar=estados.append, catalogo=catalogo), estados
+        m = Modelos(tmp_path / "modelos", ao_mudar=lambda: estados.append(m.estado("t")), catalogo=catalogo)
+        return m, estados
 
     return criar
 
 
-def terminar(m):
+def terminar(m, item="t"):
     fim = time.monotonic() + 10
-    while m.estado()["estado"] == "baixando":
+    while m.estado(item)["estado"] == "baixando":
         assert time.monotonic() < fim
         time.sleep(0.01)
-    return m.estado()
+    return m.estado(item)
 
 
 def test_o_catalogo_usa_enderecos_com_revisao_fixa():
-    urls = [a["url"] for a in CATALOGO]
-    assert any("b13714" in u and "win-vulkan-x64" in u for u in urls)
-    assert all("/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/" in u for u in urls if "huggingface" in u)
-    assert all(len(a["sha256"]) == 64 and a["tamanho"] > 0 for a in CATALOGO) and len(CATALOGO) == 3
+    assert set(CATALOGO) == {"transcritor", *MODELOS}
+    for arquivos in CATALOGO.values():
+        assert "b13714" in arquivos[0]["url"] and "win-vulkan-x64" in arquivos[0]["url"]  # todo item traz o motor
+        assert all(re.search(r"huggingface\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/", a["url"]) and a["url"].endswith("/" + a["nome"]) for a in arquivos[1:])
+        assert all(len(a["sha256"]) == 64 and a["tamanho"] > 0 for a in arquivos)
 
 
 def test_baixa_tudo_num_progresso_so_e_extrai_o_motor(criar, tmp_path):
     m, estados = criar()
-    assert m.estado()["estado"] == "nao_baixado" and m.estado()["tamanho"] == sum(len(d) for d in Servidor.arquivos.values())
-    assert m.baixar() is None
+    assert m.estado("t")["estado"] == "nao_baixado" and m.estado("t")["tamanho"] == sum(len(Servidor.arquivos[n]) for n in ("motor.zip", "modelo.gguf", "mmproj.gguf"))
+    assert m.baixar("t") is None
     assert terminar(m)["estado"] == "pronto"
     pasta = tmp_path / "modelos"
     assert (pasta / "modelo.gguf").read_bytes() == Servidor.arquivos["modelo.gguf"]
@@ -101,7 +108,7 @@ def test_baixa_tudo_num_progresso_so_e_extrai_o_motor(criar, tmp_path):
 def test_cancelar_deixa_o_parcial_e_baixar_de_novo_continua(criar, tmp_path):
     m, _ = criar()
     Servidor.segurar = Event()
-    assert m.baixar() is None
+    assert m.baixar("t") is None
     fim = time.monotonic() + 5
     while not list((tmp_path / "modelos").glob("*.part")):
         assert time.monotonic() < fim
@@ -113,7 +120,7 @@ def test_cancelar_deixa_o_parcial_e_baixar_de_novo_continua(criar, tmp_path):
     tem = parcial.stat().st_size
     Servidor.segurar = None
     Servidor.pedidos.clear()
-    m.baixar()
+    m.baixar("t")
     assert terminar(m)["estado"] == "pronto"
     if tem:
         assert Servidor.pedidos[0][1] == f"bytes={tem}-"
@@ -122,11 +129,11 @@ def test_cancelar_deixa_o_parcial_e_baixar_de_novo_continua(criar, tmp_path):
 def test_a_internet_cair_deixa_o_parcial_e_o_erro_some_ao_continuar(criar, tmp_path):
     m, _ = criar()
     Servidor.cortar["modelo.gguf"] = 1000
-    m.baixar()
+    m.baixar("t")
     estado = terminar(m)
     assert estado["estado"] == "erro" and "continuar" in estado["erro"]
     assert (tmp_path / "modelos" / "modelo.gguf.part").stat().st_size == 1000
-    m.baixar()
+    m.baixar("t")
     assert terminar(m)["estado"] == "pronto"
     assert ("modelo.gguf", "bytes=1000-") in Servidor.pedidos
 
@@ -136,7 +143,7 @@ def test_recomeca_se_o_servidor_nao_aceita_continuar(criar, tmp_path):
     (tmp_path / "modelos").mkdir()
     (tmp_path / "modelos" / "modelo.gguf.part").write_bytes(b"lixo")
     Servidor.sem_range = True
-    m.baixar()
+    m.baixar("t")
     assert terminar(m)["estado"] == "pronto"
 
 
@@ -144,13 +151,13 @@ def test_parcial_ja_completo_so_e_conferido(criar, tmp_path):
     m, _ = criar()
     (tmp_path / "modelos").mkdir()
     (tmp_path / "modelos" / "mmproj.gguf.part").write_bytes(Servidor.arquivos["mmproj.gguf"])
-    m.baixar()
+    m.baixar("t")
     assert terminar(m)["estado"] == "pronto" and "mmproj.gguf" not in [n for n, _ in Servidor.pedidos]
 
 
 def test_arquivo_corrompido_e_apagado_com_o_motivo_e_nunca_fica_pronto(criar, tmp_path):
     m, _ = criar(modelo={"sha256": "0" * 64})
-    m.baixar()
+    m.baixar("t")
     estado = terminar(m)
     assert estado["estado"] == "erro" and "modelo.gguf" in estado["erro"]
     assert not list((tmp_path / "modelos").glob("modelo.gguf*"))
@@ -159,7 +166,7 @@ def test_arquivo_corrompido_e_apagado_com_o_motivo_e_nunca_fica_pronto(criar, tm
 def test_entrada_que_sai_da_pasta_e_recusada(criar, tmp_path):
     Servidor.arquivos["motor.zip"] = zipado("llama-server.exe", "../fora.txt")
     m, _ = criar()
-    m.baixar()
+    m.baixar("t")
     assert terminar(m)["estado"] == "erro"
     assert not (tmp_path / "modelos" / "fora.txt").exists() and not m.motor.exists()
 
@@ -181,24 +188,24 @@ def test_o_disco_recusar_nao_culpa_a_internet(criar, monkeypatch):
 
     monkeypatch.setattr(modelos, "trocar_nome", recusar)
     m, _ = criar()
-    assert m.baixar() is None
+    assert m.baixar("t") is None
     assert "pasta dos modelos" in terminar(m)["erro"]
 
 
 def test_falta_de_espaco_e_avisada_antes_de_comecar(criar, monkeypatch):
     m, _ = criar()
     monkeypatch.setattr(modelos.shutil, "disk_usage", lambda p: type("D", (), {"free": 10}))
-    assert "espaço" in m.baixar()
-    assert not Servidor.pedidos and m.estado()["estado"] == "nao_baixado"
+    assert "espaço" in m.baixar("t")
+    assert not Servidor.pedidos and m.estado("t")["estado"] == "nao_baixado"
 
 
 def test_apagar_diz_o_espaco_liberado_e_volta_ao_comeco(criar):
     m, _ = criar()
-    m.baixar()
+    m.baixar("t")
     ocupa = terminar(m)["ocupa"]
     assert ocupa > 500_000
-    assert m.apagar() is None
-    assert m.estado()["estado"] == "nao_baixado" and m.estado()["ocupa"] == 0
+    assert m.apagar("t") is None
+    assert m.estado("t")["estado"] == "nao_baixado" and m.estado("t")["ocupa"] == 0
 
 
 # ---- pelo App ----
@@ -206,18 +213,114 @@ def test_apagar_diz_o_espaco_liberado_e_volta_ao_comeco(criar):
 
 def test_apagar_inclui_os_arquivos_somente_leitura(criar):
     m, _ = criar()
-    m.baixar()
+    m.baixar("t")
     terminar(m)
     for arquivo in m.motor.rglob("*"):
         arquivo.chmod(stat.S_IREAD)
-    assert m.apagar() is None and m.estado()["ocupa"] == 0
+    assert m.apagar("t") is None and m.estado("t")["ocupa"] == 0
 
 
 def test_apagar_e_recusado_durante_uma_execucao(app):
     app._execucao = object()
-    assert "execução" in app.apagar_transcritor()
+    assert "execução" in app.apagar_modelo("transcritor")
+
+
+def test_cada_item_se_baixa_e_apaga_sozinho_e_o_motor_vem_uma_vez(criar):
+    m, _ = criar()
+    m.baixar("a")
+    assert terminar(m, "a")["estado"] == "pronto" and m.estado("b")["estado"] == m.estado("t")["estado"] == "nao_baixado"
+    m.baixar("b")
+    assert terminar(m, "b")["estado"] == "pronto"
+    assert [n for n, _ in Servidor.pedidos] == ["motor.zip", "a.gguf", "b.gguf"]
+    assert m.estado("a")["ocupa"] == 200_000  # o motor fica com o b
+    assert m.apagar("a") is None
+    assert m.estado("a")["estado"] == "nao_baixado" and m.pronto("b") and m.motor.exists()
+    assert m.estado("b")["ocupa"] > 100_000
+    assert m.apagar("b") is None and not m.motor.exists()
+
+
+def test_um_download_por_vez(criar):
+    m, _ = criar()
+    Servidor.segurar = Event()
+    assert m.baixar("a") is None
+    assert "em andamento" in m.baixar("b")
+    assert "Cancele" in m.apagar("b")
+    Servidor.segurar.set()
+    assert terminar(m, "a")["estado"] == "pronto" and m.estado("b")["erro"] == ""
+
+
+def test_o_erro_e_so_do_item_que_falhou(criar):
+    m, _ = criar(a={"sha256": "0" * 64})
+    m.baixar("a")
+    assert terminar(m, "a")["estado"] == "erro"
+    assert m.estado("b")["estado"] == "nao_baixado"
+
+
+def test_o_transcritor_da_v5_0_continua_pronto(tmp_path):
+    (tmp_path / MOTOR).mkdir()
+    (tmp_path / MOTOR / "llama-server.exe").write_bytes(b"x")
+    for nome, tamanho in (("PaddleOCR-VL-1.8-GGUF.gguf", 935768736), ("PaddleOCR-VL-1.8-GGUF-mmproj.gguf", 881770560)):
+        with open(tmp_path / nome, "wb") as arquivo:
+            subprocess.run(["fsutil", "sparse", "setflag", str(tmp_path / nome)], capture_output=True)  # não grava os gigabytes
+            arquivo.truncate(tamanho)
+    assert Modelos(tmp_path).estado("transcritor")["estado"] == "pronto"
+
+
+@pytest.fixture
+def baixados(app, monkeypatch):
+    """Põe e tira modelos do disco: `baixados("qwen3.5-4b", ...)` deixa só esses, baixados nessa ordem."""
+    prontos = []
+    monkeypatch.setattr(app._modelos, "pronto", lambda item: item in prontos)
+
+    def baixados(*itens):
+        prontos[:] = itens
+        for i, item in enumerate(itens):
+            [arquivo] = app._modelos.arquivos(item)
+            arquivo.parent.mkdir(exist_ok=True)
+            arquivo.write_bytes(b"x")
+            os.utime(arquivo, (1000 + i, 1000 + i))
+
+    return baixados
+
+
+def modelo(app, id):
+    return next(m for m in app.inteligencia_artificial()["modelos"] if m["id"] == id)
+
+
+def em_uso(app):
+    return [m["id"] for m in app.inteligencia_artificial()["modelos"] if m["em_uso"]]
+
+
+def test_o_primeiro_baixado_fica_em_uso_ate_o_usuario_escolher_outro(app, baixados, tmp_path):
+    assert em_uso(app) == [] and "Baixe" in app.usar_modelo("qwen3.5-9b") and "Baixe" in app.usar_modelo("transcritor")
+    baixados("qwen3.5-4b", "qwen3.5-9b")
+    assert em_uso(app) == ["qwen3.5-4b"]
+    assert app.usar_modelo("qwen3.5-9b") is None and em_uso(app) == ["qwen3.5-9b"]
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ia"]["modelo"] == "qwen3.5-9b"
+    baixados("qwen3.5-4b")  # apagou o que estava em uso
+    assert em_uso(app) == ["qwen3.5-4b"]
+
+
+def test_cada_modelo_guarda_o_seu_nivel_de_raciocinio(app, tmp_path):
+    assert modelo(app, "qwen3.5-9b")["niveis"] == ["ligado"] and modelo(app, "gpt-oss-20b")["niveis"] == ["baixo", "medio", "alto"]
+    assert modelo(app, "gpt-oss-20b")["nivel"] == "baixo"
+    assert app.definir_raciocinio("gpt-oss-20b", "alto") is None
+    assert "nível" in app.definir_raciocinio("qwen3.5-9b", "alto")
+    assert modelo(app, "gpt-oss-20b")["nivel"] == "alto" and modelo(app, "qwen3.5-9b")["nivel"] == "ligado"
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["ia"]["raciocinio"] == {"gpt-oss-20b": "alto"}
+
+
+def test_avisa_o_modelo_grande_demais_para_a_memoria_sem_impedir(app, dispositivo):
+    dispositivo.memoria_do_pc = 8_500_000_000  # um PC de 8 GB
+    assert [m["grande"] for m in app.inteligencia_artificial()["modelos"]] == [True, False, True]
+    dispositivo.memoria_do_pc = 34_000_000_000
+    assert not any(m["grande"] for m in app.inteligencia_artificial()["modelos"])
+
+
+def test_item_que_nao_existe_e_recusado(app):
+    assert "não existe" in app.baixar_modelo("x") and "não existe" in app.apagar_modelo("x")
 
 
 def test_o_app_diz_o_estado_do_transcritor(app):
-    estado = app.inteligencia_artificial()
-    assert estado["estado"] == "nao_baixado" and estado["tamanho"] == sum(a["tamanho"] for a in CATALOGO)
+    estado = app.inteligencia_artificial()["transcritor"]
+    assert estado["estado"] == "nao_baixado" and estado["tamanho"] == sum(a["tamanho"] for a in CATALOGO["transcritor"])

@@ -49,6 +49,7 @@ class DispositivoFalso:
         self.soltou.set()
         self.esperas_de_soltar = []  # instante em que cada espera começou
         self.esperando_soltar = False
+        self.memoria_do_pc = 17_000_000_000
         self.hora_local = datetime(2026, 12, 4, 7, 0)  # uma sexta-feira
         self.bloqueada = False  # a tela está bloqueada
         self.fotos = []  # arquivos que `fotografar` recebeu
@@ -71,6 +72,9 @@ class DispositivoFalso:
 
     def agora(self):
         return self.relogio
+
+    def memoria(self):
+        return self.memoria_do_pc
 
     def hora(self):
         return self.hora_local

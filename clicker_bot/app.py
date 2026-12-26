@@ -36,7 +36,7 @@ class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}, mais "blocos": True se algum bloco não é uma gravação: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
-    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo), "modelos" (o estado do transcritor), "abrir_ia" (levar à aba Inteligência artificial) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
+    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo), "modelos" (o que `inteligencia_artificial` devolve), "abrir_ia" (levar à aba Inteligência artificial) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
     {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `janela(acao)` esconde ("esconder") ou mostra ("mostrar") a janela principal, quando o ajuste rápido marca na tela ou o editor pede a tela de download. `motor` roda os modelos (o Motor de motor.py). `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
@@ -64,7 +64,7 @@ class App:
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
-        self._modelos = modelos.Modelos(pasta / "modelos", abrir_url, lambda estado: notificar("modelos", estado))
+        self._modelos = modelos.Modelos(pasta / "modelos", abrir_url, lambda: notificar("modelos", self.inteligencia_artificial()))
         self._motor = motor or Motor([self._modelos.motor / modelos.ARQUIVOS_DO_MOTOR])
         self._importacao = None  # o pacote lido que espera o "sim" para substituir o que já existe
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
@@ -82,6 +82,8 @@ class App:
         self._tema = tema_salvo(config.get("tema"))
         self._fotos = config.get("fotos") if type(config.get("fotos")) is bool else True
         self._pausa = config["pausa"] if numero_entre(config.get("pausa"), 0, PAUSA_MAXIMA) else PAUSA_PADRAO
+        ia = config.get("ia") if isinstance(config.get("ia"), dict) else {}  # {"modelo": o escolhido, "raciocinio": {modelo: nível}}
+        self._ia = {"modelo": ia.get("modelo"), "raciocinio": ia["raciocinio"] if isinstance(ia.get("raciocinio"), dict) else {}}
         gravar_em = config.get("gravar_em")
         self._gravar_em = gravar_em if resolucao_valida(gravar_em) else None  # None: "Resolução atual"
         self._trocou_ao_gravar = False
@@ -464,7 +466,7 @@ class App:
         execucao = Execucao(
             self._dispositivo, self._terminou, self._registro, em_fluxo, nome, lambda: self._pausa, self._abrir,
             fluxos=self._fluxos, pontos=self._pontos, temporarios=self._temporarios, documentos=self._documentos,
-            motor=self._motor, transcritor=self._modelos.transcritor,
+            motor=self._motor, transcritor=self._modelos.arquivos(modelos.TRANSCRITOR),
         )
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
@@ -529,7 +531,7 @@ class App:
             return None, rotulo + motivo
         if any(not (self._fluxos / nome / r).is_file() for r in referencias_de(fluxo["blocos"])):
             return None, rotulo + "Uma imagem de referência do fluxo não existe mais. Tire o print de novo no editor."
-        if next(blocos_de(fluxo["blocos"], "transcrever"), None) and not self._modelos.pronto():
+        if next(blocos_de(fluxo["blocos"], "transcrever"), None) and not self._modelos.pronto(modelos.TRANSCRITOR):
             return None, rotulo + "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
         for dentro in usos_de_fluxos(fluxo["blocos"]):
             if dentro.casefold() in (n.casefold() for n in pilha):
@@ -942,12 +944,52 @@ class App:
         return motivo["motivo"] if isinstance(motivo, dict) else motivo
 
     def inteligencia_artificial(self):
-        """O estado do transcritor: veja Modelos.estado."""
-        return self._modelos.estado()
+        """{"transcritor": o estado (veja Modelos.estado), "modelos": os do bloco AI, cada um com o estado, "id", "nome", "sobre", "recomendado", "em_uso",
+        "grande" (não deve caber na memória do PC), "niveis" do raciocínio e o "nivel" dele}."""
+        em_uso, memoria = self._modelo_em_uso(), self._dispositivo.memoria()
+        return {"transcritor": self._modelos.estado(modelos.TRANSCRITOR), "modelos": [
+            self._modelos.estado(id) | {
+                "id": id, "nome": m["nome"], "sobre": m["sobre"], "recomendado": m["recomendado"], "em_uso": id == em_uso,
+                "grande": sum(a["tamanho"] for a in modelos.CATALOGO[id]) + modelos.RESTO_DO_PC > memoria,
+                "niveis": m["raciocinio"], "nivel": self._nivel(id),
+            }
+            for id, m in modelos.MODELOS.items()
+        ]}  # fmt: skip
 
-    def baixar_transcritor(self):
-        """Baixa o motor e o transcritor (o evento "modelos" leva o progresso). Devolve o motivo, se não dá para começar."""
-        return self._modelos.baixar()
+    def _modelo_em_uso(self):
+        return self._modelos.em_uso(self._ia["modelo"], modelos.MODELOS)
+
+    def _nivel(self, modelo):
+        niveis, escolhido = modelos.MODELOS[modelo]["raciocinio"], self._ia["raciocinio"].get(modelo)
+        return escolhido if escolhido in niveis else niveis[0]
+
+    def _salvar_ia(self, **mudou):
+        with self._trava:
+            nova = self._ia | mudou
+            try:
+                escrever_json(self._config, ler_config(self._config) | {"ia": nova})
+            except OSError:
+                return "Não foi possível salvar a escolha."
+            self._ia = nova
+        self._notificar("modelos", self.inteligencia_artificial())
+
+    def usar_modelo(self, modelo):
+        """Põe em uso um modelo baixado. Devolve o motivo, se for recusado."""
+        if modelo not in modelos.MODELOS or not self._modelos.pronto(modelo):
+            return "Baixe o modelo antes de usá-lo."
+        return self._salvar_ia(modelo=modelo)
+
+    def definir_raciocinio(self, modelo, nivel):
+        """Guarda o nível do raciocínio de um modelo. Devolve o motivo, se for recusado."""
+        if modelo not in modelos.MODELOS or nivel not in modelos.MODELOS[modelo]["raciocinio"]:
+            return "Esse modelo não tem esse nível de raciocínio."
+        return self._salvar_ia(raciocinio=self._ia["raciocinio"] | {modelo: nivel})
+
+    def baixar_modelo(self, item):
+        """Baixa o transcritor ou um modelo, com o motor se faltar (o evento "modelos" leva o progresso). Devolve o motivo, se não dá para começar."""
+        if item not in modelos.CATALOGO:
+            return "Esse modelo não existe."
+        return self._modelos.baixar(item)
 
     def abrir_inteligencia_artificial(self):
         """O editor pede a tela de download: a janela principal vem para a frente na aba dela, e o editor continua aberto."""
@@ -957,11 +999,13 @@ class App:
     def cancelar_download(self):
         self._modelos.cancelar()
 
-    def apagar_transcritor(self):
+    def apagar_modelo(self, item):
         with self._trava:
+            if item not in modelos.CATALOGO:
+                return "Esse modelo não existe."
             if self._execucao:
-                return "Pare a execução antes de apagar o transcritor."
-            return self._modelos.apagar()
+                return "Pare a execução antes de apagar."
+            return self._modelos.apagar(item)
 
     def motivo_da_conta(self, conta):
         """Por que a conta do Calcular não se lê, para o campo dizer enquanto se escreve, ou None."""

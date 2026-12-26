@@ -20,6 +20,11 @@ user32 = ctypes.windll.user32
 user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
 user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
 
+
+class MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_uint32), ("dwMemoryLoad", ctypes.c_uint32), ("ullTotalPhys", ctypes.c_uint64), ("resto", ctypes.c_uint64 * 6)]
+
+
 SESSAO_ATUAL, DADOS_DA_SESSAO, BLOQUEADA = -1, 25, 0  # do WTSQuerySessionInformation
 QUALIDADE_DA_FOTO = 60
 MARCA = 0x0C11C3E2  # identifica, nos hooks, as entradas geradas pela execução
@@ -238,6 +243,12 @@ class Dispositivo:
 
     def agora(self):
         return time.perf_counter()
+
+    def memoria(self):
+        """Os bytes de memória do PC."""
+        estado = MEMORYSTATUSEX(dwLength=ctypes.sizeof(MEMORYSTATUSEX))
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(estado))
+        return estado.ullTotalPhys
 
     def hora(self):
         return datetime.now()

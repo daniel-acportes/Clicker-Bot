@@ -20,7 +20,7 @@ LINHAS = ['a) 5² + 4', 'b) (3 + 7) × 2³ - 15', 'Preço: R$ 24,00', 'Receita: 
 pasta = Path(tempfile.mkdtemp()); orig = ap.App.__init__; ref = []; falhas = 0
 def init(self, d, p, notificar, *n, **k):
     ref.append(self); orig(self, d, pasta, notificar, *n, **k)
-    self._modelos = Modelos(RAIZ / 'modelos', ao_mudar=lambda estado: notificar('modelos', estado))
+    self._modelos = Modelos(RAIZ / 'modelos', ao_mudar=lambda: notificar('modelos', self.inteligencia_artificial()))
     self._motor = Motor([self._modelos.motor / 'llama-server.exe'])
 ap.App.__init__ = init; start = webview.start
 def confere(nome, ok, *extra):
@@ -94,7 +94,7 @@ def conferir_textos(app):
 
 def conferir_janelas(app, jan):
     jan.hide(); time.sleep(.5)
-    for _ in range(3): app._notificar('modelos', app._modelos.estado()); time.sleep(.3)
+    for _ in range(3): app._notificar('modelos', app.inteligencia_artificial()); time.sleep(.3)
     confere('o progresso do download não mostra a janela escondida', not visivel(jan))
     app.abrir_editor(); confere('o editor abriu', esperar(lambda: len(webview.windows) == 2)); time.sleep(2)
     webview.windows[-1].evaluate_js('api().abrir_inteligencia_artificial(); 1')
@@ -114,7 +114,7 @@ def conferir_no_processador(imagem):
     m, motor = Modelos(RAIZ / 'modelos'), None
     try:
         motor = Motor([m.motor / 'llama-server.exe']); t = time.time()
-        lido = sem_latex(motor.perguntar(m.transcritor, PERGUNTA, imagem, 300, threading.Event())[0]).strip()
+        lido = sem_latex(motor.perguntar(m.arquivos('transcritor'), PERGUNTA, imagem, 300, threading.Event())[0]).strip()
         confere('no processador, lê a mesma imagem dentro do prazo', [l for l in lido.split('\n') if l] == LINHAS, repr(lido), f'{time.time() - t:.1f} s')
     except Exception as erro: confere('no processador, lê a mesma imagem dentro do prazo', False, repr(erro))
     finally: motor and motor.fechar()
@@ -126,7 +126,7 @@ def teste():
     try:
         jan.events.loaded.wait(20); time.sleep(2); app = ref[0]; app.salvar_pausa(0)
         if VITIMA: comecar(app, transcrever()); return time.sleep(120)
-        if not app._modelos.pronto(): raise RuntimeError('o transcritor não está em modelos/: baixe-o na aba Inteligência artificial')
+        if not app._modelos.pronto('transcritor'): raise RuntimeError('o transcritor não está em modelos/: baixe-o na aba Inteligência artificial')
         threading.Thread(target=janela, daemon=True).start(); pronto.wait(10); time.sleep(1)
         imagem = conferir_textos(app)
         conferir_janelas(app, jan)

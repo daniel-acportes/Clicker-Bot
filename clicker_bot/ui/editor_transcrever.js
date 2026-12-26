@@ -60,7 +60,7 @@ prazoTranscricao.onblur = () => {
 
 /** O bloco já entrou no fluxo: falta só o transcritor, que se baixa na outra janela com o editor aberto. */
 async function avisarSemTranscritor() {
-  if ((await api().inteligencia_artificial()).estado === "pronto") return;
+  if ((await api().inteligencia_artificial()).transcritor.estado === "pronto") return;
   if (await abrir(modalSemTranscritor) === "ok") api().abrir_inteligencia_artificial();
 }
 modalSemTranscritor.querySelector("form").onsubmit = (evento) => { evento.preventDefault(); modalSemTranscritor.close("ok"); };

@@ -1044,6 +1044,19 @@ dialog footer .excluir-agendamento {
 .painel-modelo { flex-wrap: wrap; }
 .painel-modelo .texto-fotos { min-width: 260px; }
 .painel-modelo .erro { margin: 10px 0 0; }
+#ia-modelos .painel-modelo { margin-bottom: 14px; }
+.grupo-ia, .nota-ia { max-width: 760px; margin: 0 auto; padding: 0 14px; }
+.grupo-ia { font-size: 24px; font-weight: 600; }
+.nota-ia { margin-bottom: 14px; font-size: 16px; }
+.selo-recomendado {
+  display: inline-block; margin-left: 6px; padding: 1px 10px; border-radius: 999px; border: 1px solid var(--primary-color); font-size: 14px; font-weight: 600; vertical-align: 2px;
+}
+.selo-recomendado[hidden] { display: none; }
+.aviso-memoria { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0 0; font-size: 16px; line-height: 1.25; color: var(--secondary-color); }
+.aviso-memoria[hidden], .raciocinio[hidden] { display: none; }
+.aviso-memoria .icone { font-size: 20px; }
+.raciocinio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.raciocinio .opcao { height: 34px; padding: 0 14px; }
 .botoes-modelo { display: flex; gap: 10px; margin-left: auto; }
 .botoes-modelo .botao { display: inline-flex; align-items: center; gap: 6px; }
 .botoes-modelo .apagar-modelo { color: var(--danger-soft-color); border-color: var(--danger-color); }

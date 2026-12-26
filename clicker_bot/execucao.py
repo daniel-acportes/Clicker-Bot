@@ -17,7 +17,7 @@ from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, forma
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
     identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, o_que_transcreve, OPERADORES,
-    PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
+    PRIMEIRO_DIA, TAMANHO_DO_PROCURADO, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
 from clicker_bot.transcricao import LIMITE, PERGUNTA, sem_latex
 
@@ -480,8 +480,15 @@ class Execucao:
             dispositivo.trocar_resolucao(*bloco["resolucao"])
         area = [bloco[k] for k in ("x", "y", "largura", "altura")] if marcada_na_tela(bloco) else None
         if bloco["modo"] == "texto":
-            procurar = lambda: achar_texto(dispositivo.ler_linhas(area), bloco["texto"])  # noqa: E731
-            o_que = f"o texto “{bloco['texto']}” " + (f"na área em {bloco['x']}, {bloco['y']}" if area else "na tela")
+            procurado = " ".join(self._com_valores(bloco["texto"]).split())
+            if not procurado:
+                raise RuntimeError(f"Clicar em: o texto a procurar ({bloco['texto']}) ficou vazio")
+            if len(procurado) > TAMANHO_DO_PROCURADO:
+                raise RuntimeError(f"Clicar em: o texto a procurar ({bloco['texto']}) passou de {TAMANHO_DO_PROCURADO} caracteres")
+            if self._registro and USO_DE_VARIAVEL.search(bloco["texto"]):
+                self._registro.clicar_em(f"Clicar em “{procurado}”")
+            procurar = lambda: achar_texto(dispositivo.ler_linhas(area), procurado)  # noqa: E731
+            o_que = f"o texto “{procurado}” " + (f"na área em {bloco['x']}, {bloco['y']}" if area else "na tela")
         else:
             arquivo = Path(bloco["arquivo"])
             largura, altura = struct.unpack(">II", arquivo.read_bytes()[16:24])  # o tamanho vem do cabeçalho do PNG

@@ -6,6 +6,7 @@ from conftest import salvar
 from test_clicar_em_texto import clicar
 from test_tela_editor import fluxo_salvo, pronto
 from test_tela_editor_acoes import resumos
+from test_tela_editor_autocompletar import com_variaveis
 from test_tela_editor_clicar_em import TELA, marcar_area, novo, tela  # noqa: F401 (fixture)
 from test_tela_editor_clique import salvar_como
 
@@ -83,3 +84,14 @@ def test_o_fluxo_salvo_reabre_no_modo_texto(app, abrir_editor):
     expect(pagina.locator("#area-clicar")).to_have_text("X 100 · Y 100 · 400×300")
     expect(pagina.get_by_label("Do meio")).to_be_checked()
     expect(pagina.get_by_label("Prazo para achar (s)")).to_have_value("7")
+
+
+def test_chave_no_texto_a_procurar_abre_a_lista_de_variaveis(abrir_editor):
+    pagina = com_variaveis(abrir_editor, "Clicar em")
+    pagina.get_by_label("Procurar texto").check(force=True)
+    campo = pagina.get_by_label("Texto a procurar")
+    campo.press_sequentially("ir {no")
+    expect(pagina.get_by_role("listbox")).to_be_visible()
+    pagina.keyboard.press("Enter")
+    expect(campo).to_have_value("ir {nome}")
+    assert "ir {nome}" in resumos(pagina)[0]

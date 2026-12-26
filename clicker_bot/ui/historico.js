@@ -285,7 +285,7 @@ function mostrarLinhas(linhas) {
     item.dataset.ramo = l.ramo ?? "laco";
     item.style.setProperty("--recuo", l.recuo ?? 0); // as linhas de um fluxo de dentro ficam recuadas
     item.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="tempo-linha"></span><span class="texto-linha"></span>';
-    item.querySelector(".icone").textContent = { entao: "check", senao: "close", laco: "repeat", fluxo: "account_tree", calculo: "calculate", transcricao: "document_scanner" }[item.dataset.ramo] ?? "repeat";
+    item.querySelector(".icone").textContent = { entao: "check", senao: "close", laco: "repeat", fluxo: "account_tree", calculo: "calculate", transcricao: "document_scanner", clicar_em: "touch_app" }[item.dataset.ramo] ?? "repeat";
     item.querySelector(".tempo-linha").textContent = duracaoTexto(l.tempo ?? 0);
     item.querySelector(".texto-linha").textContent = l.texto;
     return item;

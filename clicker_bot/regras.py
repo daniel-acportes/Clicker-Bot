@@ -211,6 +211,7 @@ LIMITE_DE_VARIAVEL = 1_000_000_000
 NOME_DE_VARIAVEL = re.compile(r"[^\W\d_]\w*")
 USO_DE_VARIAVEL = re.compile(r"\{([^\W\d_]\w*)\}")  # `{nome}` num texto
 NOME_DE_PRINT = re.compile(r'[^<>:"/\\|?*\x00-\x1f]{0,99}[^<>:"/\\|?*\x00-\x1f. ]')  # sem o que o Windows não aceita num arquivo, nem ponto ou espaço no fim
+TAMANHO_DO_PROCURADO = 200  # caracteres de um texto a achar na tela, já com os valores das variáveis
 DATA = re.compile(r"(\d\d)/(\d\d)/(\d\d)")
 HORA = re.compile(r"(\d\d):(\d\d):(\d\d)")
 
@@ -604,6 +605,8 @@ def usos_de_variaveis(blocos):
             yield from ((aqui, b, nome, "Digitar texto") for nome in USO_DE_VARIAVEL.findall(b["texto"]))
         elif b["tipo"] == "print":
             yield from ((aqui, b, nome, "Nome do print") for nome in USO_DE_VARIAVEL.findall(b.get("nome", "")))
+        elif b["tipo"] == "clicar_em":
+            yield from ((aqui, b, nome, "Clicar em") for nome in USO_DE_VARIAVEL.findall(b.get("texto") or ""))
         elif b["tipo"] == "proximo":
             yield aqui, b, b["variavel"], "Próximo valor"
         elif b["tipo"] == "calcular":
@@ -653,7 +656,8 @@ def recusa_dos_usos(blocos, variaveis):
     por_nome = {v["nome"].casefold(): v for v in variaveis}
     for caminho, b, nome, _ in usos_de_variaveis(blocos):
         if nome.casefold() not in por_nome:
-            return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.", "caminho": caminho}
+            ou = " Se o texto procurado é esse mesmo, tire as chaves dele." if b["tipo"] == "clicar_em" else ""  # antes da v5.1 as chaves eram texto comum
+            return {"motivo": f"A variável {nome} não existe. Crie-a no painel de variáveis.{ou}", "caminho": caminho}
         if por_nome[nome.casefold()]["regra"] in ARRAYS:
             return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}
         if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
@@ -672,12 +676,12 @@ def onde_na_fila(caminho):
 
 
 def trocar_variavel(blocos, nome, novo):
-    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever e nas condições."""
+    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos (também os do "Clicar em"), no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever e nas condições."""
     mesmo = lambda outro: type(outro) is str and outro.casefold() == nome.casefold()  # noqa: E731
     troca = lambda texto: USO_DE_VARIAVEL.sub(lambda m: f"{{{novo}}}" if mesmo(m[1]) else m[0], texto)  # noqa: E731
 
     def um(b):
-        if b["tipo"] == "texto":
+        if b["tipo"] in ("texto", "clicar_em") and b.get("texto"):
             b = b | {"texto": troca(b["texto"])}
         elif b["tipo"] == "print" and "nome" in b:
             b = b | {"nome": troca(b["nome"])}
@@ -800,7 +804,7 @@ def texto_valido(r):
     return (
         r.keys() == {"texto", "onde"} | ({"x", "y", "largura", "altura"} if na_area else set())
         and r["onde"] in ("tela", "area")
-        and type(r["texto"]) is str and 0 < len(r["texto"].strip()) and len(r["texto"]) <= 200
+        and type(r["texto"]) is str and 0 < len(r["texto"].strip()) and len(r["texto"]) <= TAMANHO_DO_PROCURADO
         and (not na_area or coordenada(r["x"]) and coordenada(r["y"]) and coordenada(r["largura"]) and r["largura"] > 0 and coordenada(r["altura"]) and r["altura"] > 0)
     )
 

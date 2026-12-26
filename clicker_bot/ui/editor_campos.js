@@ -127,6 +127,7 @@ for (const botao of painel.querySelectorAll("[data-conta]")) {
 destinoConta.onchange = () => ajustar({ variavel: destinoConta.value || null });
 ligarSugestoes(campoConta);
 ligarSugestoes($("#texto"));
+ligarSugestoes($("#texto-clicar"));
 ligarSugestoes($("#nome-print"));
 $("#nome-temporario").oninput = () => {
   const b = bloco(selecionado);

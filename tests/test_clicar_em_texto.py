@@ -142,3 +142,53 @@ def test_salvar_recusa_o_modo_texto_incompleto_com_o_motivo(app, mudar):
 def test_aceita_texto_de_200_caracteres(app):
     app.abrir_editor()
     assert salvar(app, "f", [clicar("a" * 200)]) is None
+
+
+# ---- com variável ----
+
+
+def com_variavel(app, dispositivo, valor, *blocos, tipo="string"):
+    assert salvar(app, "f", list(blocos), variaveis=[{"nome": "opção", "tipo": tipo, "regra": "fixo", "valor": valor}]) is None
+    app.selecionar_fluxo("f")
+    dispositivo.ao_atalho("executar")
+
+
+def test_a_variavel_no_texto_vira_o_valor_na_hora_de_clicar_e_o_historico_o_mostra(app, dispositivo, esperar_fim):  # noqa: F811
+    dispositivo.linhas[None] = [MENU]
+    com_variavel(app, dispositivo, "salvar\n", clicar("{Opção} como"))
+    esperar_fim()
+    assert no_centro(dispositivo) == {(140, 21)}
+    [execucao] = app.historico()
+    assert [linha["texto"] for linha in app.linhas_da_execucao(execucao["id"])] == ["Clicar em “salvar como”"]
+
+
+def test_a_variavel_numerica_sai_no_formato_dela(app, dispositivo, esperar_fim):  # noqa: F811
+    dispositivo.linhas[None] = [[("Total", 10, 10, 40, 20), ("2,50", 60, 10, 20, 20)]]
+    com_variavel(app, dispositivo, 2.5, clicar("total {opção}"), tipo="double")
+    esperar_fim()
+    assert no_centro(dispositivo) == {(45, 20)}
+
+
+@pytest.mark.parametrize("valor, motivo", [("", "vazio"), ("  \n ", "vazio"), ("a" * 201, "200 caracteres")])
+def test_o_texto_montado_vazio_ou_longo_demais_para_com_o_motivo(app, dispositivo, esperar_fim, valor, motivo):  # noqa: F811
+    com_variavel(app, dispositivo, valor, clicar("{opção}"), texto("depois"))
+    esperar_fim()
+    assert app.historico()[0]["resultado"] == "erro" and motivo in app.historico()[0]["motivo"] and "a" * 201 not in app.historico()[0]["motivo"]
+    assert digitado(dispositivo) == "" and cliques(dispositivo) == []
+
+
+def test_variavel_que_nao_existe_e_recusada_dizendo_como_corrigir_e_chaves_soltas_continuam_texto(app, dispositivo, rodar, esperar_fim):  # noqa: F811
+    app.abrir_editor()
+    recusa = salvar(app, "f", [clicar("{Enviar}")])
+    assert recusa["caminho"] == [0] and "Enviar não existe" in recusa["motivo"] and "tire as chaves" in recusa["motivo"]
+    dispositivo.linhas[None] = [[("{", 10, 10, 10, 20), ("a}", 30, 10, 10, 20)]]
+    rodar(clicar("{ a}"), resolucao=None)
+    esperar_fim()
+    assert no_centro(dispositivo) == {(25, 20)}
+
+
+def test_renomear_e_apagar_a_variavel_contam_o_clicar_em(app):
+    blocos = [clicar("ok {n}"), clicar() | {"texto": None}]  # o segundo, ainda incompleto no editor
+    assert app.renomear_variavel(blocos, "N", "m")[0]["texto"] == "ok {m}"
+    [uso] = app.usos_da_variavel(blocos, "n")
+    assert "Clicar em" in uso and "bloco 1" in uso

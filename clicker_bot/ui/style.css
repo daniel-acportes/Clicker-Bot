@@ -504,23 +504,23 @@ dialog .dica.nota:not([hidden]) { animation: entrar .4s var(--ease-spring); }
 @keyframes entrar { from { opacity: 0; transform: translateY(14px) scale(.92); } }
 
 /* janelas com corpo que rola */
-:is(#icone, #editar, #agendamento, #exportar) { max-height: calc(100dvh - 32px); overflow: hidden; }
-:is(#icone, #editar, #agendamento, #exportar) form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }
-:is(#icone, #editar, #agendamento, #exportar) header { margin: 0; padding: 24px 28px 14px; }
+:is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) { max-height: calc(100dvh - 32px); overflow: hidden; }
+:is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); padding: 0; }
+:is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) header { margin: 0; padding: 24px 28px 14px; }
 .rolavel { overflow-y: auto; scrollbar-width: none; }
 .corpo { flex: 1 1 auto; min-height: 0; padding: 12px 28px; }
 .corpo, .salvas {
   mask-image: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 1) 12px, rgba(0, 0, 0, 1) calc(100% - 12px), transparent);
 }
-:is(#icone, #editar, #agendamento, #exportar) .erro { margin: 8px 28px 0; }
-:is(#icone, #editar, #agendamento, #exportar) footer { margin-top: 14px; padding: 0 28px 24px; }
+:is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) .erro { margin: 8px 28px 0; }
+:is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) footer { margin-top: 14px; padding: 0 28px 24px; }
 #exportar fieldset { margin-bottom: 20px; }
 :is(#exportar) fieldset:last-child { margin-bottom: 0; }
 :is(#exportar) .dica { margin: 0; }
 @media (max-width: 420px) {
-  :is(#icone, #editar, #agendamento, #exportar) header, .corpo, :is(#icone, #editar, #agendamento, #exportar) footer { padding-inline: 18px; }
-  :is(#icone, #editar, #agendamento, #exportar) .erro { margin-inline: 18px; }
-  :is(#icone, #editar, #agendamento, #exportar) h2 { font-size: 24px; }
+  :is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) header, .corpo, :is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) footer { padding-inline: 18px; }
+  :is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) .erro { margin-inline: 18px; }
+  :is(#icone, #editar, #agendamento, #exportar, #sugestao-ai) h2 { font-size: 24px; }
 }
 
 .salvas { display: flex; flex-wrap: wrap; gap: 8px; max-height: 112px; padding: 12px 4px; margin: -12px -4px; }

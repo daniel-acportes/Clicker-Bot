@@ -412,3 +412,82 @@ def test_testar_sem_o_modelo_ou_sem_o_transcritor_leva_ao_download(com_teste, ap
     expect(aviso.get_by_role("heading")).to_have_text("Falta um modelo")
     aviso.get_by_role("button", name="Ir para o download").click()
     ate(pagina, lambda: principal.pedidos == ["mostrar"])
+
+
+# ---- a sugestão do Livre ----
+
+SUGERIDO = {"pergunta": "Há desconto?", "contexto": "É um recibo. Ache a loja e o total.",
+            "variaveis": [{"nome": "loja", "tipo": "texto", "descricao": "o nome da loja"}, {"nome": "lido", "tipo": "decimal", "descricao": "o valor pago"}]}  # fmt: skip
+
+
+def pedir_sugestao(pagina, objetivo="a loja e quanto paguei"):
+    pagina.get_by_role("button", name="Sugerir a partir do objetivo").click()
+    modal = pagina.locator("#sugestao-ai")
+    modal.get_by_label("Objetivo").fill(objetivo)
+    modal.get_by_role("button", name="Sugerir", exact=True).click()
+    return modal
+
+
+def test_a_sugestao_aparece_antes_e_usar_preenche_o_bloco_num_passo_so_do_desfazer(com_teste, motor):
+    pagina = com_teste
+    motor.respostas = [SUGERIDO]
+    modal, contexto = pedir_sugestao(pagina), pagina.get_by_label("Contexto", exact=True)
+    expect(modal).to_contain_text("É um recibo. Ache a loja e o total.")
+    expect(modal).to_contain_text("lido_2nova, double. O nome lido já é de outra variável")
+    expect(modal).to_contain_text("lojajá existe no fluxo")
+    expect(modal).to_contain_text("Há desconto?")  # é só uma dica
+    expect(modal).to_contain_text("troca o contexto e as respostas")
+    expect(contexto).to_have_value("O texto é um recibo.")
+    antes = pagina.evaluate("foto()")
+    modal.get_by_role("button", name="Usar a sugestão").click()
+    expect(contexto).to_have_value("É um recibo. Ache a loja e o total.")
+    assert [d.input_value() for d in respostas(pagina).get_by_label("Variável que recebe").all()] == ["loja", "lido_2"]
+    assert pagina.evaluate("estado.variaveis.at(-1)") == {"nome": "lido_2", "tipo": "double", "regra": "fixo", "valor": 0}
+    pagina.locator("#painel header h2").click()
+    pagina.keyboard.press("Control+z")
+    ate(pagina, lambda: pagina.evaluate("foto()") == antes)
+
+
+def test_recusar_ou_fechar_a_sugestao_nao_muda_nada(com_teste, motor):
+    pagina = com_teste
+    antes = pagina.evaluate("foto()")
+    for fechar in (lambda m: m.get_by_role("button", name="Cancelar", exact=True).click(), lambda m: pagina.keyboard.press("Escape")):
+        motor.respostas = [SUGERIDO]
+        modal = pedir_sugestao(pagina)
+        expect(modal.get_by_role("button", name="Usar a sugestão")).to_be_visible()
+        fechar(modal)
+        expect(modal).to_be_hidden()
+        assert pagina.evaluate("foto()") == antes
+
+
+def test_a_sugestao_se_cancela_e_a_falha_mostra_o_motivo(com_teste, motor, app):
+    pagina = com_teste
+    motor.demorar = True
+    modal = pedir_sugestao(pagina)
+    expect(modal.locator("#andamento-sugestao")).to_be_visible()
+    modal.get_by_role("button", name="Cancelar o pedido").click()
+    expect(modal.locator("#andamento-sugestao")).to_be_hidden()
+    ate(pagina, lambda: app._teste is None)
+    motor.demorar, motor.respostas = False, ["nada"]
+    modal.get_by_role("button", name="Sugerir", exact=True).click()
+    expect(modal.get_by_role("alert")).to_contain_text("fora da forma")
+    expect(modal.get_by_role("button", name="Usar a sugestão")).to_be_hidden()
+    motor.demorar = True
+    modal.get_by_role("button", name="Sugerir", exact=True).click()
+    expect(modal.locator("#andamento-sugestao")).to_be_visible()
+    pagina.keyboard.press("Escape")
+    ate(pagina, lambda: app._teste is None)
+    assert motor.fechado
+
+
+def test_a_sugestao_e_so_do_livre_e_sem_modelo_leva_ao_download(com_teste, app, monkeypatch):
+    pagina = com_teste
+    botao = pagina.get_by_role("button", name="Sugerir a partir do objetivo")
+    monkeypatch.setattr(app._modelos, "_pronto", lambda arquivo: False)
+    botao.click()
+    expect(pagina.locator("#sem-transcritor")).to_contain_text("Para sugerir, baixe antes um modelo")
+    expect(pagina.locator("#sugestao-ai")).to_be_hidden()
+    pagina.locator("#sem-transcritor .cancelar").click()
+    pagina.get_by_label("Modo", exact=True).select_option("tela")
+    pagina.locator("#trocar-modo .principal").click()
+    expect(botao).to_be_hidden()

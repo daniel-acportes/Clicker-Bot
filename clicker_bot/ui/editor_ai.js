@@ -57,6 +57,7 @@ function mostrarAi(b) {
   oferecerVariaveis(lerAi, b.ler, (v) => v.tipo === "string" && !ehArray(v));
   contextoAi.value = b.contexto;
   prazoAi.value = b.prazo / 60;
+  $("#sugerir-ai").hidden = b.modo !== "livre";
   $("#da-escolha-ai").hidden = b.modo !== "escolha";
   opcoesAi.value = b.opcoes ?? "";
   raciocinioAi.checked = b.raciocinio;

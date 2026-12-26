@@ -60,12 +60,13 @@ prazoTranscricao.onblur = () => {
 
 /** Falta baixar o modelo do bloco (do `tipo` "transcrever" ou "ai")? Se falta, avisa e oferece o download, que é na outra janela, com o editor aberto.
  * `paraTestar`: quem precisa dele é o teste do bloco AI, e não o bloco que acabou de entrar no fluxo. */
-async function avisarSemModelo(tipo, paraTestar = false) {
+/** `para`: o que o usuário ia fazer ("testar" ou "sugerir"); sem ele, acabou de pôr o bloco no fluxo. */
+async function avisarSemModelo(tipo, para = "") {
   const { transcritor, modelos } = await api().inteligencia_artificial(), ai = tipo === "ai";
   if ((ai ? modelos : [transcritor]).some((m) => m.estado === "pronto")) return false;
   modalSemTranscritor.querySelector("h2").textContent = ai ? "Falta um modelo" : "Falta o transcritor";
-  modalSemTranscritor.querySelector("p").textContent = paraTestar
-    ? `Para testar${ai ? "" : " com uma área da tela"}, baixe antes ${ai ? "um modelo" : "o transcritor, que lê o que está nela"}. O download fica na janela principal, e este editor continua aberto.`
+  modalSemTranscritor.querySelector("p").textContent = para
+    ? `Para ${para}${ai ? "" : " com uma área da tela"}, baixe antes ${ai ? "um modelo" : "o transcritor, que lê o que está nela"}. O download fica na janela principal, e este editor continua aberto.`
     : ai
     ? "O bloco já está no fluxo, mas ele só roda depois de escolher e baixar um modelo. O download fica na janela principal, e este editor continua aberto."
     : "A ação já está no fluxo, mas ele só roda depois de baixar o transcritor. O download fica na janela principal, e este editor continua aberto.";

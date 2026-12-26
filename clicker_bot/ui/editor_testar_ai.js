@@ -61,7 +61,7 @@ function cancelarTeste() {
 botaoTestar.onclick = async () => {
   if (teste?.busca) return cancelarTeste();
   const b = bloco(selecionado), comArea = entradaDoTeste() === "area", enviado = comoVaiNoTeste(b);
-  if (await avisarSemModelo("ai", true) || comArea && await avisarSemModelo("transcrever", true)) return;
+  if (await avisarSemModelo("ai", "testar") || comArea && await avisarSemModelo("transcrever", "testar")) return;
   const motivo = await api().testar_ai(JSON.parse(enviado), estado.variaveis, comArea ? { imagem: imagemDoTeste } : { texto: textoDoTeste.value });
   if (motivo) return avisar(motivo, true);
   if (selecionado !== b.id || painel.inert) return api().cancelar_teste_da_ai(); // o painel fechou enquanto o App respondia

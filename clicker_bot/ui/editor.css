@@ -135,19 +135,19 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
   border: 0; border-radius: 999px; background: transparent; box-shadow: none; cursor: pointer;
 }
 .painel input[type="range"]:focus-visible { box-shadow: none; }
-.painel label.rotulo-campo, .painel :is([data-tipo="transcrever"], [data-tipo="ai"]) .rotulo-campo, .painel .linha label {
+.painel label.rotulo-campo, #sugestao-ai .rotulo-campo, .painel :is([data-tipo="transcrever"], [data-tipo="ai"]) .rotulo-campo, .painel .linha label {
   display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--terciary-color);
 }
 .campo-ciclos { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-#ciclos, .painel .campo {
+#ciclos, .painel .campo, #objetivo-ai {
   flex: 1 1 90px; min-width: 0; height: 47px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--border-soft);
   background: var(--background-dark-color); color: var(--text-color); font: 500 18px Rajdhani, sans-serif; letter-spacing: .02em;
   -moz-appearance: textfield; appearance: textfield; transition: border-color .3s ease, box-shadow .3s ease, opacity .3s ease;
 }
 #ciclos::-webkit-inner-spin-button, .painel .campo::-webkit-inner-spin-button { opacity: .7; }
-#ciclos:focus-visible, .painel .campo:focus-visible { outline: none; border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+#ciclos:focus-visible, .painel .campo:focus-visible, #objetivo-ai:focus-visible { outline: none; border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 #ciclos:disabled { opacity: .35; }
-.painel .campo { display: block; width: 100%; margin-bottom: 14px; }
+.painel .campo, #objetivo-ai { display: block; width: 100%; margin-bottom: 14px; }
 .painel [data-tipo][hidden] { display: none; }
 .botoes-clique { gap: 6px; }
 .botoes-clique .chip { padding: 0 12px 0 6px; gap: 2px; }
@@ -360,7 +360,7 @@ body[data-painel] #torre { right: 392px; }
 #form-variavel label.rotulo-campo { margin-bottom: 0; }
 #form-variavel .campo { margin-top: 6px; }
 #form-variavel select.campo { appearance: auto; }
-#form-variavel textarea.campo, #contexto-ai, #texto-teste-ai { height: auto; padding: 10px 16px; resize: vertical; }
+#form-variavel textarea.campo, #contexto-ai, #texto-teste-ai, #objetivo-ai { height: auto; padding: 10px 16px; resize: vertical; }
 #form-variavel select.campo option { background: var(--option-bg-color); color: var(--text-color); }
 .valores-proprios { display: grid; gap: 12px; margin-top: 12px; }
 .valor-proprio { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-soft); border-radius: 16px; background: rgba(var(--ink-rgb), .04); }
@@ -432,3 +432,13 @@ body[data-painel] #torre { right: 392px; }
 .valor-do-teste { margin: 4px 0; font-size: 18px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nome-do-valor { color: var(--terciary-color); }
 .problema-do-teste { margin: 4px 0; color: var(--secondary-color); overflow-wrap: anywhere; }
+
+/* a sugestão do Livre */
+#sugestao-ai .escolher-teclas { margin-bottom: 0; }
+#andamento-sugestao { margin-top: 12px; font-variant-numeric: tabular-nums; }
+#resultado-sugestao { margin-top: 20px; animation: entrar .5s var(--ease-spring); overflow-wrap: anywhere; }
+.contexto-sugerido { white-space: pre-wrap; }
+.variavel-sugerida { padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.variavel-sugerida strong { margin-right: 10px; font-size: 18px; font-weight: 600; }
+.variavel-sugerida p { margin: 2px 0 0; color: var(--secondary-color); }
+.aviso-da-troca { margin: 0 0 14px; color: var(--secondary-color); }

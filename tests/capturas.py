@@ -84,6 +84,8 @@ EDITOR = {
     "editor-ai-escolha": "Fechamento do dia",
     "editor-ai-calculo": "Fechamento do dia",
     "editor-calcular-da-ai": "Fechamento do dia",
+    "editor-ai-sugerir": "Fechamento do dia",
+    "editor-ai-sugestao": "Fechamento do dia",
     "editor-ai-testando": "Fechamento do dia",
     "editor-ai-teste-respondeu": "Fechamento do dia",
     "editor-ai-teste-duvida": "Fechamento do dia",
@@ -173,6 +175,12 @@ def com_teste_da_ai(resultado):
 
 def resposta(total, motivo="A loja está no topo, e o total na linha TOTAL.", problema=""):
     return {"valores": [["loja", "PADARIA SOL"], ["total", total]], "motivo": motivo, "problema": problema}
+
+
+def com_sugestao(resultado):
+    """A janela da sugestão com este `resultado` ou ainda sem nenhum (None)."""
+    return lambda pagina: pagina.evaluate(
+        """(r) => { abrir(modalSugestao); objetivoAi.value = r ? "saber a loja, a data e quanto paguei neste recibo" : ""; if (r) desenharSugestao(sugerido = r); mostrarSugestao(); }""", resultado)
 
 
 COM_CALCULAR = lambda pagina: pagina.evaluate(  # noqa: E731
@@ -296,6 +304,11 @@ EDITOR_TELAS = {
     "editor-ai-calculo": [COM_AI, card("AI"), lambda pagina: pagina.get_by_label("Modo", exact=True).select_option("calculo"), lambda pagina: pagina.locator("#trocar-modo .principal").click(),
                           lambda pagina: pagina.locator("#respostas-ai .condicao:only-child .variavel-da-resposta select").select_option("total"), lambda pagina: pagina.locator("#abreviacoes-ai").scroll_into_view_if_needed()],
     "editor-calcular-da-ai": [COM_CALCULAR, card("Calcular"), lambda pagina: pagina.locator("label.chip", has_text="Usar a conta da AI").click()],
+    "editor-ai-sugerir": [COM_AI, card("AI"), com_sugestao(None)],
+    "editor-ai-sugestao": [COM_AI, card("AI"), com_sugestao({"contexto": "O texto é um recibo de compra. Ache a loja, a data e o valor pago, já com o desconto. Se não for um recibo, avise que faltam dados.",
+                           "pergunta": "o recibo pode trazer mais de uma compra?", "trocadas": {"total_2": "total"},
+                           "novas": [{"nome": "data", "tipo": "date", "regra": "fixo", "valor": "hoje"}, {"nome": "total_2", "tipo": "double", "regra": "fixo", "valor": 0}],
+                           "resposta": [{"variavel": "loja", "descricao": "o nome da loja"}, {"variavel": "data", "descricao": "a data da compra"}, {"variavel": "total_2", "descricao": "o valor pago"}]})],
     "editor-ai-testando": [COM_AI, card("AI"), com_teste_da_ai(None)],
     "editor-ai-teste-respondeu": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "respondeu", "porque": "", "segundos": 12.4, "respostas": [resposta("9,00")] * 3})],
     "editor-ai-teste-duvida": [COM_AI, card("AI"), com_teste_da_ai({"ramo": "duvida", "porque": "as respostas não bateram, total = “9,00” / “10,00” / “9,00”", "segundos": 31.2,
@@ -455,6 +468,7 @@ JANELAS = {
     "apagar-modelo": "ia-apagar",
     "sem-transcritor": "editor-sem-transcritor",
     "trocar-modo": "editor-ai-trocar-modo",
+    "sugestao-ai": "editor-ai-sugestao",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

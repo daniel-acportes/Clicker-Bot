@@ -12,7 +12,7 @@ from secrets import token_hex
 from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
-from clicker_bot import VERSAO, agendamentos, ai, atualizacao, historico, modelos
+from clicker_bot import VERSAO, agendamentos, ai, atualizacao, historico, modelos, sugestao_da_ai
 from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
@@ -1084,14 +1084,8 @@ class App:
             return recusa["motivo"]
         texto, imagem = entrada.get("texto"), None
         with self._trava:
-            if not self._editando:
-                return "Abra o editor de fluxos para testar."
-            if self._etapas is not None or self._execucao or self._marcando:
-                return "Não dá para testar durante uma gravação, execução ou marcação."
-            if self._teste:
-                return "O teste anterior ainda não acabou."
-            if not (em_uso := self._ai_em_uso()):
-                return "Nenhum modelo do bloco AI foi baixado. Baixe um na aba Inteligência artificial."
+            if motivo := self._motivo_para_nao_perguntar():
+                return motivo
             if type(texto) is not str:
                 if not self._modelos.pronto(modelos.TRANSCRITOR):
                     return "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
@@ -1099,25 +1093,53 @@ class App:
                     imagem = self._referencia(entrada.get("imagem")).read_bytes()
                 except (AttributeError, OSError):  # sem recorte, ou ele se foi com o editor anterior
                     return "Marque a área da tela que a AI vai ler."
-            self._teste, self._resultado_do_teste = Event(), None
-            Thread(target=self._testar, args=(em_uso, bloco, variaveis, texto, imagem, self._teste), daemon=True).start()
+            em_uso, transcritor = self._ai_em_uso(), self._modelos.arquivos(modelos.TRANSCRITOR)
+            self._perguntar("testar", lambda interromper: testar_o_bloco(self._motor, transcritor, em_uso, bloco, variaveis, texto, imagem, interromper))
 
-    def _testar(self, em_uso, bloco, variaveis, texto, imagem, interromper):
+    def sugerir_ai(self, objetivo, variaveis, ler=None):
+        """A sugestão do Livre para o `objetivo` que o usuário escreveu: não muda nada. `variaveis`: as do fluxo como estão no editor; `ler`: a que o
+        bloco lê. Devolve o motivo, se não começou; o resultado (o de `ler_sugestao`) vem em `teste_da_ai`, e `cancelar_teste_da_ai` o interrompe."""
+        if type(objetivo) is not str or not objetivo.strip() or len(objetivo) > sugestao_da_ai.MAX_OBJETIVO:
+            return f"Escreva o objetivo, com até {sugestao_da_ai.MAX_OBJETIVO} caracteres."
+        if motivo := motivo_das_variaveis(variaveis):
+            return motivo
+        with self._trava:
+            if motivo := self._motivo_para_nao_perguntar():
+                return motivo
+            em_uso = self._ai_em_uso()
+            self._perguntar("sugerir", lambda interromper: sugestao_da_ai.sugerir(self._motor, em_uso, objetivo.strip(), variaveis, ler, interromper))
+
+    def _motivo_para_nao_perguntar(self):
+        if not self._editando:
+            return "Abra o editor de fluxos para testar."
+        if self._etapas is not None or self._execucao or self._marcando:
+            return "Não dá para testar durante uma gravação, execução ou marcação."
+        if self._teste:
+            return "O teste anterior ainda não acabou."
+        if not self._ai_em_uso():
+            return "Nenhum modelo do bloco AI foi baixado. Baixe um na aba Inteligência artificial."
+
+    def _perguntar(self, para, pergunta):
+        """Faz a `pergunta` ao modelo noutra thread; o resultado fica para o `teste_da_ai`."""
+        self._teste, self._resultado_do_teste = Event(), None
+        Thread(target=self._esperar_a_ai, args=(para, pergunta, self._teste), daemon=True).start()
+
+    def _esperar_a_ai(self, para, pergunta, interromper):
         inicio = self._dispositivo.agora()
         try:
-            resultado = testar_o_bloco(self._motor, self._modelos.arquivos(modelos.TRANSCRITOR), em_uso, bloco, variaveis, texto, imagem, interromper)
+            resultado = pergunta(interromper)
             resultado["segundos"] = self._dispositivo.agora() - inicio
         except Interrompido:
             resultado = {"cancelado": True}
         except Exception as erro:
-            resultado = {"motivo": f"Não foi possível testar: {erro}."}
+            resultado = {"motivo": f"Não foi possível {para}: {erro}."}
         with suppress(Exception):
             self._motor.fechar()  # como na execução: o modelo só ocupa a memória enquanto é usado
         with self._trava:
             self._teste, self._resultado_do_teste = None, resultado
 
     def teste_da_ai(self):
-        """O resultado do teste, uma vez só (None enquanto não acabou): o de `teste_da_ai.testar` com os "segundos", {"cancelado": True} ou {"motivo"}."""
+        """O resultado do teste ou da sugestão, uma vez só (None enquanto não acabou): o de `teste_da_ai.testar` ou de `ler_sugestao` com os "segundos", {"cancelado": True} ou {"motivo"}."""
         with self._trava:
             resultado, self._resultado_do_teste = self._resultado_do_teste, None
             return resultado

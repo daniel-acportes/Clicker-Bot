@@ -142,3 +142,26 @@ def pedido(b, variaveis):
 def como_dado(b, lido):
     """O texto lido como vai na pergunta, com as marcas que as REGRAS citam e, se o bloco pede, as abreviações explicadas."""
     return f"[início do texto]\n{explicar(lido) if b['abreviacoes'] else lido}\n[fim do texto]"
+
+
+VALOR_INICIAL = {"string": "", "int": 0, "double": 0, "date": "hoje", "time": "agora"}
+
+
+def encaixar(pedidas, variaveis, ler):
+    """Como as variáveis `pedidas` ([(nome, tipo)]) para uma resposta entram num fluxo com as `variaveis`, num bloco que lê `ler`: (o nome de cada uma, as
+    variáveis a criar, {nome de agora: o pedido, que já é de outra}). Aproveita a fixa de mesmo nome e tipo; a que não serve não é tocada: a nova ganha outro nome."""
+    do_fluxo, usadas, nomes, novas, trocadas = {v["nome"].casefold(): v for v in variaveis}, {(ler or "").casefold()}, [], [], {}
+    for pedido, tipo in pedidas:
+        nome, n = pedido, 1
+        while nome.casefold() in usadas or (v := do_fluxo.get(nome.casefold())) and (v["regra"], v["tipo"]) != ("fixo", tipo):
+            n += 1
+            nome = f"{pedido[:36]}_{n}"
+        usadas.add(nome.casefold())
+        if v := do_fluxo.get(nome.casefold()):
+            nome = v["nome"]
+        else:
+            novas.append({"nome": nome, "tipo": tipo, "regra": "fixo", "valor": VALOR_INICIAL[tipo]})
+        if n > 1:
+            trocadas[nome] = pedido
+        nomes.append(nome)
+    return nomes, novas, trocadas

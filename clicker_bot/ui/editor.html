@@ -228,6 +228,7 @@
       <select id="ler-ai" class="campo"></select>
       <label class="rotulo-campo" for="contexto-ai">Contexto</label>
       <textarea id="contexto-ai" class="campo" rows="6" spellcheck="false" placeholder="Exemplo: o texto é um recibo de compra. Ache o nome da loja, o valor total pago e a data. Se houver desconto, use o valor já com ele."></textarea>
+      <button type="button" id="sugerir-ai" class="botao escolher-teclas"><span class="icone" aria-hidden="true">lightbulb</span>Sugerir a partir do objetivo</button>
       <div id="da-escolha-ai" hidden>
         <label class="rotulo-campo" for="opcoes-ai">Quantas opções a questão tem</label>
         <select id="opcoes-ai" class="campo"></select>
@@ -446,6 +447,28 @@
     </form>
   </dialog>
 
+  <dialog id="sugestao-ai" aria-labelledby="titulo-sugestao-ai">
+    <form method="dialog" novalidate>
+      <header>
+        <span class="caixa icone" aria-hidden="true">lightbulb</span>
+        <h2 id="titulo-sugestao-ai">Sugestão da AI</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <div class="corpo rolavel">
+        <label class="rotulo-campo" for="objetivo-ai">Objetivo</label>
+        <textarea id="objetivo-ai" class="campo" rows="3" maxlength="1000" spellcheck="false" placeholder="Exemplo: saber a loja, a data e quanto paguei neste recibo"></textarea>
+        <button type="button" id="pedir-sugestao" class="botao escolher-teclas"><span class="icone" aria-hidden="true">lightbulb</span><span class="rotulo-sugerir">Sugerir</span></button>
+        <p id="andamento-sugestao" class="dica" role="status" hidden>Perguntando à AI… <span aria-hidden="true"></span></p>
+        <div id="resultado-sugestao" aria-live="polite" hidden></div>
+      </div>
+      <p id="erro-sugestao" class="erro" role="alert" hidden></p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal" hidden>Usar a sugestão</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="trocar-modo" class="perigo" aria-labelledby="titulo-trocar-modo">
     <form method="dialog">
       <header>
@@ -486,6 +509,7 @@
   <script src="editor_transcrever.js"></script>
   <script src="editor_ai.js"></script>
   <script src="editor_testar_ai.js"></script>
+  <script src="editor_sugerir_ai.js"></script>
   <script src="editor_variaveis.js"></script>
   <script src="editor_valores_proprios.js"></script>
   <script src="editor_marcar.js"></script>

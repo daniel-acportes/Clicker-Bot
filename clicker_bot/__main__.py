@@ -117,9 +117,7 @@ def abrir(j=None):
 
 def mostrar(evento, dados):
     escondida = not user32.IsWindowVisible(alca())
-    if evento in ("atalho", "atualizacao", "tema", "fluxos", "modelos", "abrir_ia"):  # só a página precisa saber: sem som e sem mexer na janela
-        pass
-    elif evento == "inicio":
+    if evento == "inicio":
         if not escondida:
             # O minimizar comum ativa outra janela mesmo quando o app não está na frente.
             na_frente = user32.GetForegroundWindow() == alca()
@@ -130,7 +128,7 @@ def mostrar(evento, dados):
     elif evento == "notificacao":  # um aviso ou um cancelamento de agendamento: a página só sabe se o usuário clicar
         notificar(dados["texto"], dados if "agendamento" in dados else None)
         return
-    else:
+    elif evento in ("fim", "aviso", "ponto"):  # os outros eventos só vão para a página: sem som e sem mexer na janela
         if evento == "fim":
             bipe(587)
         aviso = dados if evento == "aviso" else dados.get("aviso")

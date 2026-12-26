@@ -135,7 +135,7 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
   border: 0; border-radius: 999px; background: transparent; box-shadow: none; cursor: pointer;
 }
 .painel input[type="range"]:focus-visible { box-shadow: none; }
-.painel label.rotulo-campo, .painel .linha label {
+.painel label.rotulo-campo, .painel [data-tipo="transcrever"] .rotulo-campo, .painel .linha label {
   display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--terciary-color);
 }
 .campo-ciclos { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -158,7 +158,8 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
 .escolher-teclas .icone { font-size: 22px; }
 .escolher-teclas[data-escolhendo] { border-color: var(--primary-color); box-shadow: var(--glow-strong); }
 .chip:has(input:disabled) { opacity: .45; }
-[data-tipo="clicar_em"] .campo-ciclos { flex-wrap: wrap; }
+[data-tipo="clicar_em"] .campo-ciclos, [data-tipo="transcrever"] .campo-ciclos { flex-wrap: wrap; }
+[data-tipo="transcrever"] .chip-duplo { width: fit-content; margin-bottom: 14px; }
 .chip {
   position: relative; display: flex; flex: none; align-items: center; gap: 6px; height: 47px; margin: 0; padding: 0 16px 0 12px;
   border-radius: 999px; border: 1px solid var(--border-medium); font-size: 16px; letter-spacing: .02em; text-transform: none; font-weight: 600;
@@ -398,3 +399,15 @@ body[data-painel] #torre { right: 392px; }
 #sugestoes li[aria-selected="true"], #sugestoes li:hover { transform: translateY(-1px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
 #sugestoes li:active { transform: scale(.97); transition-duration: .18s; }
 #sugestoes .tipo-sugestao { color: var(--terciary-color); font-weight: 500; font-size: .85em; }
+
+/* os botões da conta: peças pequenas que levantam e brilham (DESIGN.md §2) */
+.teclas-conta { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 12px; }
+.tecla-conta {
+  height: 40px; display: grid; place-items: center; border-radius: 12px; cursor: pointer;
+  font: inherit; font-size: 1.15rem; font-weight: 600; color: var(--text-color);
+  background: var(--primary-dark-opacity-color); border: 1px solid rgba(var(--ink-rgb), .16);
+  transition: transform .4s var(--ease-spring), box-shadow .4s var(--ease-out), border-color .3s ease;
+}
+.tecla-conta:hover { transform: translateY(-2px); border-color: var(--primary-color); box-shadow: var(--glow-soft); }
+.tecla-conta:active { transform: scale(.97); transition-duration: .18s; }
+.tecla-conta sup { font-size: .65em; }

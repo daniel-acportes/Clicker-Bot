@@ -449,7 +449,24 @@ class Dispositivo:
         return self._semelhante(self._recorte(area), Bitmap(str(arquivo)), tolerancia)
 
     def semelhanca_do_print(self, arquivo, area, tolerancia, tirado):
-        """Como `semelhanca`, mas `arquivo` é um print da tela inteira (`guardar_print`, que devolveu `tirado`): compara com a mesma área dele. A área está em
+        """Como `semelhanca`, mas `arquivo` é um print da tela inteira (`guardar_print`, que devolveu `tirado`): compara com a mesma área dele."""
+        recorte = self._parte_do_print(arquivo, area, tirado)
+        return self._semelhante(self._recorte(area), recorte, tolerancia) if recorte else 0.0
+
+    def recortar_print(self, destino, arquivo, area, tirado):
+        """Salva em PNG a área [x, y, largura, altura] da tela como estava no print da tela inteira `arquivo` (`guardar_print`, que devolveu `tirado`)."""
+        if not (recorte := self._parte_do_print(arquivo, area, tirado)):
+            raise OSError("a área marcada não cabe no print")
+        try:
+            from System.Drawing.Imaging import ImageFormat
+
+            recorte.Save(str(destino), ImageFormat.Png)
+        finally:
+            recorte.Dispose()
+
+    @staticmethod
+    def _parte_do_print(arquivo, area, tirado):
+        """Um Bitmap (que quem chama descarta) com a área do print, ou None se ela não cabe nele: a tela mudou de tamanho desde que ele foi tirado. A área está em
         coordenadas da tela e o print começa na origem da tela virtual (`tirado[:2]`), que pode ser negativa (um monitor à esquerda ou acima do principal)."""
         import clr  # demora para carregar e só serve aqui
 
@@ -457,15 +474,13 @@ class Dispositivo:
         from System.Drawing import Bitmap, Rectangle
 
         x, y, largura, altura = area
-        origem = tirado[:2]
         print_ = Bitmap(str(arquivo))
         try:
-            recorte = print_.Clone(Rectangle(x - origem[0], y - origem[1], largura, altura), print_.PixelFormat)
-        except Exception:  # a área não cabe no print: a tela mudou de tamanho desde que ele foi tirado
+            return print_.Clone(Rectangle(x - tirado[0], y - tirado[1], largura, altura), print_.PixelFormat)
+        except Exception:
+            return None
+        finally:
             print_.Dispose()
-            return 0.0
-        print_.Dispose()
-        return self._semelhante(self._recorte(area), recorte, tolerancia)
 
     @staticmethod
     def _semelhante(agora, referencia, tolerancia):

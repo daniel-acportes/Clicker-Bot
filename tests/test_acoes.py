@@ -77,6 +77,26 @@ def test_texto_chega_inteiro_como_unicode_com_acentos_e_cedilha(rodar, dispositi
     assert [e["pressionar"] for e in etapas] == [True, False] * (len(etapas) // 2)
 
 
+def test_a_quebra_de_linha_vira_enter(rodar, dispositivo, esperar_fim):
+    rodar(texto("a\nb\r\nc"))
+    esperar_fim()
+    assert [(e["vk"], e["scan"]) for e in enviadas(dispositivo) if e["pressionar"]] == [(VK_PACKET, 97), (0x0D, 0), (VK_PACKET, 98), (0x0D, 0), (VK_PACKET, 99)]
+
+
+def test_parar_no_meio_do_texto_deixa_o_resto_sem_digitar(rodar, dispositivo, esperar_fim, monkeypatch):
+    enviar = dispositivo.enviar
+
+    def parar_no_quinto(etapa):
+        enviar(etapa)
+        if len(dispositivo.enviadas) == 5:
+            dispositivo.ao_atalho("executar")
+
+    monkeypatch.setattr(dispositivo, "enviar", parar_no_quinto)
+    rodar(texto("a" * 500))
+    esperar_fim()
+    assert [e["pressionar"] for e in enviadas(dispositivo)] == [True, False] * 3  # a tecla em curso é solta
+
+
 # ---- esperar ----
 
 

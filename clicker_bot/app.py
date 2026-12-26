@@ -12,9 +12,11 @@ from secrets import token_hex
 from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
-from clicker_bot import VERSAO, agendamentos, atualizacao, historico
+from clicker_bot import VERSAO, agendamentos, atualizacao, historico, modelos
+from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
+from clicker_bot.motor import Motor
 from clicker_bot.regras import (
     ACOES, ajustes_validos, ARQUIVO_ICONES, ARQUIVO_TERMOS, arredondar, arrumar, atalho_valido, ATALHOS, atualizar_valores, bloco_valido, blocos_de,
     caminho_do_ciclo, com_condicoes_proprias, com_dados, com_lacos_proprios, com_os_abertos, com_ponto_de, com_tempo, com_valores_proprios,
@@ -34,11 +36,11 @@ class App:
     """Tudo que a interface pode pedir. O pywebview expõe os métodos públicos à página.
 
     `notificar(evento, dados)` não pode bloquear; se devolver um Future, a execução espera por ele. Eventos: "inicio", "ponto" ({"nome", "gravacao", "total"}, mais "blocos": True se algum bloco não é uma gravação: o fluxo tem ponto de parada e espera a escolha), "fim" ({"nomear"}, {"substituir": nome} ou {"aviso"}), "aviso" e
-    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
-    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `janela(acao)` esconde ("esconder") ou mostra ("mostrar") a janela principal, quando o ajuste rápido marca na tela. `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
+    "atualizacao" ({"versao"}, {"progresso"} ou {"erro"}), "tema" (o tema salvo), "modelos" (o estado do transcritor), "abrir_ia" (levar à aba Inteligência artificial) e "fluxos" (a lista de fluxos mudou). Uma execução agendada termina com "fim" ({"agendado": True}, e
+    {"aviso"} se deu errado); um agendamento cancelado vira "notificacao" ({"texto"}), e os avisos antes de rodar também, com {"agendamento": id, "ocorrencia": ISO}; o Windows sempre as mostra. `instalar(arquivo)` fecha o app e instala a versão nova, ou devolve False. `editor(acao)` cria ("abrir"), traz para a frente ("trazer"), esconde ("esconder", para marcar na tela) ou fecha ("fechar") a janela do editor de fluxos; "mostrar" a traz de volta. `marcador(acao)` abre ("abrir") ou fecha ("fechar") a janela de marcar na tela. `janela(acao)` esconde ("esconder") ou mostra ("mostrar") a janela principal, quando o ajuste rápido marca na tela ou o editor pede a tela de download. `motor` roda os modelos (o Motor de motor.py). `arquivo(modo, sugestao)` pergunta ao usuário um caminho ("salvar" ou "abrir", com o nome sugerido) e devolve None se ele cancelou.
     """
 
-    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, marcador=None, documentos=None, janela=None):
+    def __init__(self, dispositivo, pasta, notificar, instalar=None, abrir_url=urlopen, arquivo=None, editor=None, marcador=None, documentos=None, janela=None, motor=None):
         self._documentos = documentos  # None: a pasta Documentos do usuário, pedida ao dispositivo na hora de guardar um print
         self._escolhidas = None  # a combinação que o usuário apertou no editor e a página ainda não buscou
         self._instalar, self._abrir_url, self._escolher_arquivo = instalar, abrir_url, arquivo
@@ -62,6 +64,8 @@ class App:
         self._organizacao = pasta / "organizacao.json"  # ícones e partições, à parte das gravações e dos fluxos
         self._notificar = notificar
         self._trava = RLock()
+        self._modelos = modelos.Modelos(pasta / "modelos", abrir_url, lambda estado: notificar("modelos", estado))
+        self._motor = motor or Motor([self._modelos.motor / modelos.ARQUIVOS_DO_MOTOR])
         self._importacao = None  # o pacote lido que espera o "sim" para substituir o que já existe
         self._selecao = None  # ("gravacao" | "fluxo", nome): o app tem uma só seleção
         self._etapas = None  # lista enquanto grava
@@ -460,6 +464,7 @@ class App:
         execucao = Execucao(
             self._dispositivo, self._terminou, self._registro, em_fluxo, nome, lambda: self._pausa, self._abrir,
             fluxos=self._fluxos, pontos=self._pontos, temporarios=self._temporarios, documentos=self._documentos,
+            motor=self._motor, transcritor=self._modelos.transcritor,
         )
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
@@ -524,6 +529,8 @@ class App:
             return None, rotulo + motivo
         if any(not (self._fluxos / nome / r).is_file() for r in referencias_de(fluxo["blocos"])):
             return None, rotulo + "Uma imagem de referência do fluxo não existe mais. Tire o print de novo no editor."
+        if next(blocos_de(fluxo["blocos"], "transcrever"), None) and not self._modelos.pronto():
+            return None, rotulo + "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
         for dentro in usos_de_fluxos(fluxo["blocos"]):
             if dentro.casefold() in (n.casefold() for n in pilha):
                 return None, rotulo + f"Um fluxo não pode conter a si mesmo: {' › '.join([*pilha, dentro])}."
@@ -933,6 +940,32 @@ class App:
             finally:
                 self._ajustando = None
         return motivo["motivo"] if isinstance(motivo, dict) else motivo
+
+    def inteligencia_artificial(self):
+        """O estado do transcritor: veja Modelos.estado."""
+        return self._modelos.estado()
+
+    def baixar_transcritor(self):
+        """Baixa o motor e o transcritor (o evento "modelos" leva o progresso). Devolve o motivo, se não dá para começar."""
+        return self._modelos.baixar()
+
+    def abrir_inteligencia_artificial(self):
+        """O editor pede a tela de download: a janela principal vem para a frente na aba dela, e o editor continua aberto."""
+        self._janela("mostrar")
+        self._notificar("abrir_ia")
+
+    def cancelar_download(self):
+        self._modelos.cancelar()
+
+    def apagar_transcritor(self):
+        with self._trava:
+            if self._execucao:
+                return "Pare a execução antes de apagar o transcritor."
+            return self._modelos.apagar()
+
+    def motivo_da_conta(self, conta):
+        """Por que a conta do Calcular não se lê, para o campo dizer enquanto se escreve, ou None."""
+        return motivo_da_conta(conta)
 
     def motivo_da_variavel(self, variavel, outras):
         """Por que a variável do painel não serve (`outras`: as outras variáveis do fluxo, só os nomes ou inteiras), ou None."""

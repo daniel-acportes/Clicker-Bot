@@ -56,6 +56,24 @@
       <p id="vazio-historico">Nenhuma execução ainda. Execute uma gravação ou um fluxo e ela aparece aqui, com as fotos da tela.</p>
       <div id="lista-historico" data-itens=".execucao"></div>
     </section>
+    <section id="aba-ia" role="tabpanel" aria-labelledby="botao-ia" hidden>
+      <h1>Inteligência artificial</h1>
+      <div class="painel-modelo">
+        <span class="caixa icone" aria-hidden="true">document_scanner</span>
+        <div class="texto-fotos">
+          <strong>Transcritor <span class="estado" role="status"></span></strong>
+          <span class="dica">Lê o texto da tela para a ação Transcrever. Roda no seu PC: nada do que é lido sai dele.</span>
+          <span class="dica tamanho"></span>
+          <progress max="100" aria-label="Progresso do download" hidden></progress>
+          <p class="erro" role="alert" hidden></p>
+        </div>
+        <div class="botoes-modelo">
+          <button type="button" class="botao principal baixar-modelo"><span class="icone" aria-hidden="true">download</span>Baixar</button>
+          <button type="button" class="botao cancelar-download">Cancelar</button>
+          <button type="button" class="botao apagar-modelo" aria-haspopup="dialog"><span class="icone" aria-hidden="true">delete</span>Apagar</button>
+        </div>
+      </div>
+    </section>
   </main>
   <div id="rolagem" aria-hidden="true"></div>
   <div id="caixa-selecao" aria-hidden="true"></div>
@@ -64,6 +82,20 @@
     <button type="button" class="botao excluir-selecao"><span class="icone" aria-hidden="true">delete</span>Excluir</button>
     <button type="button" class="fechar icone" aria-label="Limpar seleção">close</button>
   </div>
+  <dialog id="apagar-transcritor" class="perigo" aria-labelledby="titulo-apagar-transcritor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">delete</span>
+        <h2 id="titulo-apagar-transcritor">Apagar o transcritor</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>O motor e o transcritor saem do PC e liberam <strong class="liberado"></strong>. Para usar Transcrever de novo, será preciso baixá-los outra vez.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Cancelar</button>
+        <button class="botao principal">Apagar</button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="atualizacao" aria-labelledby="titulo-atualizacao">
     <form method="dialog">
       <header>
@@ -99,6 +131,9 @@
     </button>
     <button type="button" role="tab" id="botao-historico" class="aba" data-aba="historico" aria-selected="false" aria-controls="aba-historico" tabindex="-1">
       <span class="icone" aria-hidden="true">history</span><span class="nome-aba">Histórico</span>
+    </button>
+    <button type="button" role="tab" id="botao-ia" class="aba" data-aba="ia" aria-selected="false" aria-controls="aba-ia" tabindex="-1">
+      <span class="icone" aria-hidden="true">neurology</span><span class="nome-aba">Inteligência artificial</span>
     </button>
   </div>
   <div id="flutuantes" data-aba="gravacoes">
@@ -717,6 +752,7 @@
   <script src="historico.js"></script>
   <script src="aparencia.js"></script>
   <script src="temas.js"></script>
+  <script src="inteligencia.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1246,10 +1246,12 @@ def test_abas_funcionam_pelo_teclado_com_um_so_tab_stop(abrir_parado):
     expect(aba(pagina, "Agendamentos")).to_be_focused()
     pagina.keyboard.press("ArrowDown")
     expect(aba(pagina, "Histórico")).to_be_focused()
+    pagina.keyboard.press("ArrowDown")
+    expect(aba(pagina, "Inteligência artificial")).to_be_focused()
     pagina.keyboard.press("ArrowDown")  # dá a volta
     expect(aba(pagina, "Gravações")).to_be_focused()
     pagina.keyboard.press("End")
-    expect(aba(pagina, "Histórico")).to_be_focused()
+    expect(aba(pagina, "Inteligência artificial")).to_be_focused()
     pagina.keyboard.press("Home")
     expect(aba(pagina, "Gravações")).to_have_attribute("aria-selected", "true")
 

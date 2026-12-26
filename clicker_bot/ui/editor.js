@@ -6,7 +6,7 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", proximo: "skip_next", fluxo: "account_tree" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", transcrever: "document_scanner", calcular: "calculate", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -16,6 +16,8 @@ const ACOES = {
   esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
   rolar: { titulo: "Rolar", oferta: "Rolar", novo: () => ({ tipo: "rolar", direcao: "baixo", cliques: 3 }) },
   print: { titulo: "Print", oferta: "Print guardado", novo: () => ({ tipo: "print" }) },
+  transcrever: { titulo: "Transcrever", oferta: "Transcrever", novo: () => ({ tipo: "transcrever", onde: "tela", variavel: null, prazo: 300 }) },
+  calcular: { titulo: "Calcular", oferta: "Calcular", novo: () => ({ tipo: "calcular", conta: "", variavel: null }) },
 };
 // As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
 // Os laços da torre: "Repetir N vezes" e "Repetir até" (sem condição nem blocos dentro: salvar recusa até o usuário completar).
@@ -29,6 +31,8 @@ const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao"
 const OPERADORES = ["=", "≠", "<", ">", "≤", "≥"];
 const OPERADORES_DA_STRING = ["=", "≠", "contém"];
 const ehNumero = (tipo) => tipo === undefined || tipo === "int" || tipo === "double"; // sem variável escolhida ainda, vale como número
+const FORMATOS = { numero: "número", letras: "letras", cientifica: "notação científica", auto: "auto" };
+const comoTexto = (v) => Boolean(v?.formato) && v.formato !== "numero"; // fora do Número, o valor é guardado como o usuário escreveu
 const mostrarValor = (x) => (typeof x === "string" ? x : numero(x)); // texto, data e hora ficam como o usuário escreveu
 const HEX_DE_COR = /^#[0-9A-Fa-f]{6}$/;
 let proximaCondicao = 1; // dá a cada condição de cor o seu grupo de botões "Ponto marcado" / "cursor"
@@ -195,6 +199,8 @@ const CONDICOES = {
       escolher(outra, c.outra);
       valor.value = c.valor ?? "";
       const tipoDe = (nomeDaVariavel) => estado.variaveis.find((v) => v.nome === nomeDaVariavel)?.tipo;
+      const textual = () => comoTexto(estado.variaveis.find((v) => v.nome === c.variavel));
+      const valorNovo = () => (!ehNumero(tipoDe(c.variavel)) ? "" : textual() ? "0" : 0);
       const operadores = () => {
         const lista = tipoDe(c.variavel) === "string" ? OPERADORES_DA_STRING : OPERADORES;
         if (!lista.includes(c.operador)) c.operador = "=";
@@ -203,16 +209,17 @@ const CONDICOES = {
       };
       operadores();
       nome.onchange = () => {
-        const mudouDeTipo = ehNumero(tipoDe(c.variavel)) !== ehNumero(tipoDe(nome.value)) || tipoDe(c.variavel) !== tipoDe(nome.value) && !ehNumero(tipoDe(nome.value));
+        const antes = [ehNumero(tipoDe(c.variavel)), textual()];
+        const mudouDeTipo = antes[0] !== ehNumero(tipoDe(nome.value)) || tipoDe(c.variavel) !== tipoDe(nome.value) && !ehNumero(tipoDe(nome.value));
         c.variavel = nome.value || null;
-        if (mudouDeTipo && "valor" in c) { c.valor = ehNumero(tipoDe(c.variavel)) ? 0 : ""; valor.value = c.valor; }
+        if ((mudouDeTipo || antes[1] !== textual()) && "valor" in c) { c.valor = valorNovo(); valor.value = c.valor; }
         operadores();
         mudou();
       };
       outra.onchange = () => { c.outra = outra.value || null; mudou(); };
       operador.onchange = () => { c.operador = operador.value; mudou(); };
       valor.oninput = () => {
-        if (!ehNumero(tipoDe(c.variavel))) {
+        if (!ehNumero(tipoDe(c.variavel)) || textual()) {
           c.valor = tipoDe(c.variavel) === "string" ? valor.value : valor.value.trim();
           return mudou();
         }
@@ -224,7 +231,7 @@ const CONDICOES = {
         r.checked = r.value === ("outra" in c ? "outra" : "valor");
         r.onchange = () => {
           if (r.value === "outra") Object.assign(c, { outra: null }), delete c.valor;
-          else Object.assign(c, { valor: ehNumero(tipoDe(c.variavel)) ? 0 : "" }), delete c.outra;
+          else Object.assign(c, { valor: valorNovo() }), delete c.outra;
           valor.value = c.valor ?? "";
           escolher(outra, c.outra);
           mostrar();
@@ -303,7 +310,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.tipo === "transcrever" && b.x !== undefined || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
   variaveis: estado.variaveis,
@@ -336,6 +343,13 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
+  transcrever: ({ onde, temporario, x, y, variavel }) => {
+    if (onde === "print" && !temporario) return "Escolha o print temporário";
+    if (x === null) return "Marque a área";
+    const area = x === undefined ? "" : `rea em ${x}, ${y}`;
+    return `${onde === "tela" ? "Tela inteira" : onde === "area" ? `Á${area}` : `Print '${temporario}'${area && `, á${area}`}`} → ${variavel ?? "?"}`;
+  },
+  calcular: ({ conta, variavel }) => (conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
   fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
   repetir: ({ vezes }) => `${vezes} ${vezes === 1 ? "vez" : "vezes"}`,
@@ -592,6 +606,8 @@ function selecionar(id, { abrirPainel = true } = {}) {
   for (const r of painel.querySelectorAll("[name=direcao]")) r.checked = r.value === b.direcao;
   mostrarTeclas(b);
   if (b.tipo === "fluxo") mostrarValoresProprios(b);
+  if (b.tipo === "calcular") mostrarCalcular(b);
+  if (b.tipo === "transcrever") mostrarTranscrever(b);
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);

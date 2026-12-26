@@ -190,6 +190,7 @@ const ofertasDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo 
   opcao.onclick = () => {
     fecharTorre({ foco: true });
     adicionar(novo(), { abrirPainel: tipo !== "print" });
+    if (tipo === "transcrever") avisarSemTranscritor();
   };
   return opcao;
 });

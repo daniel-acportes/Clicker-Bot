@@ -41,6 +41,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#NOME}.exe"; Description: "{cm:LaunchProgram,{#NOME}}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\{#NOME}.exe"; Flags: nowait; Check: WizardSilent
 
+[UninstallDelete]
+; o motor e os modelos baixados pelo app (gigabytes); uma versão nova instalada por cima os mantém
+Type: filesandordirs; Name: "{localappdata}\{#NOME}\modelos"
+
 [UninstallRun]
 ; pedir para fechar só esconderia a janela
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im {#NOME}.exe"; Flags: runhidden; RunOnceId: "Fechar"

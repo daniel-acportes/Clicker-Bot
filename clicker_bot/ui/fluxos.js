@@ -52,7 +52,8 @@ const NUMEROS_DO_LACO = { vezes: ["Vezes", 999], voltas: ["Voltas", 99999], segu
 const ehNumerica = (tipo) => tipo === "int" || tipo === "double";
 const comVirgula = (x) => (typeof x === "number" ? String(x).replace(".", ",") : x ?? "");
 /** O texto de um campo como valor do arquivo; o número que não é número segue como texto, para o App recusar com o motivo. */
-function lerDoAjuste(bruto, campo, tipo) {
+function lerDoAjuste(bruto, campo, tipo, formato = "numero") {
+  if (ehNumerica(tipo) && formato !== "numero") return bruto.trim() || null; // como no editor: o app lê o texto
   if (campo === "passo" || ehNumerica(tipo)) {
     const t = bruto.trim().replace(",", ".");
     return t === "" ? null : isNaN(t) ? t : Number(t);
@@ -86,8 +87,8 @@ function secaoDaVariavel(v) {
     if (campo === "itens") entrada.rows = 4;
     campoDoAjuste(secao, ROTULOS_DO_AJUSTE[campo] + (campo === "passo" ? unidade : ""), entrada);
     leitores[campo] = campo === "itens"
-      ? () => entrada.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => (ehNumerica(v.tipo) && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l))
-      : () => lerDoAjuste(entrada.value, campo, v.tipo);
+      ? () => entrada.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => (ehNumerica(v.tipo) && (v.formato ?? "numero") === "numero" && !isNaN(l.replace(",", ".")) ? Number(l.replace(",", ".")) : l))
+      : () => lerDoAjuste(entrada.value, campo, v.tipo, v.formato);
   }
   secao.ler = () => Object.fromEntries(Object.entries(leitores).map(([campo, ler]) => [campo, ler()]));
   return secao;

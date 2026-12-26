@@ -106,6 +106,7 @@ async function trocarAba(nome) {
     idsVistos.clear();
     carregarAgendamentos();
   }
+  if (nome === "ia") carregarModelos();
   if (nome === "historico") { // a lista é lida de novo e os cartões entram em cascata
     idsDoHistorico.clear();
     carregarHistorico();
@@ -268,6 +269,8 @@ function aoNotificar(evento, dados) {
   if (evento === "fim" && dados.nomear) nomear();
   if (evento === "fim" && dados.substituir) substituir(dados.substituir);
   if (evento === "atualizacao") mostrarAtualizacao(dados);
+  if (evento === "modelos") mostrarModelos(dados);
+  if (evento === "abrir_ia") trocarAba("ia");
   if (evento === "fluxos") carregarFluxos(posicoes($("#lista-fluxos"))); // o editor salvou
   if (evento === "atalho") {
     mostrarAtalhos(dados.atalhos);

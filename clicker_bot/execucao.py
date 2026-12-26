@@ -4,20 +4,26 @@ import re
 import shutil
 import struct
 from contextlib import suppress
+from decimal import Decimal, localcontext
 from itertools import count
 from pathlib import Path
 from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
+from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
+from clicker_bot.motor import Interrompido, PrazoEsgotado
+from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
 from clicker_bot.regras import (
-    AGORA, ARRAYS, CAMPOS_DE_VALOR, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
-    identidade, itens_do_array, JUNCOES, ler_fluxo, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, OPERADORES,
-    PRIMEIRO_DIA, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
+    AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
+    identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, o_que_transcreve, OPERADORES,
+    PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
+from clicker_bot.transcricao import LIMITE, PERGUNTA, sem_latex
 
 PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
 TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
+VK_RETURN = 0x0D
 VK_PACKET = 0xE7  # o `vk` de uma etapa que o dispositivo digita como Unicode, com o caractere em `scan`
 MODIFICADOR_DA_TECLA = {"ctrl": 0xA2, "alt": 0xA4, "shift": 0xA0}
 PROIBIDO_EM_ARQUIVO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -26,24 +32,44 @@ ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo v
 
 
 def sortear(v):
-    """Um valor ao acaso entre o mínimo e o máximo (incluídos); o double, com 2 casas."""
-    escala = 100 if v["tipo"] == "double" else 1
-    n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
+    """Um valor ao acaso entre o mínimo e o máximo (incluídos); a double, com as casas dela."""
+    escala = 10 ** casas_de(v) if v["tipo"] == "double" else 1
+    with localcontext(EXATO):
+        n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
+        if formato_de(v) != "numero":
+            return Decimal(n) / escala
     return n / escala if escala > 1 else n
+
+
+def valor_de_trabalho(v, bruto):
+    """Um item de array no jeito de trabalho da variável `v` que o percorre: no formato Número, int ou float; nos outros, Decimal."""
+    if v["tipo"] not in NUMERICOS:
+        return TIPOS_DE_VARIAVEL[v["tipo"]][3](bruto)
+    valor = como_decimal(bruto)
+    return valor if formato_de(v) != "numero" else int(valor) if v["tipo"] == "int" else float(valor)
 
 
 def com_valores_de_trabalho(v, agora):
     """A variável pronta para executar: valores no formato de trabalho de cada tipo ("hoje" e "agora" lidos de `agora`) e o passo da hora em segundos."""
-    ler = TIPOS_DE_VARIAVEL[v["tipo"]][3]
+    ler = tipo_de(v)[3]
     palavra, formato = AGORA.get(v["tipo"], (None, None))
     pronta = v | {k: ler(agora.strftime(formato) if v[k] == palavra else v[k]) for k in CAMPOS_DE_VALOR if v.get(k) is not None}
+    if formato_de(v) != "numero" and "passo" in v:
+        pronta["passo"] = ler(v["passo"])
     return pronta | {"passo": pronta["passo"] * UNIDADES[pronta.pop("unidade")]} if "unidade" in pronta else pronta
+
+
+def item_atual(v):
+    """O item do array na posição da variável que o percorre; no Auto, ela passa a mostrá-lo no formato em que foi escrito."""
+    if "formatos" in v:
+        v["formato_atual"] = v["formatos"][v["indice"]]
+    return v["itens"][v["indice"]]
 
 
 def valor_inicial(v):
     if v["regra"] == "percorrer":  # `indice`: a posição no array, guardada na cópia de trabalho da execução
         v["indice"] = {"progressivo": 0, "regressivo": len(v["itens"]) - 1, "aleatorio": randrange(len(v["itens"]))}[v["ordem"]]
-        return v["itens"][v["indice"]]
+        return item_atual(v)
     return sortear(v) if v["regra"] == "aleatorio" else v["valor"] if v["regra"] == "fixo" else v["inicial"]
 
 
@@ -52,13 +78,14 @@ def proximo_valor(v, atual):
     if v["regra"] == "percorrer":
         n = len(v["itens"])
         v["indice"] = randrange(n) if v["ordem"] == "aleatorio" else (v["indice"] + (1 if v["ordem"] == "progressivo" else -1)) % n
-        return v["itens"][v["indice"]]
+        return item_atual(v)
     if v["regra"] == "fixo":
         return atual
     if v["regra"] == "aleatorio":
         return sortear(v)
     sobe = v["regra"] == "progressivo"
-    novo = round(atual + v["passo"] if sobe else atual - v["passo"], 2)  # doubles têm 2 casas: arredondar tira o erro do ponto flutuante
+    with localcontext(EXATO):
+        novo = round(atual + v["passo"] if sobe else atual - v["passo"], casas_de(v))  # arredondar nas casas tira o erro do ponto flutuante; no inteiro, não muda nada
     passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
     passou = passou or v["tipo"] == "date" and not PRIMEIRO_DIA <= novo <= ULTIMO_DIA  # o dd/mm/aa só diz o ano de 2000 a 2099
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
@@ -101,7 +128,7 @@ class Execucao:
     A App só a começa, pede para parar ou avançar e recebe o "fim". Sem os argumentos depois do `dispositivo`, serve só para avaliar
     uma condição que não depende da execução (o "Testar agora" do editor)."""
 
-    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None):
+    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None, motor=None, transcritor=None):
         self._dispositivo = dispositivo
         self._ao_terminar = ao_terminar  # recebe o que vai no evento "fim"
         self._registro = registro  # o do histórico
@@ -110,6 +137,7 @@ class Execucao:
         self._abrir = abrir  # `App._abrir`: confere e abre o fluxo de dentro na hora de entrar nele
         self._fluxos, self._pontos = fluxos, pontos  # a pasta dos fluxos (e das imagens deles) e a dos pontos de parada
         self._temporarios, self._documentos = temporarios, documentos  # a pasta dos prints temporários; None: a Documentos do usuário
+        self._motor, self._transcritor = motor, transcritor  # quem lê o que o Transcrever pede, e os arquivos do modelo dele
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper = Event(), Event()
         self._variaveis, self._prints, self._numeros = {}, {}, count()  # prints: nome -> (arquivo, quando), só do fluxo que está executando
@@ -151,6 +179,9 @@ class Execucao:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
             resultado, motivo = "erro", str(erro)
         self._soltar(presas)
+        if self._motor:
+            with suppress(Exception):
+                self._motor.fechar()  # o modelo só ocupa a memória durante a execução
         shutil.rmtree(self._temporarios, ignore_errors=True)
         if self._dispositivo.resolucao() != resolucao:  # terminou, parou, deu erro ou o app está fechando
             with suppress(Exception):
@@ -189,10 +220,17 @@ class Execucao:
     def _variaveis_de(self, variaveis):
         """As variáveis de um fluxo prontas para a execução, cada uma no valor inicial; o valor segue entre as repetições."""
         por_nome = {v["nome"].casefold(): v for v in variaveis}
-        prontas = [  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
-            com_valores_de_trabalho(v, self._dispositivo.hora()) | ({"itens": [TIPOS_DE_VARIAVEL[v["tipo"]][3](i) for i in itens_do_array(por_nome[v["array"].casefold()], por_nome)]} if v["regra"] == "percorrer" else {})
-            for v in variaveis if v["regra"] not in ARRAYS
-        ]
+        def pronta(v):  # "hoje" e "agora": o relógio de agora, lido uma vez; os arrays só valem pelos itens de quem os percorre
+            auto = formato_de(v) == "auto"
+            extra = {}
+            if v["regra"] == "percorrer":
+                itens = itens_do_array(por_nome[v["array"].casefold()], por_nome)
+                extra = {"itens": [valor_de_trabalho(v, i) for i in itens]} | ({"formatos": [formato_do_texto(i) for i in itens]} if auto else {})
+            elif auto:
+                extra = {"formato_atual": formato_do_texto(next(v[k] for k in ("valor", "inicial", "minimo") if k in v))}
+            return com_valores_de_trabalho(v, self._dispositivo.hora()) | extra
+
+        prontas = [pronta(v) for v in variaveis if v["regra"] not in ARRAYS]
         return {v["nome"].casefold(): [v, valor_inicial(v)] for v in prontas}
 
     def _depois_de_avancar(self, ex):
@@ -380,6 +418,12 @@ class Execucao:
         esperada = bytes.fromhex(condicao["cor"][1:])
         return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
 
+    def _print_temporario(self, nome):
+        """(arquivo, área fotografada) do print temporário `nome`."""
+        if not (foto := self._prints.get(nome)):
+            raise RuntimeError(f"O print temporário {nome} ainda não foi tirado.")
+        return foto
+
     def _condicao_imagem(self, condicao):
         """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?
         No modo "existe", de um pedaço da área do tamanho da referência, em qualquer lugar dela."""
@@ -388,8 +432,7 @@ class Execucao:
             dispositivo.trocar_resolucao(*condicao["resolucao"])
         area = [condicao[k] for k in ("x", "y", "largura", "altura")]
         if "temporario" in condicao:
-            if not (foto := self._prints.get(condicao["temporario"])):
-                raise RuntimeError(f"O print temporário {condicao['temporario']} ainda não foi tirado.")
+            foto = self._print_temporario(condicao["temporario"])
             return dispositivo.semelhanca_do_print(foto[0], area, TOLERANCIA_DA_IMAGEM, foto[1]) >= condicao["semelhanca"] / 100
         if condicao.get("modo") == "existe":
             return dispositivo.procurar_imagem(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM, condicao["semelhanca"] / 100) is not None
@@ -398,8 +441,13 @@ class Execucao:
     def _condicao_variavel(self, condicao):
         """A variável está como a condição diz em relação ao valor fixo ou à outra variável?"""
         valor = lambda nome: self._variaveis[nome.casefold()][1]  # noqa: E731
-        ler = TIPOS_DE_VARIAVEL[self._variaveis[condicao["variavel"].casefold()][0]["tipo"]][3]
-        return OPERADORES[condicao["operador"]](valor(condicao["variavel"]), ler(condicao["valor"]) if "valor" in condicao else valor(condicao["outra"]))
+        tipo = self._variaveis[condicao["variavel"].casefold()][0]["tipo"]
+        a, b = valor(condicao["variavel"]), condicao["valor"] if "valor" in condicao else valor(condicao["outra"])
+        if tipo in NUMERICOS:  # o valor, seja qual for o formato: Decimal exato
+            a, b = como_decimal(a), como_decimal(b)
+        elif "valor" in condicao:
+            b = TIPOS_DE_VARIAVEL[tipo][3](b)
+        return OPERADORES[condicao["operador"]](a, b)
 
     def _condicao_texto(self, condicao):
         """O OCR do Windows lê o texto procurado na tela inteira (ou na área marcada), sem diferenciar maiúsculas nem espaços extras?"""
@@ -471,7 +519,7 @@ class Execucao:
         """O texto com cada `{nome}` trocado pelo valor que a variável tem agora."""
         def valor(m):
             v, atual = self._variaveis[m[1].casefold()]
-            return TIPOS_DE_VARIAVEL[v["tipo"]][1](atual)
+            return tipo_de(v)[1](atual)
 
         return USO_DE_VARIAVEL.sub(valor, texto)
 
@@ -479,11 +527,73 @@ class Execucao:
         estado = self._variaveis[bloco["variavel"].casefold()]
         estado[1] = proximo_valor(*estado)
 
+    def _acao_calcular(self, bloco, ex):
+        estado = self._variaveis[bloco["variavel"].casefold()]
+        v = estado[0]
+        usadas = [self._variaveis[n.casefold()] for n in USO_DE_VARIAVEL.findall(bloco["conta"])]
+        valores = {u["nome"].casefold(): como_decimal(atual) for u, atual in usadas}
+        formato = formato_de(v)
+        try:
+            resultado = calcular(bloco["conta"], valores, casas_de(v), v["tipo"] == "int",
+                                 LIMITE_DE_VARIAVEL if formato == "numero" else LIMITE_COM_FORMATO, formato != "numero")
+        except ErroNaConta as erro:
+            raise RuntimeError(f"Calcular {bloco['conta']}: {erro}") from None
+        registrado = self._registro and self._com_valores(bloco["conta"])  # antes: no Auto, o resultado muda o formato
+        if formato == "auto":
+            operandos = {u.get("formato_atual", "numero") if formato_de(u) == "auto" else formato_de(u) for u, _ in usadas}
+            v["formato_atual"] = formato_do_resultado(operandos | formatos_dos_numeros(bloco["conta"]), resultado)
+        if self._registro:
+            self._registro.calculo(f"Calcular: {registrado} = {tipo_de(v)[1](resultado)} → {v['nome']}")
+        estado[1] = resultado
+
+    def _acao_transcrever(self, bloco, ex):
+        """Fotografa a tela inteira ou a área (ou usa o print temporário), pede o texto ao transcritor e o guarda na variável. O avançar encerra a leitura e a deixa como estava."""
+        dispositivo, estado = self._dispositivo, self._variaveis[bloco["variavel"].casefold()]
+        self._temporarios.mkdir(parents=True, exist_ok=True)
+        arquivo = self._temporarios / f"{next(self._numeros)}.png"
+        area = [bloco[k] for k in ("x", "y", "largura", "altura")] if "x" in bloco else None
+        if bloco["onde"] == "print":  # já foi tirado: a resolução da tela não importa mais
+            foto = self._print_temporario(bloco["temporario"])
+            if area:
+                dispositivo.recortar_print(arquivo, foto[0], area, foto[1])
+        elif area:
+            if bloco["resolucao"] != dispositivo.resolucao():
+                dispositivo.trocar_resolucao(*bloco["resolucao"])
+            dispositivo.recortar_tela(arquivo, area)
+        else:
+            dispositivo.guardar_print(arquivo)
+        imagem = (arquivo if area or bloco["onde"] == "tela" else foto[0]).read_bytes()
+        arquivo.unlink(missing_ok=True)
+        resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
+        try:
+            lido, inteiro = self._motor.perguntar(self._transcritor, PERGUNTA, imagem, min(resto, bloco["prazo"]), ex.interromper)
+        except Interrompido:
+            ex.avancou = not ex.parar.is_set()
+            return
+        except PrazoEsgotado:
+            if resto < bloco["prazo"]:  # acabou o tempo de execução, não o prazo do bloco
+                return dispositivo.esperar(ex.limite, ex.interromper)
+            raise RuntimeError(f"Transcrever: o texto não chegou em {bloco['prazo'] / 60:g} min".replace(".", ",")) from None
+        except RuntimeError as erro:
+            raise RuntimeError(f"Transcrever: {erro}") from erro
+        lido = sem_latex(lido).strip()
+        if self._registro:
+            comeco = " ".join(lido[:200].split())
+            comeco = f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”" if comeco else "nenhum texto"
+            corte = "" if inteiro and len(lido) <= LIMITE else " (cortado: o texto era longo demais)"
+            self._registro.transcricao(f"Transcrever {o_que_transcreve(bloco)} → {estado[0]['nome']}: {comeco}{corte}")
+        estado[1] = lido[:LIMITE]
+
     def _acao_texto(self, bloco, ex):
-        unidades = self._com_valores(bloco["texto"]).encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
+        texto = self._com_valores(bloco["texto"]).replace("\r\n", "\n")  # o texto lido da tela traz quebras de linha
+        unidades = texto.encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
         for i in range(0, len(unidades), 2):
+            if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
+                return
+            unidade = int.from_bytes(unidades[i : i + 2], "little")
+            vk, scan = (VK_RETURN, 0) if unidade == 10 else (VK_PACKET, unidade)
             for pressionar in (True, False):
-                self._dispositivo.enviar({"tipo": "tecla", "vk": VK_PACKET, "scan": int.from_bytes(unidades[i : i + 2], "little"), "estendida": False, "pressionar": pressionar})
+                self._dispositivo.enviar({"tipo": "tecla", "vk": vk, "scan": scan, "estendida": False, "pressionar": pressionar})
 
     def _acao_rolar(self, bloco, ex):
         for _ in range(bloco["cliques"]):

@@ -7,10 +7,14 @@ import os
 import re
 from contextlib import suppress
 from datetime import date
+from decimal import Decimal, localcontext
 from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
 
 from clicker_bot import agendamentos
+from clicker_bot.contas import motivo_da_conta, TAMANHO_DA_CONTA
+from clicker_bot.transcricao import PRAZO
+from clicker_bot.numeros import como_decimal, escrever_numero, EXATO, FORMATOS, ler_numero, LIMITE_COM_FORMATO, motivo_do_milhao
 
 
 CAMPOS = {
@@ -229,16 +233,27 @@ def ler_hora(texto):
         return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
 
 
+CASAS_PADRAO, MAX_CASAS = 2, 5
+
+
+def casas_de(v):
+    return v.get("casas", CASAS_PADRAO)
+
+
+def _double(casas):
+    return (
+        lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, casas) == n,
+        lambda n: f"{n:.{casas}f}".replace(".", ","),
+        f"números com até {casas} casas decimais, de até 1 bilhão",
+        lambda n: n,
+    )
+
+
 # tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim, valor salvo -> valor de trabalho).
 # Um tipo novo entra aqui.
 TIPOS_DE_VARIAVEL = {
-    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros, de até 1 bilhão", lambda n: n),
-    "double": (
-        lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, 2) == n,
-        lambda n: f"{n:.2f}".replace(".", ","),
-        "números com até 2 casas decimais, de até 1 bilhão",
-        lambda n: n,
-    ),
+    "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, lambda n: f"{n:f}" if type(n) is Decimal else str(n), "números inteiros, de até 1 bilhão", lambda n: n),
+    "double": _double(CASAS_PADRAO),
     "string": (lambda t: type(t) is str and len(t) <= 1000, str, "um texto de até 1000 caracteres", lambda t: t),
     "date": (lambda t: ler_data(t) is not None, lambda n: date.fromordinal(n).strftime("%d/%m/%y"), "datas no formato dd/mm/aa, como 31/01/26", ler_data),
     "time": (lambda t: ler_hora(t) is not None, lambda n: f"{n // 3600:02}:{n % 3600 // 60:02}:{n % 60:02}", "horas no formato hh:mm:ss, como 23:59:59", ler_hora),
@@ -263,6 +278,36 @@ OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "cont�
 OPERADORES_DA_STRING = ("=", "≠", "contém")
 
 
+NUMERICOS = ("int", "double")
+
+
+def formato_de(v):
+    return v.get("formato", "numero") if v["tipo"] in NUMERICOS else "numero"
+
+
+def _com_formato(v):
+    """A variável numérica fora do formato Número: o valor salvo é o texto, o de trabalho é Decimal, até 10³⁶."""
+    casas = casas_de(v) if v["tipo"] == "double" else None
+
+    def valido(x):
+        valor = ler_numero(x)
+        if valor is None or abs(valor) > LIMITE_COM_FORMATO:
+            return False
+        with localcontext(EXATO):
+            return valor == valor.quantize(Decimal(1).scaleb(-(casas or 0)))
+
+    formato = v.get("formato_atual", "numero") if v["formato"] == "auto" else v["formato"]  # o Auto repete o do valor que chegou
+    como = f"números com até {casas} casas decimais" if casas is not None else "números inteiros"
+    return valido, lambda n: escrever_numero(como_decimal(n), formato, casas), f"{como}, de até 10³⁶, como 1,5M ou 2 × 10^6", ler_numero
+
+
+def tipo_de(v):
+    """A linha de TIPOS_DE_VARIAVEL da variável: com as casas e o formato dela."""
+    if formato_de(v) != "numero":
+        return _com_formato(v)
+    return _double(casas_de(v)) if v["tipo"] == "double" else TIPOS_DE_VARIAVEL[v["tipo"]]
+
+
 def motivo_do_array(v, outras):
     """Por que o array `v` (lista ou junção) ou a variável que percorre um array não serve, olhando as `outras` variáveis (dicts) do fluxo, ou None."""
     nome, tipo, regra = v["nome"], v["tipo"], v["regra"]
@@ -271,16 +316,18 @@ def motivo_do_array(v, outras):
         itens = v["itens"]
         if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
             return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
-        if not all(TIPOS_DE_VARIAVEL[tipo][0](x) for x in itens):
-            return f"{nome}: use {TIPOS_DE_VARIAVEL[tipo][2]}."
+        if tipo in NUMERICOS and (milhao := next(filter(None, map(motivo_do_milhao, itens)), None)):
+            return f"{nome}: {milhao}" if formato_de(v) != "numero" else f"{nome}: use {tipo_de(v)[2]}."
+        if not all(tipo_de(v)[0](x) for x in itens):
+            return f"{nome}: use {tipo_de(v)[2]}."
         return
     nomes = v["arrays"] if regra == "juncao" else [v["array"]]
     if regra == "juncao" and (type(nomes) is not list or len(nomes) < 2):
         return f"{nome}: junte dois ou mais arrays."
     if regra == "percorrer" and v["ordem"] not in ORDENS:
         return "A variável não está no formato esperado."
-    pilha, vistos = [x for x in nomes if type(x) is str] if regra == "juncao" else [], set()
-    while pilha:  # juntar um array a si mesmo, direta ou indiretamente
+    pilha, vistos = [x for x in nomes if type(x) is str], set()
+    while pilha:  # os arrays de dentro, em qualquer profundidade; juntar um a si mesmo, direta ou indiretamente, não vale
         a = pilha.pop().casefold()
         if a == nome.casefold():
             return f"{nome}: não dá para juntar um array a si mesmo, nem por outro array."
@@ -294,6 +341,12 @@ def motivo_do_array(v, outras):
             return f"{nome}: {a} não é um array do fluxo."
         if o.get("tipo") != tipo:
             return f"{nome}: o array {a} é {o.get('tipo')}, e {nome} é {tipo}."
+        if casas_de(o) > casas_de(v):
+            return f"{nome}: o array {a} tem {casas_de(o)} casas decimais; dê pelo menos essas casas a {nome}."
+    if regra == "percorrer" and tipo in NUMERICOS and formato_de(v) == "numero":
+        listas = [itens for a in vistos if type(itens := por_nome.get(a, {}).get("itens")) is list]
+        if any(abs(ler_numero(x) or 0) > LIMITE_DE_VARIAVEL for itens in listas for x in itens):  # só o item em texto (outro formato) passa do limite
+            return f"{nome}: o array tem um número acima de 1 bilhão, o limite do formato Número; escolha outro formato para {nome}."
 
 
 def itens_do_array(v, por_nome):
@@ -306,7 +359,7 @@ def motivo_da_variavel(v, outras=()):
     if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
         return "A variável não está no formato esperado."
     unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
-    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel"}:
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel", "casas", "formato"}:
         return "A variável não está no formato esperado."
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
@@ -316,20 +369,33 @@ def motivo_da_variavel(v, outras=()):
     if nome.casefold() in {str(o["nome"] if isinstance(o, dict) and "nome" in o else o).casefold() for o in outras}:
         return f"Já existe uma variável chamada {nome}."
     tipo = v["tipo"]
+    if "casas" in v and (tipo != "double" or type(v["casas"]) is not int or not 0 <= v["casas"] <= MAX_CASAS):
+        return f"{nome}: só a double tem casas decimais, de 0 a {MAX_CASAS}."
+    if "formato" in v and (tipo not in NUMERICOS or v["formato"] not in FORMATOS):
+        return f"{nome}: só a variável numérica tem formato: Número, Letras, Notação científica ou Auto."
     if v["regra"] in ARRAYS + ("percorrer",):
         return motivo_do_array(v, outras)
-    valido, _, dizer, ler = TIPOS_DE_VARIAVEL[tipo]
+    valido, _, dizer, ler = tipo_de(v)
     if tipo == "string" and v["regra"] != "fixo":
         return f"{nome}: a variável String só tem a regra fixa."
     palavra = AGORA.get(tipo, ("",))[0]
     valores = {k: x for k, x in v.items() if k in CAMPOS_DE_VALOR and not (k == "limite" and x is None)}
+    if formato_de(v) != "numero" and (milhao := next(filter(None, map(motivo_do_milhao, valores.values())), None)):
+        return f"{nome}: {milhao}"
     if not all(valido(x) or x == palavra and k in ("valor", "inicial") for k, x in valores.items()):
         return f"{nome}: use {dizer}."
     if "unidade" in v and v["unidade"] not in UNIDADES:
         return f"{nome}: a unidade do passo é segundos, minutos ou horas."
     passo = v.get("passo", 1)
-    if tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in ("int", "double") and not valido(passo):
-        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão."
+    if "passo" not in v:
+        passo = 1
+    elif tipo in NUMERICOS and formato_de(v) != "numero":
+        passo = ler(passo) if valido(passo) else 0
+        if passo <= 0:
+            return f"{nome}: o passo precisa ser maior que zero; use {dizer}."
+    elif tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in NUMERICOS and not valido(passo):
+        casas = f", com até {casas_de(v)} casas decimais" if tipo == "double" else ""
+        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão{casas}."
     if passo <= 0:
         return f"{nome}: o passo precisa ser maior que zero."
     c = {k: ler(x) for k, x in valores.items() if x != palavra}  # com "hoje" ou "agora" não há como comparar antes de executar
@@ -347,7 +413,7 @@ def motivo_das_variaveis(variaveis):
             return motivo
 
 
-VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel"}  # o que um valor próprio nunca muda
+VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel", "casas", "formato"}  # o que um valor próprio nunca muda
 
 
 def motivo_dos_valores(valores, variaveis):
@@ -540,6 +606,10 @@ def usos_de_variaveis(blocos):
             yield from ((aqui, b, nome, "Nome do print") for nome in USO_DE_VARIAVEL.findall(b.get("nome", "")))
         elif b["tipo"] == "proximo":
             yield aqui, b, b["variavel"], "Próximo valor"
+        elif b["tipo"] == "calcular":
+            yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b["conta"]), b["variavel"]] if nome)
+        elif b["tipo"] == "transcrever":
+            yield aqui, b, b["variavel"], "Transcrever"
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel":
                 rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
@@ -554,12 +624,28 @@ def motivo_da_comparacao(c, por_nome):
     tipo, grupo = v["tipo"], lambda t: "numero" if t in ("int", "double") else t  # noqa: E731
     if "outra" in c:
         igual = grupo(outra["tipo"]) == grupo(tipo)
+    elif grupo(tipo) == "numero" and formato_de(v) != "numero":
+        if milhao := motivo_do_milhao(c["valor"]):
+            return f"{v['nome']}: {milhao}"
+        valor = como_decimal(c["valor"]) if type(c["valor"]) in (str, int, float) else None
+        igual = valor is not None and abs(valor) <= LIMITE_COM_FORMATO
     else:
         igual = numero_entre(c["valor"], -LIMITE_DE_VARIAVEL, LIMITE_DE_VARIAVEL) if grupo(tipo) == "numero" else TIPOS_DE_VARIAVEL[tipo][0](c["valor"])
     if not igual:
         return f"{v['nome']}: compare com um valor ou uma variável do mesmo tipo ({tipo}); {TIPOS_DE_VARIAVEL[tipo][2]}."
     if c["operador"] not in OPERADORES_DA_STRING if tipo == "string" else c["operador"] == "contém":
         return f"{v['nome']}: o operador {c['operador']} não serve para {tipo}."
+
+
+def motivo_do_calculo(bloco, por_nome):
+    """Por que o Calcular não pode usar ou receber as variáveis que escolheu, ou None (a que não existe é dita à parte)."""
+    destino = por_nome.get(str(bloco["variavel"]).casefold())
+    if destino and (destino["regra"] != "fixo" or destino["tipo"] not in NUMERICOS):
+        return f"Calcular: só uma variável numérica de regra fixa recebe o resultado, e {destino['nome']} não é."
+    for nome in USO_DE_VARIAVEL.findall(bloco["conta"]):
+        v = por_nome.get(nome.casefold())
+        if v and v["tipo"] not in NUMERICOS:
+            return f"Calcular: {v['nome']} não é numérica."
 
 
 def recusa_dos_usos(blocos, variaveis):
@@ -572,6 +658,10 @@ def recusa_dos_usos(blocos, variaveis):
             return {"motivo": f"A variável {nome} é um array: ele não muda nem tem próximo valor. Só outra variável do mesmo tipo pode percorrê-lo.", "caminho": caminho}
         if b["tipo"] == "proximo" and por_nome[nome.casefold()]["regra"] == "fixo":
             return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
+        if b["tipo"] == "calcular" and (motivo := motivo_do_calculo(b, por_nome)):
+            return {"motivo": motivo, "caminho": caminho}
+        if b["tipo"] == "transcrever" and ((v := por_nome[nome.casefold()])["regra"] != "fixo" or v["tipo"] != "string"):
+            return {"motivo": f"Transcrever: só uma variável de texto de regra fixa recebe o que foi lido, e {v['nome']} não é.", "caminho": caminho}
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
                 return {"motivo": motivo, "caminho": caminho}
@@ -582,7 +672,7 @@ def onde_na_fila(caminho):
 
 
 def trocar_variavel(blocos, nome, novo):
-    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nos "Próximo valor" e nas condições."""
+    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever e nas condições."""
     mesmo = lambda outro: type(outro) is str and outro.casefold() == nome.casefold()  # noqa: E731
     troca = lambda texto: USO_DE_VARIAVEL.sub(lambda m: f"{{{novo}}}" if mesmo(m[1]) else m[0], texto)  # noqa: E731
 
@@ -591,8 +681,10 @@ def trocar_variavel(blocos, nome, novo):
             b = b | {"texto": troca(b["texto"])}
         elif b["tipo"] == "print" and "nome" in b:
             b = b | {"nome": troca(b["nome"])}
-        elif b["tipo"] == "proximo" and mesmo(b["variavel"]):
+        elif b["tipo"] in ("proximo", "transcrever") and mesmo(b["variavel"]):
             b = b | {"variavel": novo}
+        elif b["tipo"] == "calcular":
+            b = b | {"conta": troca(b["conta"]), "variavel": novo if mesmo(b["variavel"]) else b["variavel"]}
         if "condicoes" in b:
             b = b | {"condicoes": [c | {k: novo for k in ("variavel", "outra") if mesmo(c.get(k))} if c["tipo"] == "variavel" else c for c in b["condicoes"]]}
         return b
@@ -618,6 +710,14 @@ ACOES = {
         "O nome do print tem de 1 a 100 caracteres e não pode ter \\ / : * ? \" < > | nem terminar em ponto ou espaço; o do print temporário, de 1 a 40 caracteres.",
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
+    "calcular": (
+        lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and r["variavel"] != "" and motivo_da_conta(r["conta"]) is None,
+        f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
+    ),
+    "transcrever": (
+        lambda r: transcrever_valido(r),  # definida adiante, junto do "Clicar em"
+        "Transcrever: escolha a variável de texto que recebe o que for lido, marque a área ou escolha o print temporário, se for usar um, e dê um prazo de 1 a 30 minutos.",
+    ),
     "fluxo": (
         lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos", "imagens"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")
         and all(valores_validos(r[k]) for k in ("valores", "lacos", "imagens") if k in r),
@@ -673,6 +773,25 @@ def clicar_em_valido(r):
         and (r["modo"] == "imagem" and resto.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"} and imagem_valida(resto)
              or r["modo"] == "texto" and texto_valido(resto))
     )
+
+
+def transcrever_valido(r):
+    """Os campos de "Transcrever": a variável, o prazo e o que ler: a tela inteira, uma área marcada nela ou um print temporário, inteiro ou só uma área dele."""
+    area, onde = {"x", "y", "largura", "altura"}, r.get("onde")
+    na_area = onde == "area" or onde == "print" and "x" in r
+    return (
+        onde in ("tela", "area", "print")
+        and r.keys() == {"onde", "variavel", "prazo"} | (area if na_area else set()) | ({"temporario"} if onde == "print" else set())
+        and type(r["variavel"]) is str and numero_entre(r["prazo"], *PRAZO)
+        and (onde != "print" or nome_temporario_valido(r["temporario"]))
+        and (not na_area or all(coordenada(r[k]) for k in area) and r["largura"] > 0 and r["altura"] > 0)
+    )
+
+
+def o_que_transcreve(b):
+    """O que o Transcrever lê, por extenso, para o histórico."""
+    area = f"área em {b['x']}, {b['y']}" if "x" in b else ""
+    return {"tela": "a tela inteira", "area": f"a {area}"}.get(b["onde"]) or f"o print temporário {b['temporario']}{area and ', ' + area}"
 
 
 def texto_valido(r):
@@ -834,25 +953,25 @@ def gravacoes_de(blocos):
 
 
 def marcada_na_tela(condicao):
-    """A condição (ou o "Clicar em") olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
+    """A condição (ou o "Clicar em" ou o Transcrever) olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto (também a de um print temporário)."""
     return (condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] in ("texto", "clicar_em") and condicao.get("onde") == "area"
-            or condicao["tipo"] == "clicar_em" and condicao["modo"] == "imagem")
+            or condicao["tipo"] == "clicar_em" and condicao["modo"] == "imagem" or condicao["tipo"] == "transcrever" and "x" in condicao)
 
 
 def com_ponto_de(blocos):
     """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
     yield from blocos_de(blocos, "clique")
-    yield from filter(marcada_na_tela, blocos_de(blocos, "clicar_em"))
+    yield from filter(marcada_na_tela, blocos_de(blocos, "clicar_em", "transcrever"))
     for d in blocos_de(blocos, *COM_CONDICOES):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
 def recusa_dos_temporarios(blocos):
-    """A condição que compara com um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} da primeira, ou None."""
+    """A condição ou o Transcrever que usa um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} do primeiro, ou None."""
     tirados = {b["temporario"] for b in blocos_de(blocos, "print") if "temporario" in b}
     for caminho, b in com_caminhos(blocos):
-        for c in b.get("condicoes", ()):
-            if c["tipo"] == "imagem" and c.get("temporario", "") not in tirados | {""}:
+        for c in (b,) if b["tipo"] == "transcrever" else b.get("condicoes", ()):
+            if c["tipo"] in ("imagem", "transcrever") and c.get("temporario", "") not in tirados | {""}:
                 return {"motivo": f'Nenhuma ação "Print temporário" do fluxo tira o print temporário {c["temporario"]}.', "caminho": caminho}
     return None
 
@@ -922,7 +1041,7 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
             return b | {"dados": lidas[b["nome"]]}
         if b["tipo"] == "clique" or b["tipo"] == "print" and "temporario" in b and resolucao:
             return b | {"resolucao": resolucao}
-        if b["tipo"] == "clicar_em":
+        if b["tipo"] in ("clicar_em", "transcrever"):
             return ponto(b)
         return b | {"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else b
 

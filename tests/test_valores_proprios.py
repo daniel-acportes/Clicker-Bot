@@ -209,3 +209,22 @@ def test_fluxos_antigos_sem_os_campos_novos_abrem_e_rodam_igual(app, dispositivo
     executar(app, dispositivo)
     esperar_fim()
     assert digitado(dispositivo) == "5"
+
+
+def test_o_valor_proprio_aceita_as_casas_da_variavel_e_some_se_elas_diminuem(app, tmp_path):
+    v = editavel(fixa("n", 0.5, "double") | {"casas": 4})
+    dentro(app, v)
+    assert salvar(app, "A", [com_valores("B", n={"valor": 0.1234})]) is None
+    assert app.salvar_fluxo("B", [texto("{n}")], "B", None, None, [v | {"casas": 1}]) is None
+    assert lido(tmp_path, "A")["blocos"] == [{"tipo": "fluxo", "nome": "B"}]
+
+
+def test_o_valor_proprio_nao_muda_as_casas(app):
+    dentro(app, editavel(fixa("n", 0.5, "double")))
+    assert salvar(app, "A", [com_valores("B", n={"casas": 4})]) is not None
+
+
+def test_o_ajuste_rapido_usa_as_casas_da_variavel(app, tmp_path):
+    dentro(app, editavel(fixa("n", 0.5, "double") | {"casas": 5}))
+    assert app.salvar_ajuste("B", {"n": {"valor": 0.00002}}, {}) is None
+    assert "5 casas" in app.salvar_ajuste("B", {"n": {"valor": 0.000002}}, {})

@@ -117,7 +117,7 @@ def abrir(j=None):
 
 def mostrar(evento, dados):
     escondida = not user32.IsWindowVisible(alca())
-    if evento in ("atalho", "atualizacao", "tema", "fluxos"):  # só a página precisa saber: sem som e sem mexer na janela
+    if evento in ("atalho", "atualizacao", "tema", "fluxos", "modelos", "abrir_ia"):  # só a página precisa saber: sem som e sem mexer na janela
         pass
     elif evento == "inicio":
         if not escondida:
@@ -230,7 +230,7 @@ def gerir_editor(acao):
 
 
 def gerir_principal(acao):
-    """O pedido do App à janela principal quando o ajuste rápido marca na tela: sair da frente do print e voltar."""
+    """O pedido do App à janela principal sair da frente do print, quando o ajuste rápido marca na tela, e voltar ou vir para a frente."""
     if acao == "esconder":
         janela.hide()
         time.sleep(0.4)  # a janela precisa ter saído da tela quando o App tirar o print

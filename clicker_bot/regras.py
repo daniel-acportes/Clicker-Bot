@@ -11,7 +11,7 @@ from decimal import Decimal, localcontext
 from operator import contains, eq, ge, gt, le, lt, ne
 from pathlib import Path
 
-from clicker_bot import agendamentos
+from clicker_bot import agendamentos, ai
 from clicker_bot.contas import motivo_da_conta, TAMANHO_DA_CONTA
 from clicker_bot.transcricao import PRAZO
 from clicker_bot.numeros import como_decimal, escrever_numero, EXATO, FORMATOS, ler_numero, LIMITE_COM_FORMATO, motivo_do_milhao
@@ -47,8 +47,8 @@ MAX_PARTICAO = 40
 CLIQUES = ("left", "right", "middle")  # os botões que a ação de clique aceita
 VERSAO_DO_FLUXO = 2  # o `versao` do arquivo do fluxo; sem ele, é o formato antigo (uma lista de gravações)
 COM_CONDICOES = ("decisao", "repetir_ate")  # os blocos que decidem por condições
-ESTRUTURAS = (*COM_CONDICOES, "repetir", "fluxo")  # os blocos que decidem, repetem ou entram em outro fluxo: com eles o fluxo não grava ponto de parada
-FILAS = ("entao", "senao", "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e o corpo do laço
+ESTRUTURAS = (*COM_CONDICOES, "ai", "repetir", "fluxo")  # os blocos que decidem, repetem ou entram em outro fluxo: com eles o fluxo não grava ponto de parada
+FILAS = ("entao", "senao", *ai.RAMOS, "blocos")  # onde um bloco guarda as filas de dentro: os ramos da decisão e do AI e o corpo do laço
 VERSAO_DA_EXPORTACAO = 1  # o `versao` do exportacao.json; a importação recusa outra
 EXTENSAO = ".clicker"
 FILTRO = "Exportação do Clicker Bot (*.clicker)"  # sem hífen: o pywebview só aceita letras e espaços aqui
@@ -613,6 +613,8 @@ def usos_de_variaveis(blocos):
             yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b["conta"]), b["variavel"]] if nome)
         elif b["tipo"] == "transcrever":
             yield aqui, b, b["variavel"], "Transcrever"
+        elif b["tipo"] == "ai":
+            yield from ((aqui, b, nome, "AI") for nome in [b["ler"], *(r["variavel"] for r in b["resposta"])] if nome)
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel":
                 rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
@@ -651,6 +653,17 @@ def motivo_do_calculo(bloco, por_nome):
             return f"Calcular: {v['nome']} não é numérica."
 
 
+def motivo_das_variaveis_da_ai(bloco, por_nome):
+    """Por que o bloco AI não pode ler ou preencher as variáveis que escolheu, ou None (a que não existe e os arrays são ditos à parte)."""
+    lida = por_nome.get(bloco["ler"].casefold())
+    if lida and lida["tipo"] != "string":
+        return f"AI: ela só lê uma variável de texto, e {lida['nome']} não é."
+    for r in bloco["resposta"]:
+        v = por_nome.get(r["variavel"].casefold())
+        if v and v["regra"] not in ARRAYS and (v["regra"] != "fixo" or v["tipo"] != "string"):
+            return f"AI: só uma variável de texto de regra fixa recebe a resposta, e {v['nome']} não é."
+
+
 def recusa_dos_usos(blocos, variaveis):
     """Os usos de variável que não batem com as `variaveis` do fluxo: {"motivo", "caminho"} do primeiro, ou None."""
     por_nome = {v["nome"].casefold(): v for v in variaveis}
@@ -666,17 +679,19 @@ def recusa_dos_usos(blocos, variaveis):
             return {"motivo": motivo, "caminho": caminho}
         if b["tipo"] == "transcrever" and ((v := por_nome[nome.casefold()])["regra"] != "fixo" or v["tipo"] != "string"):
             return {"motivo": f"Transcrever: só uma variável de texto de regra fixa recebe o que foi lido, e {v['nome']} não é.", "caminho": caminho}
+        if b["tipo"] == "ai" and (motivo := motivo_das_variaveis_da_ai(b, por_nome)):
+            return {"motivo": motivo, "caminho": caminho}
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
                 return {"motivo": motivo, "caminho": caminho}
 
 
 def onde_na_fila(caminho):
-    return " › ".join({"entao": "ENTÃO", "senao": "SENÃO", "blocos": "dentro"}.get(p, str(p + 1) if type(p) is int else p) for p in caminho)
+    return " › ".join({"entao": "ENTÃO", "senao": "SENÃO", "respondeu": "RESPONDEU", "duvida": "EM DÚVIDA", "blocos": "dentro"}.get(p, str(p + 1) if type(p) is int else p) for p in caminho)
 
 
 def trocar_variavel(blocos, nome, novo):
-    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos (também os do "Clicar em"), no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever e nas condições."""
+    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos (também os do "Clicar em"), no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever, nos AI e nas condições."""
     mesmo = lambda outro: type(outro) is str and outro.casefold() == nome.casefold()  # noqa: E731
     troca = lambda texto: USO_DE_VARIAVEL.sub(lambda m: f"{{{novo}}}" if mesmo(m[1]) else m[0], texto)  # noqa: E731
 
@@ -689,6 +704,8 @@ def trocar_variavel(blocos, nome, novo):
             b = b | {"variavel": novo}
         elif b["tipo"] == "calcular":
             b = b | {"conta": troca(b["conta"]), "variavel": novo if mesmo(b["variavel"]) else b["variavel"]}
+        elif b["tipo"] == "ai":
+            b = b | {"ler": novo if mesmo(b["ler"]) else b["ler"], "resposta": [r | {"variavel": novo} if mesmo(r["variavel"]) else r for r in b["resposta"]]}
         if "condicoes" in b:
             b = b | {"condicoes": [c | {k: novo for k in ("variavel", "outra") if mesmo(c.get(k))} if c["tipo"] == "variavel" else c for c in b["condicoes"]]}
         return b
@@ -928,6 +945,8 @@ def bloco_valido(bloco):
             and motivo_da_decisao(bloco) is None
             and all(fila_valida(bloco[f]) for f in ("entao", "senao"))
         )
+    if bloco.get("tipo") == "ai":
+        return ai.forma_valida(bloco) and ai.motivo_da_ai(bloco) is None and all(fila_valida(bloco[f]) for f in ai.RAMOS)
     if bloco.get("tipo") == "repetir":
         return resto.keys() == {"vezes", "blocos"} and vezes_validas(bloco["vezes"]) and fila_valida(bloco["blocos"])
     if bloco.get("tipo") == "repetir_ate":

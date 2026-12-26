@@ -5,6 +5,7 @@ import json
 import pytest
 
 import clicker_bot.app as clicker_bot_app
+from clicker_bot.regras import FILAS
 from conftest import salvar
 from test_decisao import decisao, texto
 from test_lacos import repetir
@@ -36,7 +37,7 @@ def valores_de_A(tmp_path):
         for b in blocos:
             if b["tipo"] == "fluxo":
                 yield b.get("valores")
-            for f in ("entao", "senao", "blocos"):
+            for f in FILAS:
                 yield from pegar(b.get(f, ()))
 
     return list(pegar(lido(tmp_path, "A")["blocos"]))

@@ -1,7 +1,9 @@
 """O editor e o App aceitam os mesmos valores. Os limites dos campos do editor (no HTML e em LIMITES) e a regra de "o fluxo tem
 pontos marcados" (temPontos) são conferidos contra as regras do Python: quem mudar um lado fica sabendo do outro por aqui."""
 
+from clicker_bot import ai
 from clicker_bot.regras import bloco_valido, limite_valido, motivo_da_variavel, tem_pontos, vezes_validas
+from test_ai import bloco_ai
 from test_tela_editor import pronto
 
 GRAVACAO = {"tipo": "gravacao", "nome": "g", "velocidade": 1, "ciclos": 1}
@@ -17,6 +19,7 @@ NUMEROS = {
     "cliques": lambda n: {"tipo": "rolar", "direcao": "cima", "cliques": n},
     "vezes": lambda n: {"tipo": "repetir", "vezes": n, "blocos": []},
     "prazo-clicar": lambda n: CLICAR_EM_TEXTO | {"prazo": n},
+    "prazo-ai": lambda n: bloco_ai(prazo=n * 60),
     "semelhanca-clicar": lambda n: CLICAR_EM_IMAGEM | {"semelhanca": n},
 }
 # campo de texto do editor -> o bloco com o texto dele
@@ -88,3 +91,10 @@ def test_ter_pontos_marcados_e_a_mesma_regra_nos_dois_lados(abrir_editor):
     assert {tem_pontos(blocos) for blocos in AMOSTRAS} == {True, False}
     for blocos in AMOSTRAS:
         assert pagina.evaluate("blocos => { estado.blocos = blocos; return temPontos(); }", blocos) is tem_pontos(blocos), blocos
+
+
+def test_os_limites_do_ai_sao_os_do_app(abrir_editor, modelo):
+    pagina = pronto(abrir_editor())
+    pagina.evaluate("() => adicionar(novaAi(), { abrirPainel: true })")
+    n = int(pagina.locator("#respostas-ai input").get_attribute("maxlength"))
+    assert (n, pagina.evaluate("MAX_RESPOSTAS")) == (ai.MAX_DESCRICAO, ai.MAX_RESPOSTAS)

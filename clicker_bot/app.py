@@ -12,7 +12,7 @@ from secrets import token_hex
 from threading import Event, RLock, Thread
 from urllib.request import urlopen
 
-from clicker_bot import VERSAO, agendamentos, atualizacao, historico, modelos
+from clicker_bot import VERSAO, agendamentos, ai, atualizacao, historico, modelos
 from clicker_bot.contas import motivo_da_conta
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.execucao import Execucao
@@ -229,7 +229,7 @@ class App:
         return self._historico.fotos(id)
 
     def linhas_da_execucao(self, id):
-        """As linhas da execução, na ordem: {tempo, texto, resultado, ramo} (decisões: ramo "entao" ou "senao"; saídas e limites de laço: resultado e ramo None)."""
+        """As linhas da execução, na ordem: {tempo, texto, resultado, ramo} (decisões: ramo "entao" ou "senao"; AI: "respondeu" ou "duvida"; saídas e limites de laço: resultado e ramo None)."""
         return self._historico.linhas(id)
 
     def foto(self, id, arquivo):
@@ -463,10 +463,12 @@ class App:
         """Começa a executar o que `_preparar` devolveu. `agendado`: o texto que identifica o agendamento, se for um.
         `ponto`: o arquivo do ponto de parada, só quando um fluxo é executado à mão; `comeco`: (gravação, repetição) de onde ele começa. `variaveis`: as do fluxo."""
         self._registro = self._historico.comecar(self._dispositivo, "fluxo" if em_fluxo else "gravacao", nome, bool(agendado), self._fotos)
+        em_uso = self._modelo_em_uso()
         execucao = Execucao(
             self._dispositivo, self._terminou, self._registro, em_fluxo, nome, lambda: self._pausa, self._abrir,
             fluxos=self._fluxos, pontos=self._pontos, temporarios=self._temporarios, documentos=self._documentos,
             motor=self._motor, transcritor=self._modelos.arquivos(modelos.TRANSCRITOR),
+            ai=em_uso and (self._modelos.arquivos(em_uso), modelos.raciocinio(em_uso)),
         )
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")
@@ -533,6 +535,8 @@ class App:
             return None, rotulo + "Uma imagem de referência do fluxo não existe mais. Tire o print de novo no editor."
         if next(blocos_de(fluxo["blocos"], "transcrever"), None) and not self._modelos.pronto(modelos.TRANSCRITOR):
             return None, rotulo + "O transcritor ainda não foi baixado. Baixe-o na aba Inteligência artificial."
+        if next(blocos_de(fluxo["blocos"], "ai"), None) and not self._modelo_em_uso():
+            return None, rotulo + "Nenhum modelo do bloco AI foi baixado. Baixe um na aba Inteligência artificial."
         for dentro in usos_de_fluxos(fluxo["blocos"]):
             if dentro.casefold() in (n.casefold() for n in pilha):
                 return None, rotulo + f"Um fluxo não pode conter a si mesmo: {' › '.join([*pilha, dentro])}."
@@ -1098,6 +1102,15 @@ class App:
                 if any(not self._referencia(r) for r in referencias_de([bloco])):
                     return {"motivo": "A imagem de referência não existe mais. Tire o print de novo.", "caminho": aqui}
                 for ramo in ("entao", "senao"):
+                    if recusa := self._recusar_blocos(bloco[ramo], [*aqui, ramo]):
+                        return recusa
+                continue
+            if isinstance(bloco, dict) and bloco.get("tipo") == "ai":
+                if not ai.forma_valida(bloco):
+                    return "Um dos blocos do fluxo não está no formato esperado."
+                if motivo := ai.motivo_da_ai(bloco):
+                    return {"motivo": motivo, "caminho": aqui}
+                for ramo in ai.RAMOS:
                     if recusa := self._recusar_blocos(bloco[ramo], [*aqui, ramo]):
                         return recusa
                 continue

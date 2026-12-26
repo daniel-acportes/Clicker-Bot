@@ -135,7 +135,7 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
   border: 0; border-radius: 999px; background: transparent; box-shadow: none; cursor: pointer;
 }
 .painel input[type="range"]:focus-visible { box-shadow: none; }
-.painel label.rotulo-campo, .painel [data-tipo="transcrever"] .rotulo-campo, .painel .linha label {
+.painel label.rotulo-campo, .painel :is([data-tipo="transcrever"], [data-tipo="ai"]) .rotulo-campo, .painel .linha label {
   display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--terciary-color);
 }
 .campo-ciclos { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -360,7 +360,7 @@ body[data-painel] #torre { right: 392px; }
 #form-variavel label.rotulo-campo { margin-bottom: 0; }
 #form-variavel .campo { margin-top: 6px; }
 #form-variavel select.campo { appearance: auto; }
-#form-variavel textarea.campo { height: auto; padding: 10px 16px; resize: vertical; }
+#form-variavel textarea.campo, #contexto-ai { height: auto; padding: 10px 16px; resize: vertical; }
 #form-variavel select.campo option { background: var(--option-bg-color); color: var(--text-color); }
 .valores-proprios { display: grid; gap: 12px; margin-top: 12px; }
 .valor-proprio { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-soft); border-radius: 16px; background: rgba(var(--ink-rgb), .04); }

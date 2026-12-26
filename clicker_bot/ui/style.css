@@ -986,7 +986,7 @@ dialog footer .excluir-agendamento {
 }
 .linhas-execucao li { display: flex; align-items: baseline; gap: 10px; padding-left: calc(var(--recuo, 0) * 24px); }
 .linhas-execucao .icone { align-self: center; font-size: 18px; color: var(--primary-color); }
-.linhas-execucao [data-ramo="senao"] .icone { color: var(--terciary-color); }
+.linhas-execucao :is([data-ramo="senao"], [data-ramo="duvida"]) .icone { color: var(--terciary-color); }
 .tempo-linha { flex: none; min-width: 3.2em; color: var(--terciary-color); font-variant-numeric: tabular-nums; }
 .texto-linha { min-width: 0; overflow-wrap: anywhere; }
 .palco { flex: 1 1 0; min-height: 0; display: grid; place-items: center; container-type: size; }

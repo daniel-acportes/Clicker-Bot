@@ -77,6 +77,9 @@ EDITOR = {
     "editor-transcrever": "Fechamento do dia",
     "editor-transcrever-print": "Fechamento do dia",
     "editor-sem-transcritor": "Fechamento do dia",
+    "editor-ai": "Fechamento do dia",
+    "editor-ai-novo": "Fechamento do dia",
+    "editor-sem-modelo": "Fechamento do dia",
     "editor-calcular": "Fechamento do dia",
     "editor-clicar-em": None,
     "editor-clicar-em-texto": None,
@@ -141,6 +144,13 @@ COM_TRANSCREVER_PRINT = lambda pagina: pagina.evaluate(  # noqa: E731
       estado.blocos.push(comId({ tipo: "print", temporario: "questão" }), comId({ tipo: "transcrever", onde: "print", temporario: "questão", x: 100, y: 200, largura: 400, altura: 300, variavel: "enunciado", prazo: 300 }));
       estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
 )
+COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.variaveis = ["lido", "loja", "total"].map((nome) => ({ nome, tipo: "string", regra: "fixo", valor: "" }));
+      estado.blocos = [comId({ tipo: "ai", modo: "livre", ler: "lido", contexto: "O texto é um recibo de compra. Ache o nome da loja e o valor total pago.",
+        resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300,
+        respondeu: [comId({ tipo: "texto", texto: "{loja}: {total}" })], duvida: [] })]; desenhar(); centralizar({ animar: false }); }"""
+)
+AI_NOVO = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="AI", exact=True).click())  # noqa: E731
 COM_CALCULAR = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = [{ nome: "preço", tipo: "double", regra: "fixo", valor: 2.5 }, { nome: "total", tipo: "double", regra: "fixo", valor: 0 }];
       estado.blocos.push(comId({ tipo: "calcular", conta: "({preço}+1)×2²", variavel: "total" })); desenhar(); centralizar({ animar: false }); }"""
@@ -252,6 +262,9 @@ EDITOR_TELAS = {
     "editor-transcrever": [COM_TRANSCREVER, card("Transcrever")],
     "editor-transcrever-print": [COM_TRANSCREVER_PRINT, card("Transcrever")],
     "editor-sem-transcritor": [MAIS, ACOES_DA_TORRE, lambda pagina: pagina.get_by_role("button", name="Adicionar Transcrever").click(), lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
+    "editor-ai": [COM_AI, card("AI")],
+    "editor-ai-novo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor .cancelar").click()],
+    "editor-sem-modelo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-calcular": [COM_CALCULAR, card("Calcular")],
     "editor-torre-fluxos": [MAIS, FLUXOS_DA_TORRE],
     "editor-fluxo": [COM_FLUXO, card("Fechamento do dia")],
@@ -465,7 +478,9 @@ def historiar(criar_execucao, jpegs, navegador):
     criar_execucao("2026-12-04_07-30-00-000", nome="Fechamento do dia", tipo="fluxo", inicio="2026-12-04T07:30:00", duracao=4.0, fotos=fotos,
                    linhas=[{"tempo": 0.4, "texto": "Decisão: chrome.exe aberto → verdadeiro, seguiu pelo ENTÃO", "resultado": True, "ramo": "entao"},
                            {"tempo": 2.1, "texto": "Decisão: texto \"Salvo\" na tela → falso, seguiu pelo SENÃO", "resultado": False, "ramo": "senao"},
-                           {"tempo": 3.6, "texto": "Repetir até: saiu depois de 3 voltas", "resultado": None, "ramo": None}])
+                           {"tempo": 3.6, "texto": "Repetir até: saiu depois de 3 voltas", "resultado": None, "ramo": None},
+                           {"tempo": 3.8, "texto": "AI: loja = “Padaria Sol” → RESPONDEU. Motivo: o nome está no topo do recibo.", "resultado": None, "ramo": "respondeu"},
+                           {"tempo": 3.9, "texto": "AI: faltam dados no texto → EM DÚVIDA. Motivo: a data não aparece.", "resultado": None, "ramo": "duvida"}])
     criar_execucao("2026-12-04_06-00-00-000", nome="Abrir planilha", inicio="2026-12-04T06:00:00", duracao=72.0, agendado=True, fotos=fotos[:2])
     criar_execucao("2026-12-03_18-00-00-000", nome="Relatório", inicio="2026-12-03T18:00:00", duracao=3.0, resultado="erro", motivo="Não foi possível mover o mouse.")
     criar_execucao("2026-12-03_09-00-00-000", nome="Baixar notas", inicio="2026-12-03T09:00:00", duracao=None, resultado="interrompida", motivo="O app foi fechado durante a execução.")

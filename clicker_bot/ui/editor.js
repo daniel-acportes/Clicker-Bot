@@ -5,8 +5,9 @@ const botaoMais = $("#novo-bloco"), torre = $("#torre"), menu = $("#menu"), pain
 const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
-const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", transcrever: "document_scanner", calcular: "calculate", proximo: "skip_next", fluxo: "account_tree" };
+const FILAS = ["entao", "senao", "respondeu", "duvida", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e do AI e o corpo do laço
+const RAMOS = { decisao: [["entao", "ENTÃO"], ["senao", "SENÃO"]], ai: [["respondeu", "RESPONDEU"], ["duvida", "EM DÚVIDA"]] }; // os blocos com ramos
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", ai: "neurology", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", transcrever: "document_scanner", calcular: "calculate", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -282,7 +283,7 @@ const CONDICOES = {
     },
   },
 };
-const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
+const tituloDe = (b) => (b.tipo === "gravacao" || b.tipo === "fluxo" ? b.nome : b.tipo === "decisao" ? "Decisão" : b.tipo === "ai" ? "AI" : b.tipo === "proximo" ? "Próximo valor" : TITULO_DO_LACO[b.tipo] ?? ACOES[b.tipo].titulo);
 // os números dos laços: "Repetir" (vezes) e o limite do "Repetir até"; test_tela_editor_contrato.py os confere com o App
 const LIMITES = { vezes: { rotulo: "Vezes", max: 999 }, voltas: { rotulo: "Voltas", max: 99999, unidade: ["volta", "voltas"] }, segundos: { rotulo: "Segundos", max: 86400, unidade: ["segundo", "segundos"] } };
 // o número está entre o min e o max do campo? Os campos guardam os limites que o App aceita, conferidos por test_tela_editor_contrato.py
@@ -293,7 +294,7 @@ let estado = { original: null, icone: "account_tree", blocos: [], resolucao: nul
 let nenhumaAlteracao = ""; // serializar() de quando o editor abriu ou salvou
 let selecionado = null; // id do bloco
 let selecao = new Set(); // a Seleção de vários blocos (a caixa do botão direito); com ela, `selecionado` é null e o painel fica fechado
-let ramoSelecionado = null; // { id da decisão, ramo ("entao" ou "senao") }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
+let ramoSelecionado = null; // { id do bloco, ramo (uma das FILAS) }: o "+" põe o bloco dentro dele; nunca junto com `selecionado`
 let abertos = []; // os executáveis abertos agora, para a condição "app aberto"
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
@@ -347,6 +348,7 @@ const RESUMOS = {
     const area = x === undefined ? "" : `rea em ${x}, ${y}`;
     return `${onde === "tela" ? "Tela inteira" : onde === "area" ? `Á${area}` : `Print '${temporario}'${area && `, á${area}`}`} → ${variavel ?? "?"}`;
   },
+  ai: ({ ler, resposta }) => (ler ? `${ler} → ${resposta.map((r) => r.variavel ?? "?").join(", ")}` : "Escolha o texto a ler"),
   calcular: ({ conta, variavel }) => (conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
   fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
@@ -418,8 +420,8 @@ function partesDa(lista, caminho, novos) {
     if (i) partes.push(criarSeta());
     const li = criarCartao(b);
     if (novos.includes(b.id)) li.classList.add("novo");
-    if (b.tipo === "decisao") {
-      li.classList.add("decisao");
+    if (RAMOS[b.tipo]) {
+      li.classList.add("decisao"); // o desenho dos ramos é o mesmo no AI
       li.append(criarRamos(b, [...caminho, i], novos));
     } else if (ehLaco(b)) {
       li.classList.add("laco");
@@ -430,11 +432,11 @@ function partesDa(lista, caminho, novos) {
   return partes;
 }
 
-/** Os ramos ENTÃO e SENÃO lado a lado, que se juntam embaixo (as linhas são do CSS). Um ramo vazio mostra a área "solte um bloco aqui". */
+/** Os dois ramos lado a lado, que se juntam embaixo (as linhas são do CSS). Um ramo vazio mostra a área "solte um bloco aqui". */
 function criarRamos(b, caminho, novos) {
   const ramos = document.createElement("div");
   ramos.className = "ramos";
-  for (const [nome, rotulo] of [["entao", "ENTÃO"], ["senao", "SENÃO"]]) {
+  for (const [nome, rotulo] of RAMOS[b.tipo]) {
     const secao = document.createElement("section");
     secao.className = "ramo";
     secao.dataset.id = b.id;
@@ -584,7 +586,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   marcarPaineis();
   if (!b) return;
   painel.querySelector(".alvo-titulo").textContent = tituloDe(b);
-  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo" }[b.tipo] ?? "Ação";
+  painel.querySelector(".tipo").textContent = { gravacao: "Gravação", decisao: "Decisão", repetir: "Laço", repetir_ate: "Laço", fluxo: "Fluxo", ai: "Livre" }[b.tipo] ?? "Ação";
   for (const parte of painel.querySelectorAll("[data-tipo]")) parte.hidden = !parte.dataset.tipo.split(" ").includes(b.tipo);
   if (b.tipo === "gravacao") {
     $("#velocidade").value = b.velocidade;
@@ -606,6 +608,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   if (b.tipo === "fluxo") mostrarValoresProprios(b);
   if (b.tipo === "calcular") mostrarCalcular(b);
   if (b.tipo === "transcrever") mostrarTranscrever(b);
+  if (b.tipo === "ai") mostrarAi(b);
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);

@@ -35,8 +35,11 @@ class Servidor(BaseHTTPRequestHandler):
             os._exit(9)
         if MODO == "erro":
             return self.responder(500, {"error": {"message": "sem memória"}})
+        if MODO == "longo":
+            return self.responder(400, {"error": {"message": "request exceeds the context", "type": "exceed_context_size_error"}})
         eco = {"pid": os.getpid(), "argumentos": sys.argv[1:], "pedido": pedido}
-        self.responder(200, {"choices": [{"finish_reason": "length" if MODO == "cortado" else "stop", "message": {"content": json.dumps(eco)}}]})
+        escolha = {"finish_reason": "length" if MODO == "cortado" else "stop", "message": {"content": json.dumps(eco)}}
+        self.responder(200, {"choices": [escolha] * pedido.get("n", 1)})
 
     def log_message(self, *a):
         pass

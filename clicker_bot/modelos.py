@@ -51,6 +51,14 @@ MODELOS = {
     "qwen3.5-4b": {"nome": "Qwen3.5 4B", "recomendado": False, "sobre": "Mais leve e mais rápido, mas acerta menos.", "raciocinio": ["ligado"]},
     "gpt-oss-20b": {"nome": "gpt-oss-20b", "recomendado": False, "sobre": "O maior dos três. Deixa escolher quanto ele raciocina.", "raciocinio": ["baixo", "medio", "alto"]},
 }
+NIVEIS = {"baixo": "low", "medio": "medium", "alto": "high"}
+
+
+def raciocinio(modelo, nivel=None):
+    """As opções que o motor passa ao `modelo` para raciocinar no `nivel` (None: desligado). O gpt-oss não desliga: fica no Baixo."""
+    return {"reasoning_effort": NIVEIS.get(nivel, "low")} if "baixo" in MODELOS[modelo]["raciocinio"] else {"enable_thinking": nivel is not None}
+
+
 RESTO_DO_PC = 4_000_000_000  # shortcut: a memória que o Windows e os outros programas usam é estimada, e a da placa de vídeo não conta; medir as duas se o aviso errar
 FOLGA = 300_000_000  # o motor extraído, e um pouco para o Windows
 ARQUIVOS_DO_MOTOR = "llama-server.exe"

@@ -12,7 +12,7 @@ from threading import Event, Thread
 
 import pytest
 
-from clicker_bot.motor import ErroNoMotor, Interrompido, Motor, PrazoEsgotado
+from clicker_bot.motor import ErroNoMotor, Interrompido, Motor, PrazoEsgotado, TextoLongo
 
 # o Python de fora do venv: o do venv é um lançador, que abre outro processo
 COMANDO = [sys._base_executable, str(Path(__file__).with_name("motor_de_mentira.py"))]
@@ -141,3 +141,47 @@ def test_o_processo_nao_sobrevive_ao_app_encerrado_a_forca():
     finally:
         app.kill()
     assert ate_morrer(pid)
+
+
+# ---- as perguntas do bloco AI ----
+
+MODELO = ("ai.gguf",)
+ESQUEMA = {"type": "object"}
+
+
+def responder(motor, vezes=1, prazo=20, arquivos=MODELO):
+    return motor.responder(arquivos, "instrução", "texto lido", ESQUEMA, {"enable_thinking": False}, vezes, prazo, Event())
+
+
+def test_responder_manda_a_instrucao_o_texto_e_o_esquema_separados_e_sem_projetor(motor):
+    [veio] = responder(motor)
+    veio = json.loads(veio)
+    assert veio["pedido"]["messages"] == [{"role": "system", "content": "instrução"}, {"role": "user", "content": "texto lido"}]
+    assert veio["pedido"]["response_format"]["json_schema"]["schema"] == ESQUEMA
+    assert veio["pedido"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "--mmproj" not in veio["argumentos"] and "ai.gguf" in veio["argumentos"]
+
+
+def test_tres_respostas_num_pedido_so(motor):
+    vieram = [json.loads(r) for r in responder(motor, 3)]
+    assert len(vieram) == 3 and vieram[0]["pedido"]["n"] == 3 and vieram[0]["pedido"]["temperature"] > 0
+
+
+def test_ler_e_responder_trocam_de_modelo_sem_sobrar_processo(motor):
+    leitor = json.loads(perguntar(motor)[0])["pid"]
+    ai = json.loads(responder(motor)[0])["pid"]
+    assert ate_morrer(leitor)
+    assert json.loads(perguntar(motor)[0])["pid"] != ai and ate_morrer(ai)
+
+
+def test_o_texto_que_nao_cabe_no_modelo_tem_erro_proprio(motor, monkeypatch):
+    monkeypatch.setenv("MODO", "longo")
+    with pytest.raises(TextoLongo):
+        responder(motor)
+
+
+@pytest.mark.parametrize("modo, trecho", [("nao_abre", "não abriu"), ("morre", "fechou"), ("erro", "sem memória")])
+def test_responder_falha_com_motivo_claro(motor, monkeypatch, modo, trecho):
+    monkeypatch.setenv("MODO", modo)
+    with pytest.raises(ErroNoMotor, match=trecho):
+        responder(motor)

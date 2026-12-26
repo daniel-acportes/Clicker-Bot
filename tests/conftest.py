@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.app import MANTER, App, mudar_item
 from clicker_bot.motor import Interrompido
+from clicker_bot.regras import FILAS
 
 PAGINA = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
 PAGINA_DO_EDITOR = PAGINA.with_name("editor.html")
@@ -309,6 +310,20 @@ class MotorFalso:
             raise resposta
         return resposta if isinstance(resposta, tuple) else (resposta, True)
 
+    def responder(self, arquivos, instrucao, texto, esquema, raciocinio, vezes, prazo, interromper):
+        """O que o bloco AI pede: `respostas`, uma por pergunta, são um dict (o JSON do modelo), um texto qualquer ou a exceção a lançar."""
+        self.fechado = False
+        self.pedidos.append({"arquivos": arquivos, "instrucao": instrucao, "texto": texto, "esquema": esquema, "raciocinio": raciocinio, "vezes": vezes, "prazo": prazo})
+        if self.demorar and interromper.wait(5):
+            raise Interrompido
+        vieram = []
+        for _ in range(vezes):
+            resposta = self.respostas.pop(0)
+            if isinstance(resposta, Exception):
+                raise resposta
+            vieram.append(resposta if isinstance(resposta, str) else json.dumps(resposta))
+        return vieram
+
     def fechar(self):
         self.fechado = True
         self.fechamentos += 1
@@ -326,6 +341,13 @@ def transcritor(app, monkeypatch):
 
 
 @pytest.fixture
+def modelo(app, monkeypatch):
+    """O Qwen3.5 9B está baixado e em uso; o transcritor, não."""
+    monkeypatch.setattr(app._modelos, "_pronto", lambda arquivo: "9B" in arquivo["nome"] or arquivo["nome"].endswith(".zip"))
+    app._ia["modelo"] = "qwen3.5-9b"
+
+
+@pytest.fixture
 def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador, principal, motor):
     documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
     return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos, janela=principal, motor=motor)
@@ -335,7 +357,7 @@ def todos(blocos):
     """Os blocos da fila e, dentro deles, os dos ramos e laços."""
     for bloco in blocos:
         yield bloco
-        for fila in ("entao", "senao", "blocos") if isinstance(bloco, dict) else ():
+        for fila in FILAS if isinstance(bloco, dict) else ():
             if isinstance(bloco.get(fila), list):
                 yield from todos(bloco[fila])
 

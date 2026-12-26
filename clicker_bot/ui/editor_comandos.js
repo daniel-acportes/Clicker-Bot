@@ -27,9 +27,10 @@ async function apagar(id) {
   const original = bloco(id);
   if (!original) return;
   if (FILAS.some((f) => original[f]?.length)) {
-    const laco = ehLaco(original);
-    modalApagarDecisao.querySelector("h2").textContent = laco ? "Apagar o laço" : "Apagar a decisão";
-    modalApagarDecisao.querySelector("p").textContent = laco ? "Os blocos que estão dentro deste laço também serão apagados." : "Os blocos que estão nos ramos desta decisão também serão apagados.";
+    const [titulo, onde] = ehLaco(original) ? ["Apagar o laço", "dentro deste laço"]
+      : original.tipo === "ai" ? ["Apagar o bloco AI", "nos ramos deste bloco"] : ["Apagar a decisão", "nos ramos desta decisão"];
+    modalApagarDecisao.querySelector("h2").textContent = titulo;
+    modalApagarDecisao.querySelector("p").textContent = `Os blocos que estão ${onde} também serão apagados.`;
     if (await abrir(modalApagarDecisao) !== "ok") return;
   }
   const li = cartaoDe(id);
@@ -212,7 +213,7 @@ const opcoesDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo }
   nome: oferta, icone: ICONE_DO_BLOCO[tipo],
   acao: () => {
     adicionar(novo(), { abrirPainel: tipo !== "print" });
-    if (tipo === "transcrever") avisarSemTranscritor();
+    if (tipo === "transcrever") avisarSemModelo(tipo);
   },
 }));
 categoriaComLista("acoes")(opcoesDe(ACOES));
@@ -221,6 +222,11 @@ const oferecerFluxos = categoriaComLista("fluxos", lerGravacoes), oferecerGravac
 torre.querySelector("[data-categoria=decisao]").onclick = () => {
   fecharTorre({ foco: true });
   adicionar(novaDecisao(), { abrirPainel: true });
+};
+torre.querySelector("[data-categoria=ai]").onclick = () => {
+  fecharTorre({ foco: true });
+  adicionar(novaAi(), { abrirPainel: true });
+  avisarSemModelo("ai");
 };
 torre.querySelector("[data-categoria=variaveis]").onclick = () => {
   fecharTorre();

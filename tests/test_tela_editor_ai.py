@@ -1,0 +1,179 @@
+"""O bloco AI no editor: a torre, os ramos, o painel, o cartão, o salvar e o aviso de quando nenhum modelo foi baixado."""
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from conftest import salvar
+from test_ai import VARIAVEIS, bloco_ai
+from test_executar import ate
+from test_tela_editor import adicionar, fluxo_salvo, gravacoes, pronto, titulos
+from test_tela_editor_acoes import resumos
+from test_tela_editor_decisao import G, arrastar_para, cartao_de, ramo, salvar_como, salvo
+from test_tela_editor_selecao import caixa, sobre
+from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
+
+
+def adicionar_ai(pagina):
+    pagina.get_by_role("button", name="Adicionar bloco").click()
+    pagina.get_by_role("menuitem", name="AI", exact=True).click()
+    expect(pagina.locator("#torre")).to_be_hidden()
+
+
+def do_painel(pagina):
+    return pagina.locator("#painel [data-tipo=ai]")
+
+
+def respostas(pagina):
+    return pagina.locator("#respostas-ai .condicao")
+
+
+def com_ai(abrir_editor):
+    pagina = pronto(abrir_editor())
+    abrir_variaveis(pagina)
+    criar_variavel(pagina, "lido", "string", Valor="x")
+    criar_variavel(pagina, "loja", "string", Valor="y")
+    criar_variavel(pagina, "n", Valor="3")
+    painel(pagina).get_by_role("button", name="Fechar o painel").click()
+    adicionar_ai(pagina)
+    return pagina
+
+
+@pytest.fixture
+def com_fluxo(app, abrir_editor, criar, modelo):
+    """O fluxo f: a, o AI (RESPONDEU com b, EM DÚVIDA vazio) e c."""
+    gravacoes(criar, "a", "b", "c")
+    assert salvar(app, "f", [G("a"), bloco_ai(respondeu=[G("b")]), G("c")], variaveis=VARIAVEIS) is None
+    pagina = pronto(abrir_editor("f"), "f")
+    pagina.set_viewport_size({"width": 1280, "height": 1200})
+    return pagina
+
+
+def test_o_ai_fica_logo_abaixo_de_gravacoes_na_torre(abrir_editor, modelo):
+    pagina = pronto(abrir_editor())
+    pagina.get_by_role("button", name="Adicionar bloco").click()
+    assert pagina.locator("#torre .categorias .titulo").all_inner_texts()[-2:] == ["Gravações", "AI"]
+    pagina.keyboard.press("Escape")
+    adicionar_ai(pagina)
+    assert titulos(pagina) == ["AI"] and resumos(pagina) == ["Escolha o texto a ler"]
+    expect(pagina.get_by_role("button", name="Ramo RESPONDEU")).to_be_visible()
+    expect(pagina.get_by_role("button", name="Ramo EM DÚVIDA")).to_be_visible()
+    expect(do_painel(pagina)).to_be_visible()
+    expect(pagina.locator("#sem-transcritor")).to_be_hidden()
+
+
+def test_preencher_o_painel_o_cartao_mostra_e_salva(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    ler = pagina.get_by_label("Texto a ler", exact=True)
+    assert ler.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja"]
+    ler.select_option("lido")
+    assert resumos(pagina) == ["lido → ?"]
+    pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
+    destino = respostas(pagina).get_by_label("Variável que recebe")
+    assert destino.locator("option").all_inner_texts() == ["Escolha a variável", "lido", "loja"]
+    destino.select_option("loja")
+    respostas(pagina).get_by_label("O que entra nela").fill("o nome da loja")
+    pagina.get_by_label("Prazo da resposta (min)").fill("30")
+    assert resumos(pagina) == ["lido → loja"]
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(contexto="É um recibo.", prazo=1800)]
+
+
+def test_varias_respostas_se_adicionam_e_se_tiram(abrir_editor, modelo):
+    pagina = com_ai(abrir_editor)
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    tirar = lambda n: respostas(pagina).nth(n).get_by_role("button", name=re.compile("^Tirar"))  # noqa: E731
+    expect(tirar(0)).to_be_hidden()  # uma resposta tem de haver
+    respostas(pagina).nth(0).get_by_label("Variável que recebe").select_option("loja")
+    mais = pagina.get_by_role("button", name="Adicionar resposta")
+    mais.click()
+    expect(respostas(pagina)).to_have_count(2)
+    expect(respostas(pagina).nth(1).get_by_label("Variável que recebe")).to_be_focused()
+    respostas(pagina).nth(1).get_by_label("Variável que recebe").select_option("lido")
+    assert resumos(pagina) == ["lido → loja, lido"]
+    tirar(0).click()
+    assert resumos(pagina) == ["lido → lido"]
+    for _ in range(9):
+        mais.click()
+    expect(respostas(pagina)).to_have_count(10)
+    expect(mais).to_be_hidden()
+
+
+def test_o_exemplo_do_contexto_some_ao_escrever_e_nao_vai_no_bloco(abrir_editor, modelo):
+    pagina = com_ai(abrir_editor)
+    contexto = pagina.get_by_label("Contexto", exact=True)
+    assert "recibo" in contexto.get_attribute("placeholder") and contexto.input_value() == ""
+    assert "loja" in respostas(pagina).get_by_label("O que entra nela").get_attribute("placeholder")
+    salvar_como(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("variável de texto que a AI lê")
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    salvar_como(pagina)
+    expect(pagina.locator("#aviso")).to_contain_text("escreva o contexto")
+
+
+def test_o_prazo_fora_do_limite_nao_vale_e_volta_ao_sair_do_campo(abrir_editor, modelo):
+    prazo = do_painel(com_ai(abrir_editor)).get_by_label("Prazo da resposta (min)")
+    prazo.fill("4")
+    prazo.blur()
+    expect(prazo).to_have_value("5")
+
+
+# ---- os ramos ----
+
+
+def test_o_mais_poe_o_bloco_no_ramo_escolhido_e_um_cartao_se_arrasta_para_o_outro(com_fluxo, tmp_path):
+    pagina = com_fluxo
+    arrastar_para(pagina, cartao_de(pagina, "c"), ramo(pagina, "duvida").locator(".vazio-ramo"))
+    expect(ramo(pagina, "duvida").locator(".titulo-bloco")).to_have_text(["c"])
+    pagina.get_by_role("button", name="Ramo RESPONDEU").click()
+    adicionar(pagina, "a")
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"] == [G("a"), bloco_ai(respondeu=[G("b"), G("a")], duvida=[G("c")])]
+
+
+def test_duplicar_copia_os_ramos_e_apagar_pergunta_e_o_desfazer_devolve(com_fluxo):
+    pagina = com_fluxo
+    acoes = lambda: pagina.get_by_role("button", name="Ações de AI").first  # noqa: E731
+    acoes().click()
+    pagina.get_by_role("menuitem", name="Duplicar").click()
+    assert titulos(pagina) == ["a", "AI", "b", "AI", "b", "c"]
+    acoes().click()
+    pagina.get_by_role("menuitem", name="Apagar").click()
+    dialogo = pagina.locator("#apagar-decisao")
+    expect(dialogo.get_by_role("heading")).to_have_text("Apagar o bloco AI")
+    dialogo.get_by_role("button", name="Apagar", exact=True).click()
+    expect(pagina.locator(".titulo-bloco")).to_have_text(["a", "AI", "b", "c"])
+    pagina.keyboard.press("Control+z")
+    expect(pagina.locator(".titulo-bloco")).to_have_text(["a", "AI", "b", "AI", "b", "c"])
+
+
+def test_a_selecao_em_caixa_alcanca_o_bloco_de_um_ramo(com_fluxo):
+    pagina = com_fluxo
+    caixa(pagina, *sobre(pagina, "b"))
+    expect(pagina.locator(".cartao[data-selecionado] .titulo-bloco")).to_have_text(["b"])
+    pagina.keyboard.press("Delete")
+    expect(pagina.locator(".titulo-bloco")).to_have_text(["a", "AI", "c"])
+
+
+# ---- sem modelo ----
+
+
+def test_sem_modelo_avisa_e_leva_a_tela_de_download_sem_perder_o_fluxo(abrir_editor, principal, notificadas):
+    pagina = pronto(abrir_editor())
+    adicionar_ai(pagina)
+    aviso = pagina.locator("#sem-transcritor")
+    expect(aviso.get_by_role("heading")).to_have_text("Falta um modelo")
+    aviso.get_by_role("button", name="Ir para o download").click()
+    expect(aviso).to_be_hidden()
+    assert titulos(pagina) == ["AI"]
+    ate(lambda: principal.pedidos)
+    assert principal.pedidos == ["mostrar"] and ["abrir_ia", None] in notificadas()
+
+
+def test_o_aviso_do_transcritor_continua_com_o_texto_dele(abrir_editor, modelo):
+    pagina = pronto(abrir_editor())
+    pagina.evaluate("() => { avisarSemModelo('transcrever'); }")
+    expect(pagina.locator("#sem-transcritor").get_by_role("heading")).to_have_text("Falta o transcritor")

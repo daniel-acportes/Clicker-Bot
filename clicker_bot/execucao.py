@@ -11,8 +11,9 @@ from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
+from clicker_bot.ai import como_dado, conferir_lido, Duvida, ler_resposta, pedido
 from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
-from clicker_bot.motor import Interrompido, PrazoEsgotado
+from clicker_bot.motor import Interrompido, PrazoEsgotado, TextoLongo
 from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
@@ -95,6 +96,12 @@ def sem_espacos_extras(texto):
     return " ".join(texto.split()).casefold()
 
 
+def comeco_de(texto):
+    """O começo do texto numa linha só, entre aspas, para o histórico."""
+    comeco = " ".join(texto[:200].split())
+    return f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”"
+
+
 def achar_texto(linhas, texto):
     """O centro do retângulo que junta as palavras da primeira ocorrência de `texto` nas linhas do OCR (em ordem de leitura), numa linha só e
     sem diferenciar maiúsculas nem espaços extras; None se não achar. Cada linha é uma lista de palavras (texto, x, y, largura, altura)."""
@@ -128,7 +135,7 @@ class Execucao:
     A App só a começa, pede para parar ou avançar e recebe o "fim". Sem os argumentos depois do `dispositivo`, serve só para avaliar
     uma condição que não depende da execução (o "Testar agora" do editor)."""
 
-    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None, motor=None, transcritor=None):
+    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None, motor=None, transcritor=None, ai=None):
         self._dispositivo = dispositivo
         self._ao_terminar = ao_terminar  # recebe o que vai no evento "fim"
         self._registro = registro  # o do histórico
@@ -138,6 +145,7 @@ class Execucao:
         self._fluxos, self._pontos = fluxos, pontos  # a pasta dos fluxos (e das imagens deles) e a dos pontos de parada
         self._temporarios, self._documentos = temporarios, documentos  # a pasta dos prints temporários; None: a Documentos do usuário
         self._motor, self._transcritor = motor, transcritor  # quem lê o que o Transcrever pede, e os arquivos do modelo dele
+        self._ai = ai  # (os arquivos do modelo em uso no bloco AI, as opções de raciocínio dele), ou None
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper = Event(), Event()
         self._variaveis, self._prints, self._numeros = {}, {}, count()  # prints: nome -> (arquivo, quando), só do fluxo que está executando
@@ -248,6 +256,8 @@ class Execucao:
             return True
         if bloco["tipo"] == "decisao":
             return self._decisao(bloco, ex)
+        if bloco["tipo"] == "ai":
+            return self._interpretar(bloco, ex)
         if bloco["tipo"] == "repetir":
             return self._repetir(bloco, ex)
         if bloco["tipo"] == "repetir_ate":
@@ -337,6 +347,43 @@ class Execucao:
             self._registro.decisao(texto, verdadeiro, ramo)
         ex.inicio = self._dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
         return self._fila(bloco[ramo], ex)
+
+    def _interpretar(self, bloco, ex):
+        """O bloco AI: pergunta ao modelo, preenche as variáveis e segue por RESPONDEU ou EM DÚVIDA. O avançar o encerra sem seguir por nenhum. Devolve True se a execução acabou."""
+        dispositivo, lido = self._dispositivo, self._variaveis[bloco["ler"].casefold()][1]
+        resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
+        try:
+            conferir_lido(lido)
+            instrucao, esquema = pedido(bloco)
+            arquivos, raciocinio = self._ai
+            [resposta] = self._motor.responder(arquivos, instrucao, como_dado(lido), esquema, raciocinio, 1, min(resto, bloco["prazo"]), ex.interromper)
+            valores, motivo = ler_resposta(bloco, resposta)
+        except Interrompido:
+            ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
+            ex.avancou = not ex.parar.is_set()
+            ex.inicio = dispositivo.agora()
+            return ex.parar.is_set()
+        except Duvida as duvida:
+            ramo, conta, motivo = "duvida", str(duvida), duvida.motivo
+        except TextoLongo:
+            ramo, conta, motivo = "duvida", "o texto é longo demais para o modelo", ""
+        except PrazoEsgotado:
+            if resto < bloco["prazo"]:  # acabou o tempo de execução, não o prazo do bloco
+                dispositivo.esperar(ex.limite, ex.interromper)
+                return True
+            ramo, conta, motivo = "duvida", f"a resposta não chegou em {bloco['prazo'] // 60} min", ""
+        except RuntimeError as erro:
+            raise RuntimeError(f"AI: {erro}") from erro
+        else:
+            for nome, valor in valores.items():
+                self._variaveis[nome.casefold()][1] = valor
+            ramo, conta = "respondeu", "; ".join(f"{nome} = {comeco_de(valor)}" for nome, valor in valores.items())
+        if self._registro:
+            seguiu = {"respondeu": "RESPONDEU", "duvida": "EM DÚVIDA"}[ramo]
+            self._registro.ai(f"AI: {conta} → {seguiu}.{motivo and f' Motivo: {motivo}'}", ramo)
+        ex.interromper.clear()  # um avançar que chegou junto da resposta não encerra o primeiro bloco do ramo
+        ex.inicio = dispositivo.agora()  # a gravação seguinte não corre atrás do tempo gasto aqui
+        return ex.parar.is_set() or self._fila(bloco[ramo], ex)
 
     def _fila(self, blocos, ex):
         """Executa a fila de dentro de um bloco. Devolve True se a execução acabou."""
@@ -585,8 +632,7 @@ class Execucao:
             raise RuntimeError(f"Transcrever: {erro}") from erro
         lido = sem_latex(lido).strip()
         if self._registro:
-            comeco = " ".join(lido[:200].split())
-            comeco = f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”" if comeco else "nenhum texto"
+            comeco = comeco_de(lido) if lido else "nenhum texto"
             corte = "" if inteiro and len(lido) <= LIMITE else " (cortado: o texto era longo demais)"
             self._registro.transcricao(f"Transcrever {o_que_transcreve(bloco)} → {estado[0]['nome']}: {comeco}{corte}")
         estado[1] = lido[:LIMITE]

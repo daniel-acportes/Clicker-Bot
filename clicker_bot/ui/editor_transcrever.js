@@ -58,9 +58,14 @@ prazoTranscricao.onblur = () => {
   if (b?.tipo === "transcrever") prazoTranscricao.value = b.prazo / 60;
 };
 
-/** O bloco já entrou no fluxo: falta só o transcritor, que se baixa na outra janela com o editor aberto. */
-async function avisarSemTranscritor() {
-  if ((await api().inteligencia_artificial()).transcritor.estado === "pronto") return;
+/** O bloco (do `tipo` "transcrever" ou "ai") já entrou no fluxo: falta só o modelo dele, que se baixa na outra janela com o editor aberto. */
+async function avisarSemModelo(tipo) {
+  const { transcritor, modelos } = await api().inteligencia_artificial(), ai = tipo === "ai";
+  if ((ai ? modelos : [transcritor]).some((m) => m.estado === "pronto")) return;
+  modalSemTranscritor.querySelector("h2").textContent = ai ? "Falta um modelo" : "Falta o transcritor";
+  modalSemTranscritor.querySelector("p").textContent = ai
+    ? "O bloco já está no fluxo, mas ele só roda depois de escolher e baixar um modelo. O download fica na janela principal, e este editor continua aberto."
+    : "A ação já está no fluxo, mas ele só roda depois de baixar o transcritor. O download fica na janela principal, e este editor continua aberto.";
   if (await abrir(modalSemTranscritor) === "ok") api().abrir_inteligencia_artificial();
 }
 modalSemTranscritor.querySelector("form").onsubmit = (evento) => { evento.preventDefault(); modalSemTranscritor.close("ok"); };

@@ -15,6 +15,8 @@ from queue import Empty, SimpleQueue
 from threading import Thread
 
 CONTEXTO = 16384  # tokens da imagem e da resposta: uma tela de 1920×1080 usa 1.230
+CONTEXTO_DA_AI = 12288  # tokens por resposta do bloco AI: o texto mais longo (ai.MAX_LIDO), cheio de números, usa 9.300; mais do que isto deixou o Qwen3.5 9B mais lento
+RESPOSTAS_JUNTAS = 3
 MAX_RESPOSTA = 12000  # tokens: mais do que os 20.000 caracteres que o app guarda, e um modelo que se repete para aqui
 MORRE_COM_O_APP = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 
@@ -25,6 +27,10 @@ class Interrompido(Exception):
 
 class PrazoEsgotado(Exception):
     """A resposta não chegou no prazo."""
+
+
+class TextoLongo(Exception):
+    """A pergunta não cabe no contexto do modelo."""
 
 
 class ErroNoMotor(RuntimeError):
@@ -65,6 +71,27 @@ class Motor:
         """A resposta do modelo `arquivos` (ele e o projetor de imagens) ao `texto` com a `imagem` (PNG): (resposta, se veio inteira).
         O `prazo` (segundos) conta também o carregamento, e o evento `interromper` a encerra. Lança Interrompido, PrazoEsgotado ou ErroNoMotor;
         em todos eles o motor fecha, porque o llama-server não larga uma imagem pela metade."""
+        [resposta] = self._perguntar(arquivos, {
+            "temperature": 0, "max_tokens": MAX_RESPOSTA,
+            "messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(imagem).decode()}},
+                {"type": "text", "text": texto},
+            ]}],
+        }, prazo, interromper)  # fmt: skip
+        return resposta
+
+    def responder(self, arquivos, instrucao, texto, esquema, raciocinio, vezes, prazo, interromper):
+        """`vezes` respostas (textos, até RESPOSTAS_JUNTAS) do modelo `arquivos` ao `texto`, seguindo a `instrucao` e na forma do `esquema` (JSON Schema).
+        `raciocinio`: as opções do modelo (modelos.raciocinio). O resto é como em `perguntar`, e lança também TextoLongo."""
+        # `n`: o motor lê o texto uma vez só e o divide entre as respostas. Uma resposta só é a mais provável; mais de uma precisa poder variar.
+        return [r for r, _ in self._perguntar(arquivos, {
+            "n": vezes, "temperature": 0.7 if vezes > 1 else 0, "seed": 100, "max_tokens": MAX_RESPOSTA,
+            "messages": [{"role": "system", "content": instrucao}, {"role": "user", "content": texto}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "resposta", "schema": esquema}},
+            "chat_template_kwargs": raciocinio,
+        }, prazo, interromper)]  # fmt: skip
+
+    def _perguntar(self, arquivos, corpo, prazo, interromper):
         fim = time.monotonic() + prazo
 
         def conferir():
@@ -75,7 +102,7 @@ class Motor:
 
         try:
             self._abrir(arquivos, conferir)
-            return self._pedir(texto, imagem, conferir)
+            return self._pedir(json.dumps(corpo).encode(), conferir)
         except BaseException:
             self.fechar()
             raise
@@ -97,12 +124,14 @@ class Motor:
             livre.bind(("127.0.0.1", 0))
             self._porta = livre.getsockname()[1]
         self._chave, self._arquivos = secrets.token_hex(32), arquivos
-        modelo, projetor = arquivos
+        modelo, *projetor = arquivos  # só o transcritor tem o projetor de imagens
+        opcoes = ["--mmproj", str(projetor[0]), "-c", str(CONTEXTO), "--parallel", "1"] if projetor else [
+            "-c", str(CONTEXTO_DA_AI * RESPOSTAS_JUNTAS), "--parallel", str(RESPOSTAS_JUNTAS)]
         try:
             self._grupo = self._grupo or _grupo()
             self._processo = subprocess.Popen(
-                [*self._comando, "-m", str(modelo), "--mmproj", str(projetor), "-c", str(CONTEXTO), "--parallel", "1", "--cache-ram", "0",
-                 "--offline", "--host", "127.0.0.1", "--port", str(self._porta)],
+                [*self._comando, "-m", str(modelo), *opcoes, "--cache-ram", "0", "--offline",
+                 "--host", "127.0.0.1", "--port", str(self._porta)],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
                 env=environ | {"LLAMA_API_KEY": self._chave},  # na linha de comando, outro programa a leria
             )  # fmt: skip
@@ -128,14 +157,8 @@ class Motor:
         finally:
             conexao.close()
 
-    def _pedir(self, texto, imagem, conferir):
-        corpo = json.dumps({
-            "temperature": 0, "max_tokens": MAX_RESPOSTA,
-            "messages": [{"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(imagem).decode()}},
-                {"type": "text", "text": texto},
-            ]}],
-        }).encode()  # fmt: skip
+    def _pedir(self, corpo, conferir):
+        """As respostas do pedido `corpo`: [(texto, se veio inteiro)]."""
         fila = SimpleQueue()
 
         def pedir():
@@ -155,9 +178,10 @@ class Motor:
         codigo, dados = veio
         try:
             dados = json.loads(dados)
+            if codigo != 200 and dados["error"].get("type") == "exceed_context_size_error":
+                raise TextoLongo
             if codigo != 200:
                 raise ErroNoMotor(f"o motor recusou a leitura: {dados['error']['message']}")
-            escolha = dados["choices"][0]
-            return escolha["message"]["content"] or "", escolha["finish_reason"] != "length"
+            return [(e["message"]["content"] or "", e["finish_reason"] != "length") for e in dados["choices"]]
         except (ValueError, KeyError, IndexError, TypeError) as erro:
             raise ErroNoMotor(f"o motor deu uma resposta que o app não entende (código {codigo})") from erro

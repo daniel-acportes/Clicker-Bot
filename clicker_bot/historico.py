@@ -90,6 +90,9 @@ class Registro:
     def transcricao(self, texto):
         self._linha(texto, None, "transcricao")
 
+    def ai(self, texto, ramo):
+        self._linha(texto, None, ramo)
+
     def clicar_em(self, texto):
         self._linha(texto, None, "clicar_em")
 

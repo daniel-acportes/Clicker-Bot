@@ -110,10 +110,10 @@ def test_o_mais_abre_a_torre_com_a_decisao_e_as_cinco_categorias_todas_ativas(ab
     torre = pagina.get_by_role("menu", name="Tipos de bloco")
     expect(torre).to_be_visible()
     assert [t.strip() for t in torre.get_by_role("menuitem").all_inner_texts()] == [
-        "call_split\nDecisão", "data_object\nVariáveis", "repeat\nLaços", "touch_app\nAções", "account_tree\nFluxos", "ads_click\nGravações",
+        "call_split\nDecisão", "data_object\nVariáveis", "repeat\nLaços", "touch_app\nAções", "account_tree\nFluxos", "ads_click\nGravações", "neurology\nAI",
     ]
     expect(torre.locator("[data-categoria=variaveis]")).to_be_enabled()
-    for categoria in ("decisao", "variaveis", "lacos", "acoes", "fluxos", "gravacoes"):
+    for categoria in ("decisao", "variaveis", "lacos", "acoes", "fluxos", "gravacoes", "ai"):
         expect(torre.locator(f"[data-categoria={categoria}]")).to_be_enabled()
 
 

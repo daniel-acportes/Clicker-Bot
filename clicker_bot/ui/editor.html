@@ -275,7 +275,7 @@
 
   <div id="torre" role="menu" aria-label="Tipos de bloco" popover="manual">
     <div class="categorias">
-      <button type="button" role="menuitem" class="item-torre" data-categoria="decisoes" style="--i: 5"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisões</span></button>
+      <button type="button" role="menuitem" class="item-torre" data-categoria="decisao" style="--i: 5"><span class="caixa icone" aria-hidden="true">call_split</span><span class="titulo">Decisão</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="variaveis" style="--i: 4"><span class="caixa icone" aria-hidden="true">data_object</span><span class="titulo">Variáveis</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="lacos" style="--i: 3"><span class="caixa icone" aria-hidden="true">repeat</span><span class="titulo">Laços</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="acoes" style="--i: 2"><span class="caixa icone" aria-hidden="true">touch_app</span><span class="titulo">Ações</span></button>
@@ -283,44 +283,43 @@
       <button type="button" role="menuitem" class="item-torre" data-categoria="fluxos" style="--i: 1"><span class="caixa icone" aria-hidden="true">account_tree</span><span class="titulo">Fluxos</span></button>
       <button type="button" role="menuitem" class="item-torre" data-categoria="gravacoes" style="--i: 0"><span class="caixa icone" aria-hidden="true">ads_click</span><span class="titulo">Gravações</span></button>
     </div>
-    <div class="decisoes" data-de="decisoes" hidden>
-      <div class="topo-torre">
-        <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
-        <strong>Decisões</strong>
-      </div>
-      <div id="lista-decisoes" class="salvas"></div>
-    </div>
-    <div class="lacos" data-de="lacos" hidden>
+    <div data-de="lacos" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Laços</strong>
       </div>
-      <div id="lista-lacos" class="salvas"></div>
+      <input type="search" class="busca-torre" aria-label="Buscar laço" placeholder="Buscar laço…" autocomplete="off" spellcheck="false">
+      <div id="lista-lacos" class="salvas rolavel"></div>
+      <p class="dica sem-resultado" hidden>Nenhum laço encontrado.</p>
     </div>
-    <div class="acoes" data-de="acoes" hidden>
+    <div data-de="acoes" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Ações</strong>
       </div>
-      <div id="lista-acoes" class="salvas"></div>
+      <input type="search" class="busca-torre" aria-label="Buscar ação" placeholder="Buscar ação…" autocomplete="off" spellcheck="false">
+      <div id="lista-acoes" class="salvas rolavel"></div>
+      <p class="dica sem-resultado" hidden>Nenhuma ação encontrada.</p>
     </div>
-    <div class="fluxos" data-de="fluxos" hidden>
+    <div data-de="fluxos" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Fluxos</strong>
       </div>
+      <input type="search" class="busca-torre" aria-label="Buscar fluxo" placeholder="Buscar fluxo…" autocomplete="off" spellcheck="false">
       <div id="lista-fluxos" class="salvas rolavel"></div>
-      <p id="sem-fluxos" class="dica" hidden>Nenhum outro fluxo salvo para pôr aqui. Fluxos que já usam este não aparecem.</p>
+      <p class="dica sem-resultado" hidden>Nenhum fluxo encontrado.</p>
+      <p class="dica sem-itens" hidden>Nenhum outro fluxo salvo para pôr aqui. Fluxos que já usam este não aparecem.</p>
     </div>
-    <div class="gravacoes" data-de="gravacoes" hidden>
+    <div data-de="gravacoes" hidden>
       <div class="topo-torre">
         <button type="button" class="voltar icone" aria-label="Voltar às categorias">arrow_back</button>
         <strong>Gravações</strong>
       </div>
-      <input type="search" id="busca-gravacoes" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
+      <input type="search" class="busca-torre" aria-label="Buscar gravação" placeholder="Buscar gravação…" autocomplete="off" spellcheck="false">
       <div id="lista-gravacoes" class="salvas rolavel"></div>
-      <p id="sem-resultado" class="dica" hidden>Nenhuma gravação encontrada.</p>
-      <p id="sem-gravacoes" class="dica" hidden>Nenhuma gravação salva ainda. Grave a primeira na janela principal e volte aqui.</p>
+      <p class="dica sem-resultado" hidden>Nenhuma gravação encontrada.</p>
+      <p class="dica sem-itens" hidden>Nenhuma gravação salva ainda. Grave a primeira na janela principal e volte aqui.</p>
     </div>
   </div>
 

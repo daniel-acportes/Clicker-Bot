@@ -19,14 +19,13 @@ const ACOES = {
   transcrever: { titulo: "Transcrever", oferta: "Transcrever", novo: () => ({ tipo: "transcrever", onde: "tela", variavel: null, prazo: 300 }) },
   calcular: { titulo: "Calcular", oferta: "Calcular", novo: () => ({ tipo: "calcular", conta: "", variavel: null }) },
 };
-// As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
 // Os laços da torre: "Repetir N vezes" e "Repetir até" (sem condição nem blocos dentro: salvar recusa até o usuário completar).
 const LACOS = {
   repetir: { oferta: "Repetir N vezes", novo: () => ({ tipo: "repetir", vezes: 2, blocos: [] }) },
   repetir_ate: { oferta: "Repetir até", novo: () => ({ tipo: "repetir_ate", juncao: "e", condicoes: [], limite: null, blocos: [] }) },
 };
 const TITULO_DO_LACO = { repetir: "Repetir", repetir_ate: "Repetir até" };
-const DECISOES = { decisao: { oferta: "Decisão", novo: () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }) } };
+const novaDecisao = () => ({ tipo: "decisao", juncao: "e", condicoes: [], entao: [], senao: [] }); // sem condição: salvar recusa até o usuário adicionar uma
 // As condições, por tipo: como aparecem no cartão, os campos do painel, como se ligam a eles e a condição nova (o App recusa a incompleta ao salvar e ao testar).
 const OPERADORES = ["=", "≠", "<", ">", "≤", "≥"];
 const OPERADORES_DA_STRING = ["=", "≠", "contém"];
@@ -299,7 +298,6 @@ let abertos = []; // os executáveis abertos agora, para a condição "app abert
 let proximoId = 1;
 let existentes = new Set(); // nomes das gravações que existem, para apontar a que sumiu
 let fluxosExistentes = new Set(); // idem, dos fluxos
-let ofertas = []; // { opcao, nome (sem acento) } da torre
 
 /** Todos os blocos da fila, em qualquer profundidade, na ordem do fluxo. */
 function* percorrer(lista = estado.blocos) {

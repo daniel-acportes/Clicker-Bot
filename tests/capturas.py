@@ -82,7 +82,6 @@ EDITOR = {
     "editor-clicar-em-texto": None,
     "editor-torre-fluxos": None,
     "editor-fluxo": None,
-    "editor-torre-decisoes": None,
     "editor-decisao": "Fechamento do dia",
     "editor-decisao-ramo": "Fechamento do dia",
     "editor-apagar-decisao": "Fechamento do dia",
@@ -240,7 +239,6 @@ def caixa(lista, soltar=False):
 
 LACOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Laços").click()  # noqa: E731
 RAMO_SENAO = lambda pagina: pagina.evaluate("() => { selecionarRamo(estado.blocos[1].id, 'senao'); }")  # noqa: E731
-DECISOES_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Decisões").click()  # noqa: E731
 SALVAR = lambda pagina: (pagina.get_by_role("button", name="Mais ações").click(), pagina.get_by_role("menuitem", name="Salvar").click())  # noqa: E731
 EDITOR_TELAS = {
     "editor-vazio": [],
@@ -257,7 +255,6 @@ EDITOR_TELAS = {
     "editor-calcular": [COM_CALCULAR, card("Calcular")],
     "editor-torre-fluxos": [MAIS, FLUXOS_DA_TORRE],
     "editor-fluxo": [COM_FLUXO, card("Fechamento do dia")],
-    "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
     "editor-decisao": [COM_DECISAO, card("Decisão")],
     "editor-decisao-ramo": [COM_DECISAO, RAMO_SENAO],
     "editor-apagar-decisao": [COM_DECISAO, menu_do_cartao("Decisão"), ".acao.destrutiva"],

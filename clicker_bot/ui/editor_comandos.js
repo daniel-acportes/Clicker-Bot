@@ -157,67 +157,75 @@ function mostrarCategorias() {
 }
 
 botaoMais.onclick = () => (torre.matches(":popover-open") && !torre.classList.contains("saindo") ? fecharTorre() : abrirTorre());
-torre.querySelector("[data-categoria=gravacoes]").onclick = async () => {
-  await lerGravacoes();
-  torre.querySelector(".categorias").hidden = true;
-  torre.querySelector(".gravacoes").hidden = false;
-  $("#busca-gravacoes").value = "";
-  filtrarGravacoes();
-  $("#busca-gravacoes").focus();
-};
-torre.querySelector("[data-categoria=fluxos]").onclick = async () => {
-  await lerGravacoes();
-  torre.querySelector(".categorias").hidden = true;
-  torre.querySelector(".fluxos").hidden = false;
-  $("#lista-fluxos .opcao")?.focus();
-};
-for (const voltar of torre.querySelectorAll(".voltar")) {
+/** Uma categoria com lista: a busca, as opções e os avisos dela. `antes` atualiza as opções ao abrir. */
+function categoriaComLista(categoria, antes = async () => {}) {
+  const parte = torre.querySelector(`[data-de=${categoria}]`), item = torre.querySelector(`[data-categoria=${categoria}]`);
+  const busca = parte.querySelector(".busca-torre"), lista = parte.querySelector(".salvas"), voltar = parte.querySelector(".voltar");
+  let ofertas = []; // { opcao, nome (sem acento) }
+  const filtrar = () => {
+    parte.querySelector(".sem-resultado").hidden = filtrarOfertas(ofertas, busca.value, "") || !ofertas.length;
+  };
+  item.onclick = async () => {
+    await antes();
+    torre.querySelector(".categorias").hidden = true;
+    parte.hidden = false;
+    busca.value = "";
+    filtrar();
+    lista.scrollTop = 0;
+    (busca.hidden ? voltar : busca).focus();
+  };
   voltar.onclick = () => {
-    const categoria = voltar.closest("[data-de]").dataset.de;
     mostrarCategorias();
-    torre.querySelector(`[data-categoria=${categoria}]`).focus();
+    item.focus();
+  };
+  busca.oninput = filtrar;
+  busca.onkeydown = (evento) => {
+    if (evento.key !== "Enter") return;
+    evento.preventDefault(); // o foco vai para o "+", e o mesmo Enter o clicaria
+    ofertas.find((o) => !o.opcao.hidden)?.opcao.click();
+  };
+  /** Troca as opções: { nome, icone, acao }; escolher uma fecha a torre e chama a ação. */
+  return (opcoes) => {
+    ofertas = opcoes.map(({ nome, icone, acao }) => {
+      const opcao = document.createElement("button");
+      opcao.type = "button";
+      opcao.className = "opcao";
+      opcao.setAttribute("aria-label", `Adicionar ${nome}`);
+      opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
+      opcao.querySelector(".icone").textContent = icone;
+      opcao.querySelector(".texto").textContent = nome;
+      opcao.onclick = () => {
+        fecharTorre({ foco: true });
+        acao();
+      };
+      return { opcao, nome: semAcento(nome) };
+    });
+    lista.replaceChildren(...ofertas.map((o) => o.opcao));
+    lista.hidden = busca.hidden = !ofertas.length;
+    const semItens = parte.querySelector(".sem-itens"); // só nas listas que podem vir vazias
+    if (semItens) semItens.hidden = ofertas.length > 0;
+    filtrar();
   };
 }
-/** As opções de uma categoria da torre: cada uma adiciona o bloco novo e fecha a torre. */
-const ofertasDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo }]) => {
-  const opcao = document.createElement("button");
-  opcao.type = "button";
-  opcao.className = "opcao";
-  opcao.setAttribute("aria-label", `Adicionar ${oferta}`);
-  opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
-  opcao.querySelector(".icone").textContent = ICONE_DO_BLOCO[tipo];
-  opcao.querySelector(".texto").textContent = oferta;
-  opcao.onclick = () => {
-    fecharTorre({ foco: true });
+
+const opcoesDe = (blocos) => Object.entries(blocos).map(([tipo, { oferta, novo }]) => ({
+  nome: oferta, icone: ICONE_DO_BLOCO[tipo],
+  acao: () => {
     adicionar(novo(), { abrirPainel: tipo !== "print" });
     if (tipo === "transcrever") avisarSemTranscritor();
-  };
-  return opcao;
-});
-$("#lista-acoes").replaceChildren(...ofertasDe(ACOES));
-$("#lista-decisoes").replaceChildren(...ofertasDe(DECISOES));
-$("#lista-lacos").replaceChildren(...ofertasDe(LACOS));
+  },
+}));
+categoriaComLista("acoes")(opcoesDe(ACOES));
+categoriaComLista("lacos")(opcoesDe(LACOS));
+const oferecerFluxos = categoriaComLista("fluxos", lerGravacoes), oferecerGravacoes = categoriaComLista("gravacoes", lerGravacoes);
+torre.querySelector("[data-categoria=decisao]").onclick = () => {
+  fecharTorre({ foco: true });
+  adicionar(novaDecisao(), { abrirPainel: true });
+};
 torre.querySelector("[data-categoria=variaveis]").onclick = () => {
   fecharTorre();
   abrirVariaveis();
   $("#nova-variavel").focus();
-};
-for (const categoria of ["decisoes", "lacos", "acoes"]) {
-  torre.querySelector(`[data-categoria=${categoria}]`).onclick = () => {
-    torre.querySelector(".categorias").hidden = true;
-    torre.querySelector(`.${categoria}`).hidden = false;
-    $(`#lista-${categoria} .opcao`).focus();
-  };
-}
-
-function filtrarGravacoes() {
-  const achou = filtrarOfertas(ofertas, $("#busca-gravacoes").value, "");
-  $("#sem-resultado").hidden = achou || !ofertas.length;
-}
-
-$("#busca-gravacoes").oninput = filtrarGravacoes;
-$("#busca-gravacoes").onkeydown = (evento) => {
-  if (evento.key === "Enter") ofertas.find((o) => !o.opcao.hidden)?.opcao.click();
 };
 
 /** Lê as gravações e os fluxos que existem agora: a torre os oferece e os cartões apontam o que sumiu. */
@@ -225,40 +233,8 @@ async function lerGravacoes() {
   const [{ gravacoes }, { fluxos }, oferecidos] = await Promise.all([api().listar(), api().listar_fluxos(), api().fluxos_para_o_bloco(estado.original)]);
   existentes = new Set(gravacoes.map((g) => g.nome));
   fluxosExistentes = new Set(fluxos.map((f) => f.nome));
-  $("#lista-fluxos").replaceChildren(...oferecidos.map(({ nome, icone }) => {
-    const opcao = document.createElement("button");
-    opcao.type = "button";
-    opcao.className = "opcao";
-    opcao.setAttribute("aria-label", `Adicionar ${nome}`);
-    opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
-    opcao.querySelector(".icone").textContent = icone || "account_tree";
-    opcao.querySelector(".texto").textContent = nome;
-    opcao.onclick = () => {
-      fecharTorre({ foco: true });
-      adicionar({ tipo: "fluxo", nome }, { abrirPainel: false });
-    };
-    return opcao;
-  }));
-  $("#lista-fluxos").hidden = !oferecidos.length;
-  $("#sem-fluxos").hidden = oferecidos.length > 0;
-  ofertas = gravacoes.map(({ nome, icone }) => {
-    const opcao = document.createElement("button");
-    opcao.type = "button";
-    opcao.className = "opcao";
-    opcao.setAttribute("aria-label", `Adicionar ${nome}`);
-    opcao.innerHTML = '<span class="icone" aria-hidden="true"></span><span class="texto"></span>';
-    opcao.querySelector(".icone").textContent = icone || "article";
-    opcao.querySelector(".texto").textContent = nome;
-    opcao.onclick = () => {
-      fecharTorre({ foco: true });
-      adicionar({ tipo: "gravacao", nome, velocidade: 1, ciclos: 1 });
-    };
-    return { opcao, nome: semAcento(nome) };
-  });
-  $("#lista-gravacoes").replaceChildren(...ofertas.map((o) => o.opcao));
-  $("#lista-gravacoes").hidden = !gravacoes.length;
-  $("#busca-gravacoes").hidden = !gravacoes.length;
-  $("#sem-gravacoes").hidden = gravacoes.length > 0;
+  oferecerFluxos(oferecidos.map(({ nome, icone }) => ({ nome, icone: icone || "account_tree", acao: () => adicionar({ tipo: "fluxo", nome }) })));
+  oferecerGravacoes(gravacoes.map(({ nome, icone }) => ({ nome, icone: icone || "article", acao: () => adicionar({ tipo: "gravacao", nome, velocidade: 1, ciclos: 1 }) })));
   for (const b of percorrer()) {
     const li = cartaoDe(b.id);
     if (li) atualizarCartao(li, b);

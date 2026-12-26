@@ -15,8 +15,7 @@ G = lambda nome: {"tipo": "gravacao", "nome": nome, "velocidade": 1, "ciclos": 1
 
 def adicionar_decisao(pagina):
     pagina.get_by_role("button", name="Adicionar bloco").click()
-    pagina.get_by_role("menuitem", name="Decisões").click()
-    pagina.get_by_role("button", name="Adicionar Decisão", exact=True).click()
+    pagina.get_by_role("menuitem", name="Decisão").click()
     expect(pagina.locator("#torre")).to_be_hidden()
 
 
@@ -63,14 +62,11 @@ def abertos(dispositivo):
 # ---- a torre ----
 
 
-def test_a_categoria_decisoes_esta_ativa_e_oferece_a_decisao(abrir_editor):
+def test_a_decisao_e_um_item_direto_que_adiciona_o_bloco_e_abre_o_painel(abrir_editor):
     pagina = pronto(abrir_editor())
-    pagina.get_by_role("button", name="Adicionar bloco").click()
-    expect(pagina.locator("[data-categoria=decisoes]")).to_be_enabled()
-    pagina.get_by_role("menuitem", name="Decisões").click()
-    assert [o.strip() for o in pagina.locator("#lista-decisoes .opcao").all_inner_texts()] == ["call_split\nDecisão"]
-    pagina.get_by_role("button", name="Voltar às categorias").click()
-    expect(pagina.get_by_role("menuitem", name="Decisões")).to_be_visible()
+    adicionar_decisao(pagina)
+    assert titulos(pagina) == ["Decisão"]
+    expect(pagina.locator("#painel [data-tipo~=decisao]")).to_be_visible()
 
 
 # ---- o desenho ----

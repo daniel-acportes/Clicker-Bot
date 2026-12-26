@@ -3,6 +3,7 @@
 import json
 import time
 
+import pytest
 from playwright.sync_api import expect
 
 
@@ -102,17 +103,17 @@ def test_gravacao_que_nao_existe_mais_aparece_marcada_no_cartao(abrir_editor, cr
 # ---- a torre do "+" ----
 
 
-def test_o_mais_abre_a_torre_com_as_seis_categorias_todas_ativas(abrir_editor, criar):
+def test_o_mais_abre_a_torre_com_a_decisao_e_as_cinco_categorias_todas_ativas(abrir_editor, criar):
     criar("a")
     pagina = pronto(abrir_editor())
     pagina.get_by_role("button", name="Adicionar bloco").click()
     torre = pagina.get_by_role("menu", name="Tipos de bloco")
     expect(torre).to_be_visible()
     assert [t.strip() for t in torre.get_by_role("menuitem").all_inner_texts()] == [
-        "call_split\nDecisões", "data_object\nVariáveis", "repeat\nLaços", "touch_app\nAções", "account_tree\nFluxos", "ads_click\nGravações",
+        "call_split\nDecisão", "data_object\nVariáveis", "repeat\nLaços", "touch_app\nAções", "account_tree\nFluxos", "ads_click\nGravações",
     ]
     expect(torre.locator("[data-categoria=variaveis]")).to_be_enabled()
-    for categoria in ("decisoes", "variaveis", "lacos", "acoes", "fluxos", "gravacoes"):
+    for categoria in ("decisao", "variaveis", "lacos", "acoes", "fluxos", "gravacoes"):
         expect(torre.locator(f"[data-categoria={categoria}]")).to_be_enabled()
 
 
@@ -131,11 +132,67 @@ def test_a_torre_lista_as_gravacoes_com_pesquisa(abrir_editor, criar):
     expect(pagina.get_by_role("menuitem", name="Gravações")).to_be_visible()
 
 
-def test_sem_gravacoes_a_torre_convida_a_gravar(abrir_editor):
-    pagina = pronto(abrir_editor())
+def abrir_categoria(pagina, nome):
     pagina.get_by_role("button", name="Adicionar bloco").click()
-    pagina.get_by_role("menuitem", name="Gravações").click()
-    expect(pagina.get_by_text("Nenhuma gravação salva ainda")).to_be_visible()
+    pagina.get_by_role("menuitem", name=nome, exact=True).click()
+
+
+@pytest.mark.parametrize("categoria, busca, digitar, primeira", [
+    ("Gravações", "Buscar gravação", "RELATORIO", "Relatório"),
+    ("Fluxos", "Buscar fluxo", "ROTINA diaria", "Rotina diária"),
+    ("Ações", "Buscar ação", "COMBINACAO", "Teclas"),
+    ("Laços", "Buscar laço", "ATE", "Repetir até"),
+])
+def test_cada_categoria_abre_na_busca_vazia_ignora_acentos_e_o_enter_adiciona_a_primeira(abrir_editor, criar, criar_fluxo, categoria, busca, digitar, primeira):
+    gravacoes(criar, "Abrir planilha", "Relatório")
+    criar_fluxo("Conferir estoque", ["Relatório"])
+    criar_fluxo("Rotina diária", ["Relatório"])
+    pagina = pronto(abrir_editor())
+    abrir_categoria(pagina, categoria)
+    campo = pagina.get_by_label(busca)
+    expect(campo).to_be_focused()
+    campo.fill("zzz")
+    expect(pagina.locator("#torre .sem-resultado:visible")).to_have_count(1)
+    pagina.get_by_role("button", name="Voltar às categorias").click()
+    pagina.get_by_role("menuitem", name=categoria, exact=True).click()
+    expect(campo).to_be_focused()
+    expect(campo).to_have_value("")
+    expect(pagina.locator("#torre .sem-resultado:visible")).to_have_count(0)
+    campo.fill(digitar)
+    expect(pagina.locator("#torre .opcao:visible")).to_have_count(1)
+    campo.press("Enter")
+    expect(pagina.locator("#torre")).to_be_hidden()
+    assert titulos(pagina) == [primeira]
+
+
+def test_com_mais_de_seis_opcoes_seis_aparecem_inteiras_e_o_resto_rola(abrir_editor):
+    pagina = pronto(abrir_editor())
+    abrir_categoria(pagina, "Ações")
+    lista = pagina.locator("#lista-acoes")
+    inteiras = """(l) => { const c = l.getBoundingClientRect(); return [...l.children].filter((o) => { const r = o.getBoundingClientRect();
+        return r.top >= c.top && r.bottom <= c.bottom; }).length; }"""
+    assert lista.evaluate(inteiras) == 6
+    assert lista.evaluate("(l) => l.scrollHeight > l.clientHeight && l.scrollWidth === l.clientWidth")
+
+
+def test_numa_janela_baixa_a_lista_encolhe_e_a_torre_cabe(abrir_editor):
+    pagina = pronto(abrir_editor())
+    pagina.set_viewport_size({"width": 700, "height": 420})
+    abrir_categoria(pagina, "Ações")
+    expect(pagina.get_by_label("Buscar ação")).to_be_focused()
+    assert pagina.locator("#torre").bounding_box()["y"] >= 0
+    assert pagina.locator("#lista-acoes").bounding_box()["height"] >= 100
+
+
+@pytest.mark.parametrize("categoria, busca, convite", [
+    ("Gravações", "Buscar gravação", "Nenhuma gravação salva ainda"), ("Fluxos", "Buscar fluxo", "Nenhum outro fluxo salvo"),
+])
+def test_sem_nada_salvo_a_busca_some_e_fica_o_convite(abrir_editor, categoria, busca, convite):
+    pagina = pronto(abrir_editor())
+    abrir_categoria(pagina, categoria)
+    expect(pagina.get_by_text(convite)).to_be_visible()
+    expect(pagina.get_by_label(busca)).to_be_hidden()
+    expect(pagina.locator("#torre .sem-resultado:visible")).to_have_count(0)
 
 
 def test_esc_e_clicar_fora_fecham_a_torre(abrir_editor, criar):

@@ -310,7 +310,7 @@ function* percorrer(lista = estado.blocos) {
 }
 const nasFilas = (b, mudar) => Object.fromEntries(FILAS.filter((f) => b[f]).map((f) => [f, b[f].map(mudar)]));
 const semIds = ({ id, ...b }) => ({ ...b, ...nasFilas(b, semIds) });
-const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
+const temPontos = () => [...percorrer()].some((b) => b.tipo === "clique" || b.tipo === "clicar_em" && (b.modo === "imagem" || b.onde === "area") || b.tipo === "transcrever" && b.x !== undefined || b.condicoes?.some((c) => c.tipo === "imagem" || c.tipo === "cor" && c.onde === "ponto" || c.tipo === "texto" && c.onde === "area"));
 const serializar = () => JSON.stringify({
   nome: campoNome.value.trim(), icone: estado.icone, blocos: estado.blocos.map(semIds), resolucao: temPontos() ? estado.resolucao : null, // sem pontos, o fluxo não tem resolução
   variaveis: estado.variaveis,
@@ -343,7 +343,12 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
-  transcrever: ({ variavel }) => `Tela inteira → ${variavel ?? "?"}`,
+  transcrever: ({ onde, temporario, x, y, variavel }) => {
+    if (onde === "print" && !temporario) return "Escolha o print temporário";
+    if (x === null) return "Marque a área";
+    const area = x === undefined ? "" : `rea em ${x}, ${y}`;
+    return `${onde === "tela" ? "Tela inteira" : onde === "area" ? `Á${area}` : `Print '${temporario}'${area && `, á${area}`}`} → ${variavel ?? "?"}`;
+  },
   calcular: ({ conta, variavel }) => (conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
   fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),

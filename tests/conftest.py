@@ -139,6 +139,9 @@ class DispositivoFalso:
         antes, agora = self.telas_tiradas[arquivo].get(tuple(area), b"tela"), self.recortes.get(tuple(area), b"tela")
         return sum(a == b for a, b in zip(antes, agora)) / max(len(antes), len(agora))
 
+    def recortar_print(self, destino, arquivo, area, tirado):
+        destino.write_bytes(self.telas_tiradas[arquivo].get(tuple(area), b"tela"))
+
     def procurar_imagem(self, arquivo, area, tolerancia, minimo):
         achado = self.achados.get(tuple(area))
         return achado if achado and achado[2] >= minimo else None

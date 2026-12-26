@@ -1,11 +1,16 @@
 """O Transcrever no editor: o painel, o cartão, o salvar e o aviso de quando o transcritor não foi baixado."""
 
+import pytest
 from playwright.sync_api import expect
 
 from test_tela_editor import fluxo_salvo, pronto
 from test_tela_editor_acoes import adicionar_acao, resumos
+from test_tela_editor_clicar_em import arrastar
 from test_tela_editor_decisao import salvar_como, salvo
+from test_tela_editor_print_temporario import print_temporario
 from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
+
+TELA = [640, 360]
 
 
 def com_transcrever(abrir_editor):
@@ -66,3 +71,67 @@ def test_a_janela_principal_vai_para_a_aba(abrir_parado):
     pagina = abrir_parado()
     pagina.evaluate("() => aoNotificar('abrir_ia', null)")
     expect(pagina.locator("#aba-ia")).to_be_visible()
+
+
+# ---- a área e o print temporário ----
+
+
+@pytest.fixture
+def tela(dispositivo, png_de_teste):
+    dispositivo.imagem, dispositivo.tela = png_de_teste, TELA
+
+
+def ler(pagina, nome):
+    pagina.locator("#painel [data-tipo=transcrever]").get_by_role("radio", name=nome).check(force=True)
+
+
+def marcar(pagina, abrir_marcar):
+    pagina.get_by_role("button", name="Marcar a área", exact=True).click()
+    janela = abrir_marcar(iniciar=False)
+    expect(janela.locator("html[data-pronto]")).to_be_attached()
+    arrastar(janela, (101, 61), (201, 141))
+    expect(pagina.locator("#area-transcrever")).to_have_text("X 50 · Y 30 · 50×40")
+
+
+def test_a_area_marcada_vai_no_cartao_e_salva_com_a_resolucao(abrir_editor, abrir_marcar, transcritor, tela, tmp_path):
+    pagina = com_transcrever(abrir_editor)
+    expect(pagina.locator("#area-de-leitura")).to_be_hidden()
+    expect(pagina.locator("#print-transcrever")).to_be_hidden()
+    pagina.get_by_label("Guardar o texto em").select_option("lido")
+    ler(pagina, "Área marcada")
+    assert resumos(pagina) == ["Marque a área"]
+    marcar(pagina, abrir_marcar)
+    assert resumos(pagina) == ["Área em 50, 30 → lido"]
+    salvar_como(pagina)
+    salvo(pagina)
+    dados = fluxo_salvo(tmp_path, "f")
+    assert dados["blocos"] == [{"tipo": "transcrever", "onde": "area", "variavel": "lido", "prazo": 300, "x": 50, "y": 30, "largura": 50, "altura": 40}]
+    assert dados["resolucao"] == TELA
+
+
+def test_o_print_temporario_inteiro_ou_so_uma_area(abrir_editor, abrir_marcar, transcritor, tela, tmp_path):
+    pagina = pronto(abrir_editor())
+    abrir_variaveis(pagina)
+    criar_variavel(pagina, "lido", "string", Valor="x")
+    painel(pagina).get_by_role("button", name="Fechar o painel").click()
+    print_temporario(pagina, "antes")
+    adicionar_acao(pagina, "Transcrever")
+    pagina.get_by_label("Guardar o texto em").select_option("lido")
+    ler(pagina, "Print temporário")
+    assert resumos(pagina)[1] == "Escolha o print temporário"
+    lista = pagina.locator("#temporario-transcrever")
+    assert lista.locator("option").all_inner_texts() == ["Escolha o print", "antes"]
+    lista.select_option("antes")
+    assert resumos(pagina)[1] == "Print 'antes' → lido"
+    salvar_como(pagina)
+    salvo(pagina)
+    dados = fluxo_salvo(tmp_path, "f")
+    assert dados["blocos"][1] == {"tipo": "transcrever", "onde": "print", "temporario": "antes", "variavel": "lido", "prazo": 300}
+    assert dados.get("resolucao") is None
+    pagina.get_by_label("Só uma área do print").check(force=True)
+    assert resumos(pagina)[1] == "Marque a área"
+    marcar(pagina, abrir_marcar)
+    assert resumos(pagina)[1] == "Print 'antes', área em 50, 30 → lido"
+    ler(pagina, "Tela inteira")
+    assert resumos(pagina)[1] == "Tela inteira → lido"
+    expect(pagina.locator("#area-de-leitura")).to_be_hidden()

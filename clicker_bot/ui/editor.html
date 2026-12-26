@@ -187,11 +187,27 @@
       <p class="dica">Primeiro os parênteses, depois a potência, × e ÷ e, por fim, + e −. No teclado, * vira ×, / vira ÷ e ^ abre o expoente. Só variáveis numéricas de regra fixa recebem o resultado.</p>
     </div>
     <div data-tipo="transcrever" hidden>
+      <span class="rotulo-campo">Ler</span>
+      <div class="campo-ciclos">
+        <label class="chip"><input type="radio" name="onde-transcrever" value="tela"><span class="icone" aria-hidden="true">fullscreen</span>Tela inteira</label>
+        <label class="chip"><input type="radio" name="onde-transcrever" value="area"><span class="icone" aria-hidden="true">crop</span>Área marcada</label>
+        <label class="chip"><input type="radio" name="onde-transcrever" value="print"><span class="icone" aria-hidden="true">hourglass_empty</span>Print temporário</label>
+      </div>
+      <div id="print-transcrever">
+        <label class="rotulo-campo" for="temporario-transcrever">Print temporário</label>
+        <select id="temporario-transcrever" class="campo"></select>
+        <label class="chip chip-duplo"><input type="checkbox" id="parte-do-print"><span class="icone" aria-hidden="true">crop</span>Só uma área do print</label>
+      </div>
+      <div id="area-de-leitura">
+        <span class="rotulo-campo">Área</span>
+        <output id="area-transcrever" class="campo ponto-clique">Nenhuma área marcada</output>
+        <button type="button" id="marcar-area-transcrever" class="botao escolher-teclas"><span class="icone" aria-hidden="true">crop</span>Marcar a área</button>
+      </div>
       <label class="rotulo-campo" for="destino-transcrever">Guardar o texto em</label>
       <select id="destino-transcrever" class="campo" aria-label="Guardar o texto em"></select>
       <label class="rotulo-campo" for="prazo-transcrever">Prazo (min)</label>
       <input type="number" id="prazo-transcrever" class="campo" min="1" max="30" step="1" inputmode="numeric">
-      <p class="dica">Lê todo o texto da tela, em português ou inglês, e o guarda numa variável String de regra fixa. O bloco seguinte começa assim que o texto chega; se o prazo acabar antes, a execução para. Nada sai do seu PC.</p>
+      <p class="dica">Lê todo o texto, em português ou inglês, e o guarda numa variável String de regra fixa. O bloco seguinte começa assim que o texto chega; se o prazo acabar antes, a execução para. Nada sai do seu PC.</p>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>

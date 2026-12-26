@@ -711,8 +711,8 @@ ACOES = {
         f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
     ),
     "transcrever": (
-        lambda r: r.keys() == {"onde", "variavel", "prazo"} and r["onde"] == "tela" and type(r["variavel"]) is str and numero_entre(r["prazo"], *PRAZO),
-        "Transcrever: escolha a variável de texto que recebe o que for lido e um prazo de 1 a 30 minutos.",
+        lambda r: transcrever_valido(r),  # definida adiante, junto do "Clicar em"
+        "Transcrever: escolha a variável de texto que recebe o que for lido, marque a área ou escolha o print temporário, se for usar um, e dê um prazo de 1 a 30 minutos.",
     ),
     "fluxo": (
         lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos", "imagens"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")
@@ -769,6 +769,25 @@ def clicar_em_valido(r):
         and (r["modo"] == "imagem" and resto.keys() == {"x", "y", "largura", "altura", "referencia", "semelhanca"} and imagem_valida(resto)
              or r["modo"] == "texto" and texto_valido(resto))
     )
+
+
+def transcrever_valido(r):
+    """Os campos de "Transcrever": a variável, o prazo e o que ler: a tela inteira, uma área marcada nela ou um print temporário, inteiro ou só uma área dele."""
+    area, onde = {"x", "y", "largura", "altura"}, r.get("onde")
+    na_area = onde == "area" or onde == "print" and "x" in r
+    return (
+        onde in ("tela", "area", "print")
+        and r.keys() == {"onde", "variavel", "prazo"} | (area if na_area else set()) | ({"temporario"} if onde == "print" else set())
+        and type(r["variavel"]) is str and numero_entre(r["prazo"], *PRAZO)
+        and (onde != "print" or nome_temporario_valido(r["temporario"]))
+        and (not na_area or all(coordenada(r[k]) for k in area) and r["largura"] > 0 and r["altura"] > 0)
+    )
+
+
+def o_que_transcreve(b):
+    """O que o Transcrever lê, por extenso, para o histórico."""
+    area = f"área em {b['x']}, {b['y']}" if "x" in b else ""
+    return {"tela": "a tela inteira", "area": f"a {area}"}.get(b["onde"]) or f"o print temporário {b['temporario']}{area and ', ' + area}"
 
 
 def texto_valido(r):
@@ -930,25 +949,25 @@ def gravacoes_de(blocos):
 
 
 def marcada_na_tela(condicao):
-    """A condição (ou o "Clicar em") olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto."""
+    """A condição (ou o "Clicar em" ou o Transcrever) olha um lugar marcado na tela: o ponto da cor, a área da imagem ou a do texto (também a de um print temporário)."""
     return (condicao["tipo"] == "imagem" or condicao["tipo"] == "cor" and condicao["onde"] == "ponto" or condicao["tipo"] in ("texto", "clicar_em") and condicao.get("onde") == "area"
-            or condicao["tipo"] == "clicar_em" and condicao["modo"] == "imagem")
+            or condicao["tipo"] == "clicar_em" and condicao["modo"] == "imagem" or condicao["tipo"] == "transcrever" and "x" in condicao)
 
 
 def com_ponto_de(blocos):
     """Os cliques e as condições marcadas na tela (cor de ponto, imagem) da fila, em qualquer profundidade: tudo o que só vale na resolução em que foi marcado."""
     yield from blocos_de(blocos, "clique")
-    yield from filter(marcada_na_tela, blocos_de(blocos, "clicar_em"))
+    yield from filter(marcada_na_tela, blocos_de(blocos, "clicar_em", "transcrever"))
     for d in blocos_de(blocos, *COM_CONDICOES):
         yield from filter(marcada_na_tela, d["condicoes"])
 
 
 def recusa_dos_temporarios(blocos):
-    """A condição que compara com um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} da primeira, ou None."""
+    """A condição ou o Transcrever que usa um print temporário que nenhuma ação do mesmo fluxo tira: {"motivo", "caminho"} do primeiro, ou None."""
     tirados = {b["temporario"] for b in blocos_de(blocos, "print") if "temporario" in b}
     for caminho, b in com_caminhos(blocos):
-        for c in b.get("condicoes", ()):
-            if c["tipo"] == "imagem" and c.get("temporario", "") not in tirados | {""}:
+        for c in (b,) if b["tipo"] == "transcrever" else b.get("condicoes", ()):
+            if c["tipo"] in ("imagem", "transcrever") and c.get("temporario", "") not in tirados | {""}:
                 return {"motivo": f'Nenhuma ação "Print temporário" do fluxo tira o print temporário {c["temporario"]}.', "caminho": caminho}
     return None
 
@@ -1018,7 +1037,7 @@ def com_dados(blocos, lidas, resolucao=None, imagens=None):
             return b | {"dados": lidas[b["nome"]]}
         if b["tipo"] == "clique" or b["tipo"] == "print" and "temporario" in b and resolucao:
             return b | {"resolucao": resolucao}
-        if b["tipo"] == "clicar_em":
+        if b["tipo"] in ("clicar_em", "transcrever"):
             return ponto(b)
         return b | {"condicoes": [ponto(c) for c in b["condicoes"]]} if b["tipo"] in COM_CONDICOES else b
 

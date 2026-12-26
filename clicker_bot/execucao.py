@@ -16,7 +16,7 @@ from clicker_bot.motor import Interrompido, PrazoEsgotado
 from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
-    identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, OPERADORES,
+    identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, o_que_transcreve, OPERADORES,
     PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
 from clicker_bot.transcricao import LIMITE, PERGUNTA, sem_latex
@@ -417,6 +417,12 @@ class Execucao:
         esperada = bytes.fromhex(condicao["cor"][1:])
         return all(abs(a - b) <= condicao["tolerancia"] for a, b in zip(dispositivo.cor_do_pixel(x, y), esperada))
 
+    def _print_temporario(self, nome):
+        """(arquivo, área fotografada) do print temporário `nome`."""
+        if not (foto := self._prints.get(nome)):
+            raise RuntimeError(f"O print temporário {nome} ainda não foi tirado.")
+        return foto
+
     def _condicao_imagem(self, condicao):
         """Pelo menos `semelhanca` % dos pixels da área marcada estão dentro da tolerância por canal do print de referência?
         No modo "existe", de um pedaço da área do tamanho da referência, em qualquer lugar dela."""
@@ -425,8 +431,7 @@ class Execucao:
             dispositivo.trocar_resolucao(*condicao["resolucao"])
         area = [condicao[k] for k in ("x", "y", "largura", "altura")]
         if "temporario" in condicao:
-            if not (foto := self._prints.get(condicao["temporario"])):
-                raise RuntimeError(f"O print temporário {condicao['temporario']} ainda não foi tirado.")
+            foto = self._print_temporario(condicao["temporario"])
             return dispositivo.semelhanca_do_print(foto[0], area, TOLERANCIA_DA_IMAGEM, foto[1]) >= condicao["semelhanca"] / 100
         if condicao.get("modo") == "existe":
             return dispositivo.procurar_imagem(Path(condicao["arquivo"]), area, TOLERANCIA_DA_IMAGEM, condicao["semelhanca"] / 100) is not None
@@ -541,13 +546,23 @@ class Execucao:
         estado[1] = resultado
 
     def _acao_transcrever(self, bloco, ex):
-        """Fotografa a tela inteira, pede o texto ao transcritor e o guarda na variável. O avançar encerra a leitura e a deixa como estava."""
+        """Fotografa a tela inteira ou a área (ou usa o print temporário), pede o texto ao transcritor e o guarda na variável. O avançar encerra a leitura e a deixa como estava."""
         dispositivo, estado = self._dispositivo, self._variaveis[bloco["variavel"].casefold()]
         self._temporarios.mkdir(parents=True, exist_ok=True)
         arquivo = self._temporarios / f"{next(self._numeros)}.png"
-        dispositivo.guardar_print(arquivo)
-        imagem = arquivo.read_bytes()
-        arquivo.unlink()
+        area = [bloco[k] for k in ("x", "y", "largura", "altura")] if "x" in bloco else None
+        if bloco["onde"] == "print":  # já foi tirado: a resolução da tela não importa mais
+            foto = self._print_temporario(bloco["temporario"])
+            if area:
+                dispositivo.recortar_print(arquivo, foto[0], area, foto[1])
+        elif area:
+            if bloco["resolucao"] != dispositivo.resolucao():
+                dispositivo.trocar_resolucao(*bloco["resolucao"])
+            dispositivo.recortar_tela(arquivo, area)
+        else:
+            dispositivo.guardar_print(arquivo)
+        imagem = (arquivo if area or bloco["onde"] == "tela" else foto[0]).read_bytes()
+        arquivo.unlink(missing_ok=True)
         resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
         try:
             lido, inteiro = self._motor.perguntar(self._transcritor, PERGUNTA, imagem, min(resto, bloco["prazo"]), ex.interromper)
@@ -565,7 +580,7 @@ class Execucao:
             comeco = " ".join(lido[:200].split())
             comeco = f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”" if comeco else "nenhum texto"
             corte = "" if inteiro and len(lido) <= LIMITE else " (cortado: o texto era longo demais)"
-            self._registro.transcricao(f"Transcrever a tela inteira → {estado[0]['nome']}: {comeco}{corte}")
+            self._registro.transcricao(f"Transcrever {o_que_transcreve(bloco)} → {estado[0]['nome']}: {comeco}{corte}")
         estado[1] = lido[:LIMITE]
 
     def _acao_texto(self, bloco, ex):

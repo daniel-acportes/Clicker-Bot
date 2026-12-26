@@ -210,3 +210,93 @@ def test_exportar_e_importar_levam_a_acao(app, escolha, tmp_path):
 def test_abrir_a_tela_de_download_mostra_a_janela_e_leva_a_aba(app, principal, notificadas):
     app.abrir_inteligencia_artificial()
     assert principal.pedidos == ["mostrar"] and notificadas() == [["abrir_ia", None]]
+
+
+# ---- uma área ou um print temporário ----
+
+
+AREA = {"x": -300, "y": 40, "largura": 200, "altura": 100}  # origem negativa: um monitor à esquerda do principal
+NA_AREA = (-300, 40, 200, 100)
+
+
+def na_area(**campos):
+    return transcrever() | {"onde": "area"} | AREA | campos
+
+
+def do_print(nome="a", **campos):
+    return transcrever() | {"onde": "print", "temporario": nome} | campos
+
+
+def print_(nome="a"):
+    return {"tipo": "print", "temporario": nome}
+
+
+@pytest.mark.parametrize("bloco", [na_area(), do_print(), do_print(**AREA)])
+def test_as_tres_fontes_vao_no_arquivo(app, tmp_path, bloco):
+    assert salvar(app, "f", [print_(), bloco], variaveis=[T], resolucao=[1920, 1080]) is None
+    salvo = json.loads((tmp_path / "fluxos" / "f.json").read_text(encoding="utf-8"))
+    assert salvo["blocos"][1] == bloco and salvo.get("resolucao") == ([1920, 1080] if "x" in bloco else None)
+
+
+@pytest.mark.parametrize("bloco, trecho", [
+    (na_area(x=None), "Transcrever"),
+    (na_area(largura=0), "Transcrever"),
+    (transcrever() | {"onde": "area"}, "Transcrever"),
+    (transcrever() | {"temporario": "a"}, "Transcrever"),
+    (do_print(None), "Transcrever"),
+    (do_print(x=1), "Transcrever"),
+    (do_print("b"), "Nenhuma ação"),
+])
+def test_salvar_recusa_a_fonte_incompleta(app, bloco, trecho):
+    recusa = salvar(app, "f", [print_(), bloco], variaveis=[T], resolucao=[1920, 1080])
+    assert recusa["caminho"] == [1] and trecho in recusa["motivo"]
+
+
+def lido_de(app, dispositivo, esperar_fim, motor, *blocos, resolucao=(1920, 1080)):
+    assert salvar(app, "f", list(blocos), variaveis=[T], resolucao=list(resolucao)) is None
+    app.selecionar_fluxo("f")
+    dispositivo.ao_atalho("executar")
+    fim = esperar_fim()[-1][1]
+    return [p["imagem"] for p in motor.pedidos], fim
+
+
+def test_so_a_area_chega_ao_transcritor(app, dispositivo, esperar_fim, motor, transcritor):
+    dispositivo.recortes[NA_AREA] = b"so a area"
+    assert lido_de(app, dispositivo, esperar_fim, motor, na_area()) == ([b"so a area"], {})
+    assert [l["texto"] for l in linhas(app)] == ["Transcrever a área em -300, 40 → t: “texto lido”"]
+
+
+def test_o_print_e_lido_como_era_quando_foi_tirado(app, dispositivo, esperar_fim, motor, transcritor):
+    dispositivo.imagem, dispositivo.recortes[NA_AREA] = b"antes", b"pedaco de antes"
+
+    def depois(*a):
+        dispositivo.imagem, dispositivo.recortes[NA_AREA] = b"depois", b"pedaco de depois"
+        return "lido", True
+
+    perguntar = motor.perguntar
+    motor.perguntar = lambda *a: (perguntar(*a), depois())[1]
+    assert lido_de(app, dispositivo, esperar_fim, motor, print_(), do_print(), do_print(**AREA))[0] == [b"antes", b"pedaco de antes"]
+    assert [l["texto"] for l in linhas(app)] == [
+        "Transcrever o print temporário a → t: “lido”", "Transcrever o print temporário a, área em -300, 40 → t: “lido”",
+    ]
+
+
+def test_ler_um_print_que_ainda_nao_existe_para_com_o_motivo(app, dispositivo, esperar_fim, motor, transcritor):
+    imagens, fim = lido_de(app, dispositivo, esperar_fim, motor, do_print(), print_())
+    assert imagens == [] and "O print temporário a ainda não foi tirado." in fim["aviso"]
+
+
+@pytest.mark.parametrize("bloco, trocas", [(na_area(), [[1600, 900]]), (transcrever(), [])])
+def test_so_a_area_da_tela_troca_a_resolucao(app, dispositivo, esperar_fim, motor, transcritor, bloco, trocas):
+    dispositivo.aceitos = [[1920, 1080], [1600, 900]]
+    lido_de(app, dispositivo, esperar_fim, motor, bloco, resolucao=(1600, 900))
+    assert [t for t, _ in dispositivo.trocas if t != "restaurar"] == trocas
+
+
+def test_ler_o_print_nao_troca_a_resolucao_da_tela(app, criar, dispositivo, esperar_fim, motor, transcritor):
+    """Uma gravação deixou a tela em outra resolução: o print já foi tirado, e lê-lo não mexe nela."""
+    dispositivo.aceitos = [[1920, 1080], [1600, 900]]
+    criar("g")
+    gravacao = {"tipo": "gravacao", "nome": "g", "velocidade": 1, "ciclos": 1}
+    lido_de(app, dispositivo, esperar_fim, motor, print_(), gravacao, do_print(**AREA), resolucao=(1600, 900))
+    assert [t for t, _ in dispositivo.trocas] == [[1600, 900], [1920, 1080]]

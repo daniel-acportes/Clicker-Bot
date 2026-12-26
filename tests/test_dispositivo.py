@@ -175,3 +175,14 @@ def test_o_print_temporario_e_recortado_a_partir_da_origem_da_tela_virtual(monke
     monkeypatch.setattr(modulo.user32, "GetSystemMetrics", lambda indice: {76: origem[0], 77: origem[1]}[indice], raising=False)
     monkeypatch.setattr(modulo.Dispositivo, "_recorte", staticmethod(lambda a: bitmap(a[2], a[3], [0, 0, a[2], a[3]])))
     assert modulo.Dispositivo().semelhanca_do_print(arquivo, area, 10, [*origem, 30, 20]) == 1.0
+    monkeypatch.setattr(modulo.Dispositivo, "_recorte", staticmethod(lambda a: _aberto(tmp_path / "parte.png")))
+    modulo.Dispositivo().recortar_print(tmp_path / "parte.png", arquivo, area, [*origem, 30, 20])
+    assert modulo.Dispositivo().semelhanca_do_print(arquivo, area, 10, [*origem, 30, 20]) == 1.0
+    with pytest.raises(OSError, match="não cabe"):
+        modulo.Dispositivo().recortar_print(tmp_path / "fora.png", arquivo, [28, 3, 40, 4], [*origem, 30, 20])
+
+
+def _aberto(arquivo):
+    from System.Drawing import Bitmap
+
+    return Bitmap(str(arquivo))

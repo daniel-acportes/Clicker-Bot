@@ -30,6 +30,7 @@ class Modelos:
     def __init__(self, pasta, abrir=urlopen, ao_mudar=lambda estado: None, catalogo=CATALOGO):
         self._pasta, self._abrir, self._ao_mudar, self._catalogo = pasta, abrir, ao_mudar, catalogo
         self.motor = pasta / MOTOR
+        self.transcritor = tuple(pasta / a["nome"] for a in catalogo if not a["nome"].endswith(".zip"))  # o modelo e o projetor de imagens
         self._baixando, self._cancelar = False, Event()
         self._progresso, self._erro = 0, ""
 

@@ -186,6 +186,13 @@
       <select id="destino-calcular" class="campo" aria-label="Guardar em"></select>
       <p class="dica">Primeiro os parênteses, depois a potência, × e ÷ e, por fim, + e −. No teclado, * vira ×, / vira ÷ e ^ abre o expoente. Só variáveis numéricas de regra fixa recebem o resultado.</p>
     </div>
+    <div data-tipo="transcrever" hidden>
+      <label class="rotulo-campo" for="destino-transcrever">Guardar o texto em</label>
+      <select id="destino-transcrever" class="campo" aria-label="Guardar o texto em"></select>
+      <label class="rotulo-campo" for="prazo-transcrever">Prazo (min)</label>
+      <input type="number" id="prazo-transcrever" class="campo" min="1" max="30" step="1" inputmode="numeric">
+      <p class="dica">Lê todo o texto da tela, em português ou inglês, e o guarda numa variável String de regra fixa. O bloco seguinte começa assim que o texto chega; se o prazo acabar antes, a execução para. Nada sai do seu PC.</p>
+    </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>
     </div>
@@ -350,6 +357,21 @@
     </form>
   </dialog>
 
+  <dialog id="sem-transcritor" aria-labelledby="titulo-sem-transcritor">
+    <form method="dialog">
+      <header>
+        <span class="caixa icone" aria-hidden="true">download</span>
+        <h2 id="titulo-sem-transcritor">Falta o transcritor</h2>
+        <button type="button" class="fechar icone" aria-label="Fechar">close</button>
+      </header>
+      <p>A ação já está no fluxo, mas ele só roda depois de baixar o transcritor. O download fica na janela principal, e este editor continua aberto.</p>
+      <footer>
+        <button type="button" class="botao cancelar">Agora não</button>
+        <button class="botao principal">Ir para o download</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog id="descartar-editor" class="perigo" aria-labelledby="titulo-descartar-editor">
     <form method="dialog">
       <header>
@@ -372,6 +394,7 @@
   <!-- o editor em pedaços, nesta ordem: os outros usam ao carregar as constantes e o estado do editor.js, e o editor_comandos.js, por último, começa o editor -->
   <script src="editor.js"></script>
   <script src="editor_campos.js"></script>
+  <script src="editor_transcrever.js"></script>
   <script src="editor_variaveis.js"></script>
   <script src="editor_valores_proprios.js"></script>
   <script src="editor_marcar.js"></script>

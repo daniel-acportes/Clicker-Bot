@@ -13,6 +13,7 @@ from pathlib import Path
 
 from clicker_bot import agendamentos
 from clicker_bot.contas import motivo_da_conta, TAMANHO_DA_CONTA
+from clicker_bot.transcricao import PRAZO
 from clicker_bot.numeros import como_decimal, escrever_numero, EXATO, FORMATOS, ler_numero, LIMITE_COM_FORMATO, motivo_do_milhao
 
 
@@ -603,6 +604,8 @@ def usos_de_variaveis(blocos):
             yield aqui, b, b["variavel"], "Próximo valor"
         elif b["tipo"] == "calcular":
             yield from ((aqui, b, nome, "Calcular") for nome in [*USO_DE_VARIAVEL.findall(b["conta"]), b["variavel"]] if nome)
+        elif b["tipo"] == "transcrever":
+            yield aqui, b, b["variavel"], "Transcrever"
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel":
                 rotulo = "Condição da decisão" if b["tipo"] == "decisao" else 'Condição do "Repetir até"'
@@ -653,6 +656,8 @@ def recusa_dos_usos(blocos, variaveis):
             return {"motivo": f"A variável {nome} é fixa: ela não tem próximo valor.", "caminho": caminho}
         if b["tipo"] == "calcular" and (motivo := motivo_do_calculo(b, por_nome)):
             return {"motivo": motivo, "caminho": caminho}
+        if b["tipo"] == "transcrever" and ((v := por_nome[nome.casefold()])["regra"] != "fixo" or v["tipo"] != "string"):
+            return {"motivo": f"Transcrever: só uma variável de texto de regra fixa recebe o que foi lido, e {v['nome']} não é.", "caminho": caminho}
         for c in b.get("condicoes", ()):
             if c["tipo"] == "variavel" and (motivo := motivo_da_comparacao(c, por_nome)):
                 return {"motivo": motivo, "caminho": caminho}
@@ -663,7 +668,7 @@ def onde_na_fila(caminho):
 
 
 def trocar_variavel(blocos, nome, novo):
-    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nos "Próximo valor" e nas condições."""
+    """A fila com a variável `nome` chamada `novo`, em qualquer profundidade: nos textos, no nome dos prints, nas contas, nos "Próximo valor", nos Transcrever e nas condições."""
     mesmo = lambda outro: type(outro) is str and outro.casefold() == nome.casefold()  # noqa: E731
     troca = lambda texto: USO_DE_VARIAVEL.sub(lambda m: f"{{{novo}}}" if mesmo(m[1]) else m[0], texto)  # noqa: E731
 
@@ -672,7 +677,7 @@ def trocar_variavel(blocos, nome, novo):
             b = b | {"texto": troca(b["texto"])}
         elif b["tipo"] == "print" and "nome" in b:
             b = b | {"nome": troca(b["nome"])}
-        elif b["tipo"] == "proximo" and mesmo(b["variavel"]):
+        elif b["tipo"] in ("proximo", "transcrever") and mesmo(b["variavel"]):
             b = b | {"variavel": novo}
         elif b["tipo"] == "calcular":
             b = b | {"conta": troca(b["conta"]), "variavel": novo if mesmo(b["variavel"]) else b["variavel"]}
@@ -704,6 +709,10 @@ ACOES = {
     "calcular": (
         lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and motivo_da_conta(r["conta"]) is None,
         f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
+    ),
+    "transcrever": (
+        lambda r: r.keys() == {"onde", "variavel", "prazo"} and r["onde"] == "tela" and type(r["variavel"]) is str and numero_entre(r["prazo"], *PRAZO),
+        "Transcrever: escolha a variável de texto que recebe o que for lido e um prazo de 1 a 30 minutos.",
     ),
     "fluxo": (
         lambda r: {"nome"} <= r.keys() <= {"nome", "valores", "lacos", "imagens"} and type(r["nome"]) is str and not motivo_do_nome(r["nome"], "o fluxo")

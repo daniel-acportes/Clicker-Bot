@@ -12,12 +12,14 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
+from clicker_bot.motor import Interrompido, PrazoEsgotado
 from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
 from clicker_bot.regras import (
     AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
     identidade, formato_de, itens_do_array, JUNCOES, ler_fluxo, LIMITE_DE_VARIAVEL, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, NUMERICOS, OPERADORES,
     PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
+from clicker_bot.transcricao import LIMITE, PERGUNTA, sem_latex
 
 PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
 TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
@@ -125,7 +127,7 @@ class Execucao:
     A App só a começa, pede para parar ou avançar e recebe o "fim". Sem os argumentos depois do `dispositivo`, serve só para avaliar
     uma condição que não depende da execução (o "Testar agora" do editor)."""
 
-    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None):
+    def __init__(self, dispositivo, ao_terminar=None, registro=None, em_fluxo=False, nome=None, pausa=lambda: 0, abrir=None, fluxos=None, pontos=None, temporarios=None, documentos=None, motor=None, transcritor=None):
         self._dispositivo = dispositivo
         self._ao_terminar = ao_terminar  # recebe o que vai no evento "fim"
         self._registro = registro  # o do histórico
@@ -134,6 +136,7 @@ class Execucao:
         self._abrir = abrir  # `App._abrir`: confere e abre o fluxo de dentro na hora de entrar nele
         self._fluxos, self._pontos = fluxos, pontos  # a pasta dos fluxos (e das imagens deles) e a dos pontos de parada
         self._temporarios, self._documentos = temporarios, documentos  # a pasta dos prints temporários; None: a Documentos do usuário
+        self._motor, self._transcritor = motor, transcritor  # quem lê o que o Transcrever pede, e os arquivos do modelo dele
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper = Event(), Event()
         self._variaveis, self._prints, self._numeros = {}, {}, count()  # prints: nome -> (arquivo, quando), só do fluxo que está executando
@@ -175,6 +178,9 @@ class Execucao:
             aviso = {"aviso": f"{agendado or 'A execução'} parou por um erro: {erro}"}
             resultado, motivo = "erro", str(erro)
         self._soltar(presas)
+        if self._motor:
+            with suppress(Exception):
+                self._motor.fechar()  # o modelo só ocupa a memória durante a execução
         shutil.rmtree(self._temporarios, ignore_errors=True)
         if self._dispositivo.resolucao() != resolucao:  # terminou, parou, deu erro ou o app está fechando
             with suppress(Exception):
@@ -533,6 +539,34 @@ class Execucao:
         if self._registro:
             self._registro.calculo(f"Calcular: {registrado} = {tipo_de(v)[1](resultado)} → {v['nome']}")
         estado[1] = resultado
+
+    def _acao_transcrever(self, bloco, ex):
+        """Fotografa a tela inteira, pede o texto ao transcritor e o guarda na variável. O avançar encerra a leitura e a deixa como estava."""
+        dispositivo, estado = self._dispositivo, self._variaveis[bloco["variavel"].casefold()]
+        self._temporarios.mkdir(parents=True, exist_ok=True)
+        arquivo = self._temporarios / f"{next(self._numeros)}.png"
+        dispositivo.guardar_print(arquivo)
+        imagem = arquivo.read_bytes()
+        arquivo.unlink()
+        resto = ex.limite - dispositivo.agora() if ex.limite else bloco["prazo"]
+        try:
+            lido, inteiro = self._motor.perguntar(self._transcritor, PERGUNTA, imagem, min(resto, bloco["prazo"]), ex.interromper)
+        except Interrompido:
+            ex.avancou = not ex.parar.is_set()
+            return
+        except PrazoEsgotado:
+            if resto < bloco["prazo"]:  # acabou o tempo de execução, não o prazo do bloco
+                return dispositivo.esperar(ex.limite, ex.interromper)
+            raise RuntimeError(f"Transcrever: o texto não chegou em {bloco['prazo'] / 60:g} min".replace(".", ",")) from None
+        except RuntimeError as erro:
+            raise RuntimeError(f"Transcrever: {erro}") from erro
+        lido = sem_latex(lido).strip()
+        if self._registro:
+            comeco = " ".join(lido[:200].split())
+            comeco = f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”" if comeco else "nenhum texto"
+            corte = "" if inteiro and len(lido) <= LIMITE else " (cortado: o texto era longo demais)"
+            self._registro.transcricao(f"Transcrever a tela inteira → {estado[0]['nome']}: {comeco}{corte}")
+        estado[1] = lido[:LIMITE]
 
     def _acao_texto(self, bloco, ex):
         unidades = self._com_valores(bloco["texto"]).encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois

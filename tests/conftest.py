@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 
 from clicker_bot.dispositivo import SemOcr
 from clicker_bot.app import MANTER, App, mudar_item
+from clicker_bot.motor import Interrompido
 
 PAGINA = Path(__file__).parent.parent / "clicker_bot" / "ui" / "index.html"
 PAGINA_DO_EDITOR = PAGINA.with_name("editor.html")
@@ -283,10 +284,44 @@ def principal():
     return JanelaDoEditor()
 
 
+class MotorFalso:
+    """Faz o papel do módulo do motor: `respostas`, uma por pergunta, são um texto, (texto, inteiro) ou a exceção a lançar."""
+
+    def __init__(self):
+        self.respostas, self.pedidos = [], []
+        self.demorar = False  # a resposta só acaba quando mandam interromper
+        self.fechado, self.fechamentos = True, 0
+
+    def perguntar(self, arquivos, texto, imagem, prazo, interromper):
+        self.fechado = False
+        self.pedidos.append({"arquivos": arquivos, "texto": texto, "imagem": imagem, "prazo": prazo})
+        if self.demorar and interromper.wait(5):
+            raise Interrompido
+        resposta = self.respostas.pop(0) if self.respostas else "texto lido"
+        if isinstance(resposta, Exception):
+            raise resposta
+        return resposta if isinstance(resposta, tuple) else (resposta, True)
+
+    def fechar(self):
+        self.fechado = True
+        self.fechamentos += 1
+
+
 @pytest.fixture
-def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador, principal):
+def motor():
+    return MotorFalso()
+
+
+@pytest.fixture
+def transcritor(app, monkeypatch):
+    """O transcritor está baixado."""
+    monkeypatch.setattr(app._modelos, "_pronto", lambda arquivo: True)
+
+
+@pytest.fixture
+def app(dispositivo, tmp_path, notificacoes, escolha, editor, marcador, principal, motor):
     documentos = tmp_path.with_name(tmp_path.name + "-documentos")  # fora da pasta de dados, como no Windows
-    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos, janela=principal)
+    return App(dispositivo, tmp_path, lambda evento, dados=None: notificacoes.put([evento, dados]), arquivo=escolha, editor=editor, marcador=marcador, documentos=documentos, janela=principal, motor=motor)
 
 
 def todos(blocos):

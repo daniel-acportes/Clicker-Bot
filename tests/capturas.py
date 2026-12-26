@@ -74,6 +74,8 @@ EDITOR = {
     "editor-torre-acoes": None,
     "editor-acoes": "Fechamento do dia",
     "editor-clique": "Fechamento do dia",
+    "editor-transcrever": "Fechamento do dia",
+    "editor-sem-transcritor": "Fechamento do dia",
     "editor-clicar-em": None,
     "editor-clicar-em-texto": None,
     "editor-torre-fluxos": None,
@@ -128,6 +130,10 @@ COM_CLICAR_EM = lambda pagina: pagina.evaluate(  # noqa: E731
 COM_CLICAR_EM_TEXTO = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.blocos.push(comId({ tipo: "clicar_em", modo: "texto", texto: "Salvar como", onde: "area", x: 100, y: 200, largura: 400, altura: 300, botao: "left", duplo: false, prazo: 10 }));
       estado.resolucao = [1920, 1080]; desenhar(); centralizar({ animar: false }); }"""
+)
+COM_TRANSCREVER = lambda pagina: pagina.evaluate(  # noqa: E731
+    """() => { estado.variaveis = [{ nome: "enunciado", tipo: "string", regra: "fixo", valor: "" }];
+      estado.blocos.push(comId({ tipo: "transcrever", onde: "tela", variavel: "enunciado", prazo: 300 })); desenhar(); centralizar({ animar: false }); }"""
 )
 FLUXOS_DA_TORRE = lambda pagina: pagina.get_by_role("menuitem", name="Fluxos", exact=True).click()  # noqa: E731
 COM_FLUXO = lambda pagina: (MAIS(pagina), FLUXOS_DA_TORRE(pagina), pagina.get_by_role("button", name="Adicionar Fechamento do dia", exact=True).click())  # noqa: E731
@@ -234,6 +240,8 @@ EDITOR_TELAS = {
     "editor-clique": [COM_CLIQUE, card("Clique")],
     "editor-clicar-em": [COM_CLICAR_EM, card("Clicar em")],
     "editor-clicar-em-texto": [COM_CLICAR_EM_TEXTO, card("Clicar em")],
+    "editor-transcrever": [COM_TRANSCREVER, card("Transcrever")],
+    "editor-sem-transcritor": [MAIS, ACOES_DA_TORRE, lambda pagina: pagina.get_by_role("button", name="Adicionar Transcrever").click(), lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-torre-fluxos": [MAIS, FLUXOS_DA_TORRE],
     "editor-fluxo": [COM_FLUXO, card("Fechamento do dia")],
     "editor-torre-decisoes": [MAIS, DECISOES_DA_TORRE],
@@ -376,6 +384,7 @@ JANELAS = {
     "exportar": "exportar",
     "substituir-importacao": "importar-aviso",
     "apagar-transcritor": "ia-apagar",
+    "sem-transcritor": "editor-sem-transcritor",
 }
 COM_PARTICOES = {t for t in TELAS if "particao" in t or "particoes" in t or t == "exportar"}
 COM_AGENDAMENTOS = {t for t in TELAS if t.startswith("agendamento")}

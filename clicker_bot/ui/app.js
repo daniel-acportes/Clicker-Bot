@@ -270,6 +270,7 @@ function aoNotificar(evento, dados) {
   if (evento === "fim" && dados.substituir) substituir(dados.substituir);
   if (evento === "atualizacao") mostrarAtualizacao(dados);
   if (evento === "modelos") mostrarModelos(dados);
+  if (evento === "abrir_ia") trocarAba("ia");
   if (evento === "fluxos") carregarFluxos(posicoes($("#lista-fluxos"))); // o editor salvou
   if (evento === "atalho") {
     mostrarAtalhos(dados.atalhos);

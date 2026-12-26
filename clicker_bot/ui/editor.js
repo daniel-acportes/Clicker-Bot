@@ -6,7 +6,7 @@ const modalApagarDecisao = $("#apagar-decisao");
 const modalIcone = $("#icone"), modalFechar = $("#fechar-editor"), modalDescartar = $("#descartar-editor");
 const seletorIcone = criarSeletor($("#icone [data-seletor-icone]"));
 const FILAS = ["entao", "senao", "blocos"]; // onde um bloco guarda os blocos de dentro: os ramos da decisão e o corpo do laço
-const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", calcular: "calculate", proximo: "skip_next", fluxo: "account_tree" };
+const ICONE_DO_BLOCO = { gravacao: "ads_click", decisao: "call_split", repetir: "repeat", repetir_ate: "autorenew", clique: "mouse", clicar_em: "touch_app", teclas: "keyboard", texto: "text_fields", esperar: "timer", rolar: "swap_vert", print: "screenshot_monitor", transcrever: "document_scanner", calcular: "calculate", proximo: "skip_next", fluxo: "account_tree" };
 // As ações da torre: título do cartão, o nome na torre e o bloco novo (que salvar recusa enquanto estiver incompleto).
 const ACOES = {
   clique: { titulo: "Clique", oferta: "Clique", novo: () => ({ tipo: "clique", botao: "left", duplo: false, x: null, y: null }) },
@@ -16,6 +16,7 @@ const ACOES = {
   esperar: { titulo: "Esperar", oferta: "Esperar", novo: () => ({ tipo: "esperar", segundos: 1 }) },
   rolar: { titulo: "Rolar", oferta: "Rolar", novo: () => ({ tipo: "rolar", direcao: "baixo", cliques: 3 }) },
   print: { titulo: "Print", oferta: "Print guardado", novo: () => ({ tipo: "print" }) },
+  transcrever: { titulo: "Transcrever", oferta: "Transcrever", novo: () => ({ tipo: "transcrever", onde: "tela", variavel: null, prazo: 300 }) },
   calcular: { titulo: "Calcular", oferta: "Calcular", novo: () => ({ tipo: "calcular", conta: "", variavel: null }) },
 };
 // As decisões da torre: o nome na torre e o bloco novo (sem condição: salvar recusa até o usuário adicionar uma).
@@ -342,6 +343,7 @@ const RESUMOS = {
   rolar: ({ direcao, cliques }) => `Rolar ${cliques} para ${direcao}`,
   print: ({ nome, temporario }) => (temporario !== undefined ? (temporario ? `Print temporário '${temporario}'` : "Print temporário") : nome ? `Print guardado '${nome}'` : "Print guardado"),
   proximo: ({ variavel }) => `de ${variavel}`,
+  transcrever: ({ variavel }) => `Tela inteira → ${variavel ?? "?"}`,
   calcular: ({ conta, variavel }) => (conta ? `${conta} → ${variavel ?? "?"}` : "Escreva a conta"),
   fluxo: ({ valores, lacos, imagens }) => (valores || lacos || imagens ? "Fluxo · valores próprios" : "Fluxo"),
   decisao: ({ juncao, condicoes }) => (condicoes.length ? condicoes.map((c) => CONDICOES[c.tipo].descricao(c)).join(juncao === "e" ? " e " : " ou ") : "Adicione uma condição"),
@@ -600,6 +602,7 @@ function selecionar(id, { abrirPainel = true } = {}) {
   mostrarTeclas(b);
   if (b.tipo === "fluxo") mostrarValoresProprios(b);
   if (b.tipo === "calcular") mostrarCalcular(b);
+  if (b.tipo === "transcrever") mostrarTranscrever(b);
   if (b.condicoes) mostrarDecisao(b);
   if (b.tipo === "repetir") $("#vezes").value = b.vezes;
   if (b.tipo === "repetir_ate") mostrarLimite(b);

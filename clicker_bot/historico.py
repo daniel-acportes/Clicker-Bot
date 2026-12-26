@@ -87,6 +87,9 @@ class Registro:
     def calculo(self, texto):
         self._linha(texto, None, "calculo")
 
+    def transcricao(self, texto):
+        self._linha(texto, None, "transcricao")
+
     def passo(self):
         """Fotografa se passou 1 s ou se houve clique (e a última foto tem mais de 1/FOTOS_POR_SEGUNDO s), e anota os cliques."""
         agora = self._tempo()

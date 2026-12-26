@@ -10,7 +10,7 @@ O app lê um texto, mas não o entende. Para responder uma pergunta de múltipla
 
 ## Solução
 
-O bloco **AI** recebe um texto, segue um **contexto** e preenche as variáveis da **resposta**, com um modelo que roda no PC. Segue por RESPONDEU ou EM DÚVIDA. O usuário parte de um modelo de contexto pronto ou do Livre e ajusta com o botão Testar.
+O bloco **AI** recebe um texto, segue um **contexto** e preenche as variáveis da **resposta**, com um modelo que roda no PC. Segue por RESPONDEU ou EM DÚVIDA. O usuário parte de um modo pronto, de um modo que salvou ou do Livre e ajusta com o botão Testar.
 
 ## Histórias de usuário
 
@@ -37,7 +37,7 @@ Bloco
 16. Como usuário, quero que parar interrompa a AI na hora.
 17. Como usuário, quero escrever o contexto em português e ler textos em português ou inglês.
 
-Modelos de contexto
+Modos
 
 18. Como usuário, quero começar por Múltipla escolha, Texto em cálculo, Que tela é esta? ou Livre, e editar tudo depois.
 19. Como usuário, quero, na Múltipla escolha, receber a posição da opção certa (1 para a primeira), sem saber antes se a questão usa letras ou números.
@@ -68,15 +68,31 @@ Dúvida e teste
 Telas que mudam
 
 37. Como usuário, quero limitar uma variável da resposta a uma lista de valores (`questão`, `pede valor`, `terminou`, `outra`), para testá-la numa decisão sem surpresas.
-38. Como usuário, quero um modelo de contexto "Que tela é esta?", com essa lista já preenchida e editável.
+38. Como usuário, quero um modo "Que tela é esta?", com essa lista já preenchida e editável.
 39. Como usuário, quero receber na Múltipla escolha também o texto da opção escolhida.
 40. Como usuário, quero que o "Clicar em" um texto aceite `{variável}`, para clicar na opção que a AI escolheu, onde ela estiver.
 41. Como usuário, quero dizer em cada bloco se ele usa raciocínio, começando ligado no Texto em cálculo e desligado nos outros.
 
+Torre de blocos
+
+42. Como usuário, quero que Ações, Laços e Fluxos tenham na torre o mesmo estilo de Gravações: busca no topo, até 6 opções visíveis e rolagem a partir daí.
+43. Como usuário, quero que Decisão seja um item direto da torre, sem a aba Decisões.
+44. Como usuário, quero achar o bloco AI na torre logo abaixo de Gravações, também como item direto.
+
+Modos salvos
+
+45. Como usuário, quero salvar com um nome a configuração de um bloco AI como modo, partindo de qualquer modo, para usá-la em outros blocos e fluxos.
+46. Como usuário, quero que mudar um modo salvo não altere os blocos que já o usam.
+47. Como usuário, quero, ao usar um modo num fluxo sem as variáveis da resposta dele, ver quais faltam e criá-las ao confirmar; as de mesmo nome e tipo são aproveitadas.
+48. Como usuário, quero ver os modos salvos na mesma lista dos modos do app, no painel do bloco, com um menu ⋯ para renomear e apagar, e confirmar antes de apagar.
+49. Como usuário, quero que salvar com o nome de um modo salvo pergunte se é para substituí-lo, e que os nomes dos modos do app sejam recusados.
+50. Como usuário, quero que a tela de download indique o Qwen3.5 9B como recomendado e diga que o 4B é mais leve, mas acerta menos.
+
 ## Decisões de implementação
 
+- **Modo salvo**: guarda contexto, variáveis da resposta (nome, tipo, descrição e lista de valores), raciocínio, conferência, o que fazer na dúvida, abreviações, prazo e o modo do app de que partiu, porque a Múltipla escolha e o Texto em cálculo têm regras próprias. Não guarda a variável que a AI lê. O bloco copia tudo isso, então exportar um fluxo não depende dos modos salvos.
 - **Catálogo**: Qwen3.5 9B (Q4_K_M, 6,2 GB), Qwen3.5 4B (Q4_K_M) e gpt-oss-20b (MXFP4, 12,1 GB), no mesmo catálogo da v5.0, cada um com a sua lista de raciocínio e como pedi-la ao motor. A lista é fixa porque os modelos também são. O modelo em uso é um ajuste do app, não do fluxo, e o nível do raciocínio também. O bloco só guarda se usa raciocínio, para o fluxo valer com qualquer modelo.
-- **Raciocínio** começa ligado no Texto em cálculo e desligado nos outros modelos de contexto. Sem raciocínio, o gpt-oss-20b usa o Baixo, porque não tem Desligado. Todo raciocínio tem um teto de tokens, para caber no prazo: sem teto, o protótipo passou de 40 s sem responder. Antes de fixar o ligado do Texto em cálculo, medir se ele melhora a conta escrita: até agora só se mediu que melhora o valor dito no motivo.
+- **Raciocínio** começa ligado no Texto em cálculo e desligado nos outros modos. Sem raciocínio, o gpt-oss-20b usa o Baixo, porque não tem Desligado. Todo raciocínio tem um teto de tokens, para caber no prazo: sem teto, o protótipo passou de 40 s sem responder. Antes de fixar o ligado do Texto em cálculo, medir se ele melhora a conta escrita: até agora só se mediu que melhora o valor dito no motivo.
 - **Mais votada**: vale a resposta dada por pelo menos duas das três, mesmo marcada com dados faltando. Três respostas diferentes, prazo esgotado ou conta inválida continuam em EM DÚVIDA.
 - **Lista de valores**: entra no esquema como as únicas respostas possíveis. Só para variáveis de texto, de 2 a 10 valores.
 - **"Clicar em" com variável**: usa a lista do `{` que já existe. O texto montado vazio ou com mais de 200 caracteres para a execução com o motivo. A procura continua com o OCR do Windows e o prazo de hoje.
@@ -96,17 +112,17 @@ Telas que mudam
 ## Decisões de teste
 
 - Os mesmos pontos da v5.0, com o motor falso devolvendo respostas iguais, divergentes, fora do esquema e atrasadas.
-- Um teste real novo roda os modelos de contexto com o motor de verdade e mostra o acerto; não reprova por uma resposta errada, só por falha.
+- Um teste real novo roda os modos com o motor de verdade e mostra o acerto; não reprova por uma resposta errada, só por falha.
 - Antes de publicar: medir com prints que não foram usados para ajustar o contexto, e rodar o Qwen3.5 4B e o gpt-oss-20b ao menos uma vez.
-- Capturas: a tela com os modelos, o painel do bloco em cada modelo de contexto, o teste com os dois resultados e o aviso sem modelo.
+- Capturas: a tela com os modelos, o painel do bloco em cada modo, o teste com os dois resultados e o aviso sem modelo.
 
 ## Fora do escopo
 
 - Equações e incógnitas, e usar `{variáveis}` no contexto para dar valor a elas.
-- A AI ler a imagem direto, sem transcrever.
-- Outros modelos, modelos do usuário e serviços pela internet.
+- A AI ler a imagem direto, sem transcrever: fica para a v5.2, decidido em 2026-12-26 (ver "Para a v5.2" nas observações).
+- Outros modelos, modelos do usuário e serviços pela internet. Usar uma chave de API no lugar da IA local fica para uma versão bem posterior.
 - A AI clicar, digitar ou montar fluxos.
-- Outra forma de detectar a dúvida: o usuário quer rever depois (ADR 0013).
+- Exportar a lista de modos salvos: o bloco exportado já leva a cópia.
 - Testes em NVIDIA e Intel.
 
 ## Observações
@@ -160,3 +176,37 @@ Carta com preço de US$ 10,25 crescendo 0,1% ao dia por 4 meses; opções "A jum
 O app sabe que a AI terminou quando a resposta chega. Saber se a tarefa terminou é trabalho do fluxo: um "Repetir até" que transcreve a tela, pergunta que tela é e decide (questão: responder e clicar; pede valor: digitar; outra: tirar print e parar). O valor precisa ser guardado na volta da questão.
 
 Limite conhecido: o transcritor não diz onde as coisas estão, então um campo vazio, sem texto, em lugar e aparência variáveis não é achado. O fluxo pode digitar no campo que já abre com o cursor, clicar num texto próximo e usar Tab, ou procurar a imagem do campo; depois, transcrever de novo e conferir. O laço completo não foi testado.
+
+### Imagens 6 a 16 (2026-12-26)
+
+Onze imagens novas do usuário em `TESTE-PARA-AI-OCR/`, não usadas para ajustar o contexto: transcritas e perguntadas três vezes, com um contexto genérico de múltipla escolha. O gabarito foi lido nas imagens por quem mediu.
+
+| Três respostas iguais, sem raciocínio | 9B | 4B |
+|---|---|---|
+| Certas, de 10 com resposta no texto | 7 | 1 |
+| Em dúvida | 3 (8, 10 e 14) | 9 |
+| Erradas dadas como certas | 0 | 0 |
+| Imagem 15 (Calvin, opções em desenho) | em dúvida, como devia | em dúvida, como devia |
+
+- O 9B levou de 9 a 14 s pelas três respostas; o 4B, de 4 a 7 s. A transcrição levou de 6 a 20 s por imagem.
+- Com raciocínio, o 9B levou cerca de 155 s: resolveu a 14 e manteve a dúvida na 8 e na 10.
+- **O transcritor pula opções.** Na 7, de tela inteira, faltou "Brighter shoes", e a posição sairia 1 em vez de 2, sem dúvida. Recortada a área da questão, vieram as três. Na 8, faltou "Ração cara" mesmo recortada. A posição não é confiável; o texto da opção com o "Clicar em" é.
+- O modelo copia o rótulo de formas diferentes entre as respostas (`b) 12`, `B Pedro Álvares Cabral`, `d`): por isso o ticket 08 separa o rótulo do texto.
+
+### Para a v5.2: a AI ver a imagem
+
+O Qwen3.5 9B é um modelo de visão; falta só baixar um arquivo complementar de 0,9 GB. Pedido do usuário: questões com desenho no meio de uma sequência (50 questões, por exemplo), sem saber antes quais nem quantas são. Portanto, o fluxo não pode depender de o usuário dizer qual questão tem desenho. Olhar a imagem só em caso de dúvida também não basta: uma opção pulada na leitura não gera dúvida. A ideia a avaliar é o bloco ler a imagem em todas as questões, sozinha ou junto com a transcrição.
+
+Teste de 2026-12-26 na RX 6600, com o complemento de visão (f16, 918 MB, de `bartowski/Qwen_Qwen3.5-9B-GGUF`), sem raciocínio, três respostas por imagem:
+
+| Imagem | Pelo texto transcrito | Vendo a imagem |
+|---|---|---|
+| 7 (tênis, tela inteira) | certa, mas sem uma das opções | certa, com as três opções |
+| 8 (cachorro, tela inteira) | em dúvida, sem uma das opções | certa, com as três opções |
+| 14 ("em que vive", só texto) | em dúvida | certa, se `e` valer como o rótulo de "em que" |
+| 16 (Turma da Mônica) | certa | certa, se `d` valer como o rótulo de "II e III" |
+| 10 ("Lia é...") | em dúvida | em dúvida, distraído pelo desenho do homem bravo |
+| 15 (Calvin) | em dúvida, como devia | **errada sem dúvida**: D três vezes, esperada A |
+
+- O modelo reconheceu as setas, mas só considerou a força normal e ignorou o atrito. A resposta A foi deduzida por quem mediu, não vem de gabarito oficial.
+- Tempo das três respostas: 34 a 46 s nas imagens pequenas e cerca de 90 s nas de tela inteira. Quase tudo é ler a imagem na primeira; as outras duas levam de 5 a 8 s cada. Memória de vídeo não medida. Falta ver se reduzir ou recortar a imagem acelera sem perder opções.

@@ -1,5 +1,5 @@
 ---
-status: accepted (provisório: o usuário quer rever a forma de detectar a dúvida)
+status: accepted
 ---
 
 # A dúvida da AI vem de comparar três respostas
@@ -11,7 +11,11 @@ Teste de 2026-12-25 com o Qwen3.5 9B e 5 prints reais: sem raciocínio, nenhum p
 ## Considered Options
 
 - Perguntar se ele entendeu: no teste, marcou "faltam dados" em prints que respondeu certo e não marcou numa carta vaga.
-- Probabilidade de cada palavra da resposta: não foi testada; estudos a mostram mal calibrada nesses modelos.
+- Probabilidade da resposta, dada pelo motor: numa resposta só, com mínimo de 95%, foi bem no 9B (18 certas, 0 erradas, 2 dúvidas à toa) e mal no 4B, em que 2 respostas erradas passaram, com mais de 99%. Pedi-la deixou o motor bem mais lento.
+- Embaralhar as opções a cada pergunta: criou mais dúvidas à toa nos dois modelos e não evitou nenhum erro.
+- Exigir um trecho do texto que justifique a resposta, conferido pelo app: de 8 respostas erradas dos dois modelos, não barrou nenhuma. O modelo copia uma frase verdadeira e erra o raciocínio.
+
+Medição de 2026-12-26 na RX 6600, sem raciocínio, com 26 questões (6 prints e 20 inventadas, 6 delas sem resposta possível) e uma rodada por questão. Com as três respostas iguais, o 9B deu 16 certas, 0 erradas e 4 dúvidas à toa; o 4B, 8, 1 e 11. As 6 sem resposta foram para a dúvida nos dois.
 
 ## Consequences
 

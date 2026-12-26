@@ -109,12 +109,12 @@ O bloco em que um modelo no próprio PC lê um texto, segue um contexto e preenc
 _Avoid_: Interpretar, IA, assistente
 
 **Contexto**:
-O texto, escrito pelo usuário ou vindo de um modelo de contexto, que diz ao bloco AI o que fazer com o que lê.
+O texto, escrito pelo usuário ou vindo de um modo, que diz ao bloco AI o que fazer com o que lê.
 _Avoid_: Prompt, instrução
 
-**Modelo de contexto**:
-Um ponto de partida para o bloco AI, com contexto e resposta já preenchidos e editáveis: Múltipla escolha, Texto em cálculo, Que tela é esta? ou Livre (em branco).
-_Avoid_: Template, preset
+**Modo**:
+Um ponto de partida para o bloco AI, com contexto, resposta e opções já preenchidos e editáveis. Vem com o app (Múltipla escolha, Texto em cálculo, Que tela é esta? ou Livre, em branco) ou é salvo pelo usuário com um nome. O bloco guarda uma cópia: mudar o modo não muda os blocos que partiram dele.
+_Avoid_: Modelo de contexto, harness, template, preset
 
 **Resposta**:
 As variáveis que um bloco AI preenche, cada uma com a descrição do que deve entrar nela.

@@ -74,7 +74,7 @@ Dúvida e teste
 - **Conferência**: ADR 0013. As três perguntas vão juntas ao motor. Números são comparados pelo valor, contas pelo resultado, textos sem diferenciar maiúsculas nem espaços extras. Várias variáveis: todas precisam bater.
 - **EM DÚVIDA** também recebe prazo esgotado, resposta fora do esquema e conta inválida. Falha do motor (não abre, fecha no meio) é erro e para a execução.
 - **Abreviações**: o app troca `1.33M` por `1.33M (= 1330000)` no texto lido, com a leitura de sufixos da v5.0. Letras só valem coladas ao número e com a maiúscula certa; `mil`, `mi`, `bi` e `tri` valem com espaço. O separador é decidido pelo número: `1.152,00` é mil cento e cinquenta e dois.
-- **Múltipla escolha**: o modelo nunca conta posições. Ele copia as opções e o texto da escolhida; o app acha cada opção no texto lido, ordena por onde aparecem e calcula a posição. A conferência compara a opção escolhida, não a lista. Uma opção que não está no texto lido, ou que aparece em mais de um lugar como opção, segue por EM DÚVIDA. Motivo: pedindo o número, o protótipo com raciocínio respondeu "2" três vezes num print em que escolhia a opção 1; pedindo a lista na ordem, ela veio trocada em parte das vezes. Com número ou letra "que aparece", um rótulo que não está no texto lido segue por EM DÚVIDA.
+- **Múltipla escolha**: o modelo nunca conta posições. Ele copia as opções e o texto da escolhida; o app acha cada opção no texto lido, ordena por onde aparecem e calcula a posição. Só vale como opção o que aparece em pelo menos duas das três listas: juntando as três, uma frase da carta ou um nome incompleto entrava como opção e mudava a posição (nos dois modelos). A conferência compara a opção escolhida, não a lista. Uma opção que não está no texto lido, ou que aparece em mais de um lugar como opção, segue por EM DÚVIDA. Motivo: pedindo o número, o protótipo com raciocínio respondeu "2" três vezes num print em que escolhia a opção 1; pedindo a lista na ordem, ela veio trocada em parte das vezes. Com número ou letra "que aparece", um rótulo que não está no texto lido segue por EM DÚVIDA.
 - **Contexto da Múltipla escolha**, a partir do que funcionou no protótipo: escolher o que atende ao que é pedido, e não o que só repete as palavras do enunciado; marcar que faltam dados se o texto não disser o que é pedido ou se duas opções servirem igualmente.
 - **Texto lido não é ordem**: o contexto vai como instrução e a transcrição como dado, separados. A resposta só preenche variáveis; a AI nunca escolhe blocos.
 - **Bloco com ramos**: guarda dois ramos, como a decisão, e entra em tudo que percorre a fila (mover, desfazer, seleção, exportar, renomear).
@@ -106,4 +106,25 @@ Protótipo de 2026-12-25 na RX 6600, com 5 prints reais de um jogo em inglês:
 - `1.33M` numa conta falhou em todas as tentativas, por isso as abreviações são do app.
 - O contexto foi ajustado olhando estes mesmos prints: o acerto com outros pode ser menor.
 - Com raciocínio (teto de 1.500 palavras do modelo): 57 a 62 s pelas três respostas. No print que ficava 2 a 1, copiando o texto, as três acertaram. Testado em 2 prints e na carta vaga, então não dá para dizer que acerta mais no geral.
-- Copiando o texto da opção, sem raciocínio: 4 de 5 escolhidas igual nas três respostas e certas, 1 em dúvida. A ordenação pelo app foi conferida só à mão sobre essas respostas; precisa de teste.
+- Copiando o texto da opção, sem raciocínio: 4 de 5 escolhidas igual nas três respostas e certas, 1 em dúvida. A regra das duas listas foi aplicada por um script a essas respostas e deu a posição certa nas 4.
+
+### Qwen3.5 4B nos mesmos testes (2026-12-25)
+
+| Teste, sem raciocínio | 9B | 4B |
+|---|---|---|
+| Só a resposta | 1 de 5 prints | 1 de 5 |
+| Motivo antes | 3 de 5 | 2 de 5 (3 de 5 repetindo com a trava da conta) |
+| Motivo e contexto melhor, em português | 4 de 5 | 2 de 5 |
+| O mesmo, em inglês | 4 de 5 | 3 de 5 |
+| Copiar a opção, posição pelo app | 4 de 5 | 4 de 5 |
+| Contas, com motivo | 4 de 6 | 2 de 6 (3 de 6 com a trava) |
+
+- Sem raciocínio, o 4B não deu nenhuma resposta errada como certa: o que ele não acerta vai para EM DÚVIDA.
+- Três respostas: 2 a 4 s, fora a primeira. Carregar: 5,4 s. Arquivo: 3,0 GB, que somado ao transcritor (1,8 GB) talvez caiba junto em 8 GB; não foi medido.
+- Com raciocínio longo: 38 a 43 s pelas três respostas.
+
+### Problema em aberto: a posição da opção
+
+No print 1, a transcrição traz "1 more waiting at the desk" logo antes das opções. O 4B com raciocínio copiou a opção certa nas três respostas, mas listou essa frase como primeira opção nas três: a posição saiu 2, errada e sem dúvida. A regra das duas listas não pega esse caso.
+
+Proposta a decidir com o usuário: a Múltipla escolha também devolver o **texto** da opção, e o "Clicar em" um texto aceitar `{variavel}`. Assim o fluxo clica na opção sem contar nada. O OCR do Windows, que o "Clicar em" usa, leu certo as três opções nos 5 prints.

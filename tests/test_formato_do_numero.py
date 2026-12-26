@@ -128,3 +128,19 @@ def test_o_valor_proprio_e_o_ajuste_rapido_aceitam_o_formato(app):
     assert salvar(app, "A", [{"tipo": "fluxo", "nome": "B", "valores": {"n": {"valor": "3B"}}}]) is None
     assert app.salvar_ajuste("B", {"n": {"valor": "2T"}}, {}) is None
     assert app.salvar_ajuste("B", {"n": {"valor": "5m"}}, {})
+
+
+def test_o_item_de_texto_terminado_em_m_nao_e_um_milhao(app):
+    assert app.motivo_da_variavel({"nome": "l", "tipo": "string", "regra": "lista", "itens": ["5m", "10m"]}, []) is None
+
+
+@pytest.mark.parametrize("formato, aceita", [("numero", False), ("letras", True)])
+@pytest.mark.parametrize("array", ["l", "j"])
+def test_em_numero_nao_percorre_um_array_com_item_acima_do_limite(app, formato, aceita, array):
+    grande = em({"nome": "l", "tipo": "int", "regra": "lista", "itens": ["1", "5B"]}, "letras")
+    pequena = em({"nome": "p", "tipo": "int", "regra": "lista", "itens": ["1M"]}, "letras")
+    junta = {"nome": "j", "tipo": "int", "regra": "juncao", "arrays": ["p", "l"]}
+    n = em({"nome": "n", "tipo": "int", "regra": "percorrer", "array": array, "ordem": "progressivo"}, formato)
+    motivo = app.motivo_da_variavel(n, [grande, pequena, junta])
+    assert motivo is None if aceita else "1 bilhão" in motivo
+    assert app.motivo_da_variavel(n | {"array": "p"}, [grande, pequena, junta]) is None

@@ -10,6 +10,7 @@ from threading import Event, Thread
 from urllib.request import urlopen
 
 from clicker_bot import atualizacao
+from clicker_bot.historico import apagar_pasta
 
 MOTOR = "motor-b13714"  # a pasta leva a versão: trocar de motor baixa de novo
 _HF = "https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF/resolve/160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2/"
@@ -94,7 +95,7 @@ class Modelos:
         """Apaga o motor, o transcritor e os parciais. Devolve o motivo, se não der."""
         if self._baixando:
             return "Cancele o download antes de apagar."
-        shutil.rmtree(self._pasta, ignore_errors=True)
+        apagar_pasta(self._pasta)
         self._erro = ""
         self._ao_mudar(self.estado())
         if self._pasta.exists():
@@ -138,12 +139,12 @@ class Modelos:
     def _extrair(self, pacote):
         """Extrai o motor já conferido numa pasta à parte, que só vira a do motor quando completa."""
         destino = self.motor.with_name(MOTOR + ".part")
-        shutil.rmtree(destino, ignore_errors=True)
+        apagar_pasta(destino)
         with zipfile.ZipFile(pacote) as z:
             raiz = destino.resolve()
             if any(not (raiz / nome).resolve().is_relative_to(raiz) for nome in z.namelist()):
                 raise ValueError("o pacote do motor tem um caminho que sai da pasta")
             z.extractall(destino)
-        shutil.rmtree(self.motor, ignore_errors=True)
+        apagar_pasta(self.motor)
         trocar_nome(destino, self.motor)
         pacote.unlink()

@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import stat
 import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -201,6 +202,15 @@ def test_apagar_diz_o_espaco_liberado_e_volta_ao_comeco(criar):
 
 
 # ---- pelo App ----
+
+
+def test_apagar_inclui_os_arquivos_somente_leitura(criar):
+    m, _ = criar()
+    m.baixar()
+    terminar(m)
+    for arquivo in m.motor.rglob("*"):
+        arquivo.chmod(stat.S_IREAD)
+    assert m.apagar() is None and m.estado()["ocupa"] == 0
 
 
 def test_apagar_e_recusado_durante_uma_execucao(app):

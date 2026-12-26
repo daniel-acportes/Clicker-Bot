@@ -23,6 +23,7 @@ from clicker_bot.transcricao import LIMITE, PERGUNTA, sem_latex
 
 PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
 TECLAS_ESTENDIDAS = {*range(0x21, 0x29), 0x2D, 0x2E}  # PgUp a Seta baixo, Insert e Delete: o Windows só as distingue do teclado numérico com o bit de estendida
+VK_RETURN = 0x0D
 VK_PACKET = 0xE7  # o `vk` de uma etapa que o dispositivo digita como Unicode, com o caractere em `scan`
 MODIFICADOR_DA_TECLA = {"ctrl": 0xA2, "alt": 0xA4, "shift": 0xA0}
 PROIBIDO_EM_ARQUIVO = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -584,10 +585,15 @@ class Execucao:
         estado[1] = lido[:LIMITE]
 
     def _acao_texto(self, bloco, ex):
-        unidades = self._com_valores(bloco["texto"]).encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
+        texto = self._com_valores(bloco["texto"]).replace("\r\n", "\n")  # o texto lido da tela traz quebras de linha
+        unidades = texto.encode("utf-16-le")  # um pacote por unidade UTF-16: o que passa de U+FFFF vai em dois
         for i in range(0, len(unidades), 2):
+            if ex.parar.is_set() or ex.limite and self._dispositivo.agora() >= ex.limite:
+                return
+            unidade = int.from_bytes(unidades[i : i + 2], "little")
+            vk, scan = (VK_RETURN, 0) if unidade == 10 else (VK_PACKET, unidade)
             for pressionar in (True, False):
-                self._dispositivo.enviar({"tipo": "tecla", "vk": VK_PACKET, "scan": int.from_bytes(unidades[i : i + 2], "little"), "estendida": False, "pressionar": pressionar})
+                self._dispositivo.enviar({"tipo": "tecla", "vk": vk, "scan": scan, "estendida": False, "pressionar": pressionar})
 
     def _acao_rolar(self, bloco, ex):
         for _ in range(bloco["cliques"]):

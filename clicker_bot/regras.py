@@ -316,7 +316,7 @@ def motivo_do_array(v, outras):
         itens = v["itens"]
         if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
             return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
-        if milhao := next(filter(None, map(motivo_do_milhao, itens)), None):
+        if tipo in NUMERICOS and (milhao := next(filter(None, map(motivo_do_milhao, itens)), None)):
             return f"{nome}: {milhao}" if formato_de(v) != "numero" else f"{nome}: use {tipo_de(v)[2]}."
         if not all(tipo_de(v)[0](x) for x in itens):
             return f"{nome}: use {tipo_de(v)[2]}."
@@ -326,8 +326,8 @@ def motivo_do_array(v, outras):
         return f"{nome}: junte dois ou mais arrays."
     if regra == "percorrer" and v["ordem"] not in ORDENS:
         return "A variável não está no formato esperado."
-    pilha, vistos = [x for x in nomes if type(x) is str] if regra == "juncao" else [], set()
-    while pilha:  # juntar um array a si mesmo, direta ou indiretamente
+    pilha, vistos = [x for x in nomes if type(x) is str], set()
+    while pilha:  # os arrays de dentro, em qualquer profundidade; juntar um a si mesmo, direta ou indiretamente, não vale
         a = pilha.pop().casefold()
         if a == nome.casefold():
             return f"{nome}: não dá para juntar um array a si mesmo, nem por outro array."
@@ -343,6 +343,10 @@ def motivo_do_array(v, outras):
             return f"{nome}: o array {a} é {o.get('tipo')}, e {nome} é {tipo}."
         if casas_de(o) > casas_de(v):
             return f"{nome}: o array {a} tem {casas_de(o)} casas decimais; dê pelo menos essas casas a {nome}."
+    if regra == "percorrer" and tipo in NUMERICOS and formato_de(v) == "numero":
+        listas = [itens for a in vistos if type(itens := por_nome.get(a, {}).get("itens")) is list]
+        if any(abs(ler_numero(x) or 0) > LIMITE_DE_VARIAVEL for itens in listas for x in itens):  # só o item em texto (outro formato) passa do limite
+            return f"{nome}: o array tem um número acima de 1 bilhão, o limite do formato Número; escolha outro formato para {nome}."
 
 
 def itens_do_array(v, por_nome):
@@ -707,7 +711,7 @@ ACOES = {
     ),
     "proximo": (lambda r: r.keys() == {"variavel"} and type(r["variavel"]) is str, "Escolha a variável do próximo valor."),
     "calcular": (
-        lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and motivo_da_conta(r["conta"]) is None,
+        lambda r: r.keys() == {"conta", "variavel"} and type(r["variavel"]) is str and r["variavel"] != "" and motivo_da_conta(r["conta"]) is None,
         f"Calcular: escreva uma conta válida, de até {TAMANHO_DA_CONTA} caracteres, e escolha a variável que recebe o resultado.",
     ),
     "transcrever": (

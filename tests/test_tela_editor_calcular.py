@@ -35,6 +35,9 @@ def test_o_teclado_vira_a_escrita_visual(abrir_editor):
     campo(pagina).fill("")
     pagina.keyboard.type("2^3^2")
     expect(campo(pagina)).to_have_value("2³^2")
+    for colada in ("2^3^2", "2**3**2"):  # de uma vez, como numa colagem
+        campo(pagina).fill(colada)
+        expect(campo(pagina)).to_have_value("2³^2")
     campo(pagina).fill("")
     pagina.keyboard.type("2**3")
     expect(campo(pagina)).to_have_value("2³")

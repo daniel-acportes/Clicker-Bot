@@ -34,8 +34,8 @@ def rodar(app, dispositivo):
 
 
 def digitado(dispositivo):
-    """O texto que o dispositivo recebeu."""
-    bytes_ = b"".join(e["scan"].to_bytes(2, "little") for _, e in dispositivo.enviadas if e["pressionar"])
+    """O texto que o dispositivo recebeu; o Enter é a quebra de linha."""
+    bytes_ = b"".join((10 if e["vk"] == 0x0D else e["scan"]).to_bytes(2, "little") for _, e in dispositivo.enviadas if e["pressionar"])
     return bytes_.decode("utf-16-le")
 
 

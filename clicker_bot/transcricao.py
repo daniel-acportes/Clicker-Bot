@@ -34,6 +34,11 @@ def _elevado(m):
     return sinal + (dentro if len(dentro) == 1 else f"({dentro})")  # com parênteses, a volta seguinte não o relê
 
 
+def _raiz(m):
+    indice = "".join(EXPOENTES.get(c, c) for c in m[2] or "")
+    return f"{m[1]}{' ' if m[1] and indice else ''}{indice}√{_junto(m[3])}"  # 2 ³√8: junto, seria 2³ × √8
+
+
 def _formula(m):
     texto = (m[1] or m[2]).replace("\\\\", "\n").replace("\\{", "\1").replace("\\}", "\2")
     texto = re.sub(r"\\([A-Za-z]+)", lambda c: c[0] if c[1] in COM_CHAVES else SIMBOLOS.get(c[1], c[1]), texto)
@@ -43,7 +48,8 @@ def _formula(m):
     while texto != antes:  # de dentro para fora
         antes = texto
         texto = re.sub(rf"\\(?:text|mathrm|mathbf|textbf){SEM_CHAVES}", r"\1", texto)
-        texto = re.sub(rf"\\sqrt{SEM_CHAVES}", lambda r: "√" + _junto(r[1]), texto)
+        texto = re.sub(r"(\\sqrt(?:\[[^\[\]]*\])?|\\[dt]?frac(?:\{[^{}]*\})?)\s*(\w)", r"\1{\2}", texto)  # `\frac12` é `\frac{1}{2}`
+        texto = re.sub(rf"(\w?)\\sqrt(?:\[([^\[\]]*)\])?{SEM_CHAVES}", _raiz, texto)
         texto = re.sub(rf"([\^_])(?:{SEM_CHAVES}|([\w°]))", _elevado, texto)
         texto = re.sub(rf"(\d?)\\[dt]?frac{SEM_CHAVES}{SEM_CHAVES}", lambda f: f"{f[1]}{' ' if f[1] else ''}{_junto(f[2])}/{_junto(f[3])}", texto)
     texto = re.sub(r"[{}]", "", texto).replace("\1", "{").replace("\2", "}")  # `2{,}5` é 2,5

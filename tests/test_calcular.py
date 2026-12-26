@@ -119,6 +119,7 @@ def test_calcular_vai_no_arquivo_e_o_editor_o_recebe_de_volta(app, tmp_path):
     (conta("{s}"), "numérica"),
     (conta("{l}"), "array"),
     ({"tipo": "calcular", "conta": "1", "variavel": None}, "Calcular"),
+    (conta("1", ""), "escolha a variável"),
 ])
 def test_salvar_recusa(app, bloco, trecho):
     variaveis = VARIAVEIS + [progressiva("p"), fixa("s", "x", "string"), {"nome": "l", "tipo": "int", "regra": "lista", "itens": [1]}]

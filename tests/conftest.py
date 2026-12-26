@@ -311,18 +311,18 @@ class MotorFalso:
         return resposta if isinstance(resposta, tuple) else (resposta, True)
 
     def responder(self, arquivos, instrucao, texto, esquema, raciocinio, vezes, prazo, interromper):
-        """O que o bloco AI pede: `respostas`, uma por pergunta, são um dict (o JSON do modelo), um texto qualquer ou a exceção a lançar."""
+        """O que o bloco AI pede: `respostas`, uma por pergunta, são um dict (o JSON do modelo), um texto qualquer, a exceção a lançar
+        ou a lista das `vezes` respostas; sem a lista, todas vêm iguais."""
         self.fechado = False
         self.pedidos.append({"arquivos": arquivos, "instrucao": instrucao, "texto": texto, "esquema": esquema, "raciocinio": raciocinio, "vezes": vezes, "prazo": prazo})
         if self.demorar and interromper.wait(5):
             raise Interrompido
-        vieram = []
-        for _ in range(vezes):
-            resposta = self.respostas.pop(0)
-            if isinstance(resposta, Exception):
-                raise resposta
-            vieram.append(resposta if isinstance(resposta, str) else json.dumps(resposta))
-        return vieram
+        resposta = self.respostas.pop(0)
+        if isinstance(resposta, Exception):
+            raise resposta
+        vieram = resposta if isinstance(resposta, list) else [resposta] * vezes
+        assert len(vieram) == vezes
+        return [r if isinstance(r, str) else json.dumps(r) for r in vieram]
 
     def fechar(self):
         self.fechado = True

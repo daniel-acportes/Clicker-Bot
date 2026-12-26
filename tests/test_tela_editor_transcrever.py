@@ -9,6 +9,7 @@ from test_tela_editor_clicar_em import arrastar
 from test_tela_editor_decisao import salvar_como, salvo
 from test_tela_editor_print_temporario import print_temporario
 from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
+from test_tela_fluxos import ate
 
 TELA = [640, 360]
 
@@ -64,6 +65,7 @@ def test_sem_o_transcritor_avisa_e_leva_a_tela_de_download_sem_perder_o_fluxo(ab
     aviso.get_by_role("button", name="Ir para o download").click()
     expect(aviso).to_be_hidden()
     assert resumos(pagina) == ["Tela inteira → ?"] * 2
+    ate(pagina, lambda: principal.pedidos)  # o pedido sai depois de o diálogo sumir
     assert principal.pedidos == ["mostrar"] and ["abrir_ia", None] in notificadas()
 
 

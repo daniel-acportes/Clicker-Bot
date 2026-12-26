@@ -7,12 +7,12 @@ from playwright.sync_api import expect
 
 from conftest import salvar
 from test_ai import VARIAVEIS, bloco_ai
-from test_executar import ate
 from test_tela_editor import adicionar, fluxo_salvo, gravacoes, pronto, titulos
 from test_tela_editor_acoes import resumos
 from test_tela_editor_decisao import G, arrastar_para, cartao_de, ramo, salvar_como, salvo
 from test_tela_editor_selecao import caixa, sobre
 from test_tela_editor_variaveis import abrir_variaveis, criar_variavel, painel
+from test_tela_fluxos import ate
 
 
 def adicionar_ai(pagina):
@@ -120,6 +120,28 @@ def test_o_prazo_fora_do_limite_nao_vale_e_volta_ao_sair_do_campo(abrir_editor, 
     expect(prazo).to_have_value("5")
 
 
+def test_a_conferencia_a_duvida_e_o_raciocinio_se_escolhem_no_bloco(abrir_editor, modelo, tmp_path):
+    pagina = com_ai(abrir_editor)
+    raciocinio, conferir = pagina.get_by_label("Usar raciocínio"), pagina.get_by_label("Conferir com três respostas")
+    duvida, votada = pagina.get_by_label("Seguir por EM DÚVIDA"), pagina.get_by_label("Usar a mais votada")
+    expect(raciocinio).not_to_be_checked()
+    expect(conferir).to_be_checked()
+    expect(duvida).to_be_checked()
+    expect(do_painel(pagina)).to_contain_text("RESPONDEU não garante que a resposta está certa")
+    pagina.get_by_label("Texto a ler", exact=True).select_option("lido")
+    pagina.get_by_label("Contexto", exact=True).fill("É um recibo.")
+    respostas(pagina).get_by_label("Variável que recebe").select_option("loja")
+    raciocinio.check()
+    votada.check()
+    conferir.uncheck()
+    expect(votada).to_be_hidden()  # sem conferência não há voto
+    conferir.check()
+    expect(votada).to_be_checked()
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["blocos"] == [bloco_ai(("loja", ""), contexto="É um recibo.", raciocinio=True, na_duvida="mais_votada")]
+
+
 # ---- os ramos ----
 
 
@@ -169,7 +191,7 @@ def test_sem_modelo_avisa_e_leva_a_tela_de_download_sem_perder_o_fluxo(abrir_edi
     aviso.get_by_role("button", name="Ir para o download").click()
     expect(aviso).to_be_hidden()
     assert titulos(pagina) == ["AI"]
-    ate(lambda: principal.pedidos)
+    ate(pagina, lambda: principal.pedidos)
     assert principal.pedidos == ["mostrar"] and ["abrir_ia", None] in notificadas()
 
 

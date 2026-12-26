@@ -21,7 +21,7 @@ def bloco_ai(*resposta, ler="lido", respondeu=(), duvida=(), **campos):
     return {
         "tipo": "ai", "modo": "livre", "ler": ler, "contexto": "O texto é um recibo.",
         "resposta": [{"variavel": v, "descricao": d} for v, d in resposta or [("loja", "o nome da loja")]],
-        "prazo": 300, "respondeu": list(respondeu), "duvida": list(duvida),
+        "prazo": 300, "raciocinio": False, "conferir": True, "na_duvida": "duvida", "respondeu": list(respondeu), "duvida": list(duvida),
     } | campos  # fmt: skip
 
 
@@ -68,6 +68,7 @@ def test_o_bloco_e_os_ramos_vao_no_arquivo_e_o_editor_os_recebe_de_volta(app, tm
     (bloco_ai(prazo=1801), "5 a 30 minutos"),
     (bloco_ai(prazo=None), "5 a 30 minutos"),
     (bloco_ai(modo="outro"), "modo"),
+    (bloco_ai(na_duvida="outra"), "dúvida"),
 ])  # fmt: skip
 def test_salvar_recusa_e_aponta_o_bloco(app, bloco, trecho):
     variaveis = [*VARIAVEIS, fixa("n", 1), progressiva("p"), {"nome": "l", "tipo": "string", "regra": "lista", "itens": ["a"]}]
@@ -75,7 +76,7 @@ def test_salvar_recusa_e_aponta_o_bloco(app, bloco, trecho):
     assert recusa["caminho"] == [1] and trecho in recusa["motivo"]
 
 
-@pytest.mark.parametrize("bloco", [bloco_ai() | {"sobra": 1}, bloco_ai(respondeu=[]) | {"duvida": None}, {"tipo": "ai"}])
+@pytest.mark.parametrize("bloco", [bloco_ai() | {"sobra": 1}, bloco_ai(respondeu=[]) | {"duvida": None}, {"tipo": "ai"}, bloco_ai(conferir=1), bloco_ai(raciocinio=None)])
 def test_fora_do_formato(app, bloco):
     assert "formato" in salvar(app, "f", [bloco], variaveis=VARIAVEIS)
 
@@ -125,7 +126,7 @@ def test_o_texto_lido_vai_separado_da_instrucao(app, esperar_fim, rodar, motor, 
     esperar_fim()
     [pedido] = motor.pedidos
     assert ordem in pedido["texto"] and ordem not in pedido["instrucao"] and "recibo" not in pedido["texto"]
-    assert pedido["vezes"] == 1 and 0 < pedido["prazo"] <= 300
+    assert pedido["vezes"] == 3 and 0 < pedido["prazo"] <= 300
     assert [a.name for a in pedido["arquivos"]] == ["Qwen_Qwen3.5-9B-Q4_K_M.gguf"]
     assert pedido["raciocinio"] == {"enable_thinking": False}
 
@@ -180,6 +181,90 @@ def test_transcrever_e_ai_no_mesmo_fluxo_usam_o_mesmo_motor(app, dispositivo, es
     esperar_fim()
     assert digitado(dispositivo) == "umAdoisB" and motor.fechamentos == 1
     assert len({p["arquivos"] for p in motor.pedidos}) == 2
+
+
+# ---- a conferência ----
+
+
+def test_com_a_conferencia_desligada_faz_uma_pergunta_so(app, dispositivo, esperar_fim, rodar, motor, modelo):
+    motor.respostas = [certo(loja="Sol")]
+    rodar(VARIAVEIS, bloco_ai(conferir=False, na_duvida="mais_votada", **RAMOS))
+    esperar_fim()
+    assert digitado(dispositivo) == "sim Sol" and motor.pedidos[0]["vezes"] == 1
+
+
+SOL, LUA, MAR = certo(loja="Sol"), certo(loja="Lua"), certo(loja="Mar")
+SEM = certo(True, loja="Sol")
+
+
+@pytest.mark.parametrize("na_duvida, respostas, digita", [
+    ("duvida", [certo(loja="Padaria  Sol"), certo(loja="PADARIA SOL"), certo(loja="padaria sol ")], "sim Padaria  Sol"),  # vale a escrita da primeira
+    ("duvida", [SOL, SOL, LUA], "não antes"),
+    ("duvida", [SOL, SOL, SEM], "não antes"),
+    ("duvida", [SOL, SOL, SEM | {"motivo": ""}], "não antes"),
+    ("duvida", [SOL, SOL, "cortad"], "não antes"),
+    ("duvida", [certo(loja="HACKEADO"), SOL, SOL], "não antes"),  # uma ordem no texto lido pode mudar uma das respostas
+    ("mais_votada", [LUA, SOL, certo(loja="SOL")], "sim Sol"),
+    ("mais_votada", ["cortad", SOL, SOL], "sim Sol"),
+    ("mais_votada", [SEM, SEM, LUA], "sim Sol"),
+    ("mais_votada", [SOL, LUA, MAR], "não antes"),
+    ("mais_votada", [SOL, "cortad", LUA], "não antes"),
+    ("mais_votada", ["cortad", "cortad", SOL], "não antes"),
+    ("mais_votada", [certo(True, loja=""), certo(True, loja=" "), SOL], "não antes"),  # duas em branco não são uma resposta
+    ("mais_votada", PrazoEsgotado(), "não antes"),
+])  # fmt: skip
+def test_as_tres_respostas_decidem_o_ramo(app, dispositivo, esperar_fim, rodar, motor, modelo, na_duvida, respostas, digita):
+    motor.respostas = [respostas]
+    rodar(VARIAVEIS, bloco_ai(na_duvida=na_duvida, **RAMOS))
+    assert esperar_fim()[-1] == ["fim", {}]
+    assert digitado(dispositivo) == digita and len(motor.pedidos) == 1
+
+
+@pytest.mark.parametrize("na_duvida", ["duvida", "mais_votada"])
+def test_todas_as_variaveis_precisam_bater(app, dispositivo, esperar_fim, rodar, motor, modelo, na_duvida):
+    motor.respostas = [[certo(loja="Sol", total="9"), certo(loja="Sol", total="8"), certo(loja="Lua", total="9")]]
+    rodar([*VARIAVEIS, fixa("total", "", "string")], bloco_ai(("loja", ""), ("total", ""), na_duvida=na_duvida, **RAMOS))
+    esperar_fim()
+    assert digitado(dispositivo) == "não antes"
+
+
+def test_o_historico_diz_por_que_ha_duvida_e_que_valeu_a_mais_votada(app, esperar_fim, rodar, motor, modelo):
+    motor.respostas = [[SOL, LUA, SOL], [SOL, SOL, SEM]]
+    rodar(VARIAVEIS, bloco_ai(), bloco_ai())
+    esperar_fim()
+    assert [li["texto"] for li in linhas(app)] == [
+        "AI: as respostas não bateram, loja = “Sol” / “Lua” / “Sol” → EM DÚVIDA. Motivo: Está no topo.",
+        "AI: faltam dados no texto → EM DÚVIDA. Motivo: Está no topo.",
+    ]
+
+
+def test_o_historico_diz_que_valeu_a_mais_votada(app, esperar_fim, rodar, motor, modelo):
+    motor.respostas = [[LUA, SOL, SOL], [SOL, SOL, SOL]]
+    rodar(VARIAVEIS, bloco_ai(na_duvida="mais_votada"), bloco_ai(na_duvida="mais_votada"))
+    esperar_fim()
+    assert [li["texto"] for li in linhas(app)] == [
+        "AI: loja = “Sol” (a mais votada, 2 de 3) → RESPONDEU. Motivo: Está no topo.",
+        "AI: loja = “Sol” → RESPONDEU. Motivo: Está no topo.",
+    ]
+
+
+# ---- o raciocínio ----
+
+
+def test_o_bloco_que_raciocina_usa_o_nivel_do_modelo_em_uso(app, esperar_fim, rodar, motor, transcritor):
+    app._ia["modelo"] = "gpt-oss-20b"
+    assert app.definir_raciocinio("gpt-oss-20b", "alto") is None
+    motor.respostas = [SOL, SOL]
+    rodar(VARIAVEIS, bloco_ai(raciocinio=True), bloco_ai())
+    esperar_fim()
+    assert [p["raciocinio"] for p in motor.pedidos] == [{"reasoning_effort": "high"}, {"reasoning_effort": "low"}]
+
+
+def test_o_qwen_liga_e_desliga_o_raciocinio(app, esperar_fim, rodar, motor, modelo):
+    motor.respostas = [SOL, SOL]
+    rodar(VARIAVEIS, bloco_ai(raciocinio=True), bloco_ai())
+    esperar_fim()
+    assert [p["raciocinio"] for p in motor.pedidos] == [{"enable_thinking": True}, {"enable_thinking": False}]
 
 
 # ---- parar, avançar e falhar ----

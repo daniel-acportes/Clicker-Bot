@@ -160,6 +160,7 @@ def test_responder_manda_a_instrucao_o_texto_e_o_esquema_separados_e_sem_projeto
     assert veio["pedido"]["response_format"]["json_schema"]["schema"] == ESQUEMA
     assert veio["pedido"]["chat_template_kwargs"] == {"enable_thinking": False}
     assert "--mmproj" not in veio["argumentos"] and "ai.gguf" in veio["argumentos"]
+    assert 0 < int(veio["argumentos"][veio["argumentos"].index("--reasoning-budget") + 1]) < 3000  # o raciocínio tem um teto
 
 
 def test_tres_respostas_num_pedido_so(motor):

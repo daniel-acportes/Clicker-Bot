@@ -79,6 +79,7 @@ EDITOR = {
     "editor-sem-transcritor": "Fechamento do dia",
     "editor-ai": "Fechamento do dia",
     "editor-ai-novo": "Fechamento do dia",
+    "editor-ai-conferencia": "Fechamento do dia",
     "editor-sem-modelo": "Fechamento do dia",
     "editor-calcular": "Fechamento do dia",
     "editor-clicar-em": None,
@@ -147,7 +148,7 @@ COM_TRANSCREVER_PRINT = lambda pagina: pagina.evaluate(  # noqa: E731
 COM_AI = lambda pagina: pagina.evaluate(  # noqa: E731
     """() => { estado.variaveis = ["lido", "loja", "total"].map((nome) => ({ nome, tipo: "string", regra: "fixo", valor: "" }));
       estado.blocos = [comId({ tipo: "ai", modo: "livre", ler: "lido", contexto: "O texto é um recibo de compra. Ache o nome da loja e o valor total pago.",
-        resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300,
+        resposta: [{ variavel: "loja", descricao: "o nome da loja" }, { variavel: "total", descricao: "o valor pago, só o número" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida",
         respondeu: [comId({ tipo: "texto", texto: "{loja}: {total}" })], duvida: [] })]; desenhar(); centralizar({ animar: false }); }"""
 )
 AI_NOVO = lambda pagina: (MAIS(pagina), pagina.get_by_role("menuitem", name="AI", exact=True).click())  # noqa: E731
@@ -263,6 +264,7 @@ EDITOR_TELAS = {
     "editor-transcrever-print": [COM_TRANSCREVER_PRINT, card("Transcrever")],
     "editor-sem-transcritor": [MAIS, ACOES_DA_TORRE, lambda pagina: pagina.get_by_role("button", name="Adicionar Transcrever").click(), lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-ai": [COM_AI, card("AI")],
+    "editor-ai-conferencia": [COM_AI, card("AI"), lambda pagina: pagina.locator("#painel [data-tipo=ai] > .dica").scroll_into_view_if_needed()],
     "editor-ai-novo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor .cancelar").click()],
     "editor-sem-modelo": [AI_NOVO, lambda pagina: pagina.locator("#sem-transcritor").wait_for()],
     "editor-calcular": [COM_CALCULAR, card("Calcular")],

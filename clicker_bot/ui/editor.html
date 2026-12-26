@@ -219,7 +219,16 @@
       <button type="button" id="nova-resposta" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Adicionar resposta</button>
       <label class="rotulo-campo" for="prazo-ai">Prazo da resposta (min)</label>
       <input type="number" id="prazo-ai" class="campo" min="5" max="30" step="1" inputmode="numeric">
-      <p class="dica">Lê e preenche variáveis String; as da resposta têm regra fixa. Segue por RESPONDEU assim que a resposta chega, ou por EM DÚVIDA, sem mudar nada, se faltarem dados ou o prazo acabar. Nada sai do seu PC.</p>
+      <label class="chip chip-duplo"><input type="checkbox" id="raciocinio-ai"><span class="icone" aria-hidden="true">psychology</span>Usar raciocínio</label>
+      <label class="chip chip-duplo"><input type="checkbox" id="conferir-ai"><span class="icone" aria-hidden="true">fact_check</span>Conferir com três respostas</label>
+      <div id="na-duvida-ai">
+        <span class="rotulo-campo">Se as três não baterem</span>
+        <div class="campo-ciclos">
+          <label class="chip"><input type="radio" name="na-duvida" value="duvida"><span class="icone" aria-hidden="true">help</span>Seguir por EM DÚVIDA</label>
+          <label class="chip"><input type="radio" name="na-duvida" value="mais_votada"><span class="icone" aria-hidden="true">how_to_vote</span>Usar a mais votada</label>
+        </div>
+      </div>
+      <p class="dica">Lê e preenche variáveis String; as da resposta têm regra fixa. EM DÚVIDA não muda nenhuma variável, e também recebe o texto sem os dados e o prazo que acaba. RESPONDEU não garante que a resposta está certa. O raciocínio demora bem mais. Nada sai do seu PC.</p>
     </div>
     <div data-tipo="proximo" hidden>
       <p id="dica-proximo" class="dica"></p>

@@ -1,7 +1,8 @@
-/* o bloco AI: o texto a ler, o contexto, as variáveis da resposta com a descrição de cada uma e o prazo */
+/* o bloco AI: o texto a ler, o contexto, as variáveis da resposta com a descrição de cada uma o prazo, o raciocínio e a conferência */
 const lerAi = $("#ler-ai"), contextoAi = $("#contexto-ai"), respostasAi = $("#respostas-ai"), prazoAi = $("#prazo-ai"), novaResposta = $("#nova-resposta");
+const raciocinioAi = $("#raciocinio-ai"), conferirAi = $("#conferir-ai"), naDuvidaAi = document.querySelectorAll("[name=na-duvida]");
 const MAX_RESPOSTAS = 10;
-const novaAi = () => ({ tipo: "ai", modo: "livre", ler: null, contexto: "", resposta: [{ variavel: null, descricao: "" }], prazo: 300, respondeu: [], duvida: [] });
+const novaAi = () => ({ tipo: "ai", modo: "livre", ler: null, contexto: "", resposta: [{ variavel: null, descricao: "" }], prazo: 300, raciocinio: false, conferir: true, na_duvida: "duvida", respondeu: [], duvida: [] });
 
 /** As opções de um seletor de variáveis: as que `serve` aceita e a escolhida, mesmo que não sirva mais (o App recusa ao salvar, dizendo por quê). */
 function oferecerVariaveis(campo, escolhida, serve) {
@@ -15,7 +16,15 @@ function mostrarAi(b) {
   oferecerVariaveis(lerAi, b.ler, (v) => v.tipo === "string" && !ehArray(v));
   contextoAi.value = b.contexto;
   prazoAi.value = b.prazo / 60;
+  raciocinioAi.checked = b.raciocinio;
+  mostrarConferencia(b);
   mostrarRespostas(b);
+}
+
+function mostrarConferencia(b) {
+  conferirAi.checked = b.conferir;
+  $("#na-duvida-ai").hidden = !b.conferir;
+  for (const r of naDuvidaAi) r.checked = r.value === b.na_duvida;
 }
 
 function mostrarRespostas(b) {
@@ -50,6 +59,12 @@ novaResposta.onclick = () => {
   mostrarRespostas(bloco(selecionado));
   respostasAi.lastElementChild.querySelector("select").focus();
 };
+raciocinioAi.onchange = () => ajustar({ raciocinio: raciocinioAi.checked });
+conferirAi.onchange = () => {
+  ajustar({ conferir: conferirAi.checked });
+  mostrarConferencia(bloco(selecionado));
+};
+for (const r of naDuvidaAi) r.onchange = () => ajustar({ na_duvida: r.value });
 prazoAi.oninput = () => {
   const n = Math.round(Number(prazoAi.value));
   if (dentro(prazoAi, n)) ajustar({ prazo: n * 60 });

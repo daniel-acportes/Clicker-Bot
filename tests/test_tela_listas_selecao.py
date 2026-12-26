@@ -156,3 +156,15 @@ def test_funciona_igual_na_aba_de_fluxos(app, criar, criar_fluxo, abrir_parado):
     modal.locator(".principal").click()
     expect(pagina.locator("#lista-fluxos .gravacao .nome")).to_have_text(["f3"])
     assert [f["nome"] for f in app.listar_fluxos()["fluxos"]] == ["f3"]
+
+
+def test_o_dialogo_reaberto_antes_do_aviso_de_fechamento_ainda_confirma(pagina):
+    """O navegador avisa que o diálogo fechou só depois: esse aviso atrasado não pode responder pela abertura seguinte."""
+    respostas = pagina.evaluate("""async () => {
+      const modal = $("#excluir"), primeira = abrir(modal);
+      modal.close("");
+      const segunda = abrir(modal);
+      setTimeout(() => modal.close("ok"), 100);
+      return [await primeira, await segunda];
+    }""")
+    assert respostas == ["", "ok"]

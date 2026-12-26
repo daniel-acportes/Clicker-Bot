@@ -17,6 +17,7 @@ from threading import Thread
 CONTEXTO = 16384  # tokens da imagem e da resposta: uma tela de 1920×1080 usa 1.230
 CONTEXTO_DA_AI = 12288  # tokens por resposta do bloco AI: o texto mais longo (ai.MAX_LIDO), cheio de números, usa 9.300; mais do que isto deixou o Qwen3.5 9B mais lento
 RESPOSTAS_JUNTAS = 3
+RACIOCINIO = ["--reasoning-budget", "1500", "--reasoning-budget-message", " Já pensei o bastante; vou responder."]  # tokens: sem teto, o modelo pensa até acabar o prazo
 MAX_RESPOSTA = 12000  # tokens: mais do que os 20.000 caracteres que o app guarda, e um modelo que se repete para aqui
 MORRE_COM_O_APP = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 
@@ -126,7 +127,7 @@ class Motor:
         self._chave, self._arquivos = secrets.token_hex(32), arquivos
         modelo, *projetor = arquivos  # só o transcritor tem o projetor de imagens
         opcoes = ["--mmproj", str(projetor[0]), "-c", str(CONTEXTO), "--parallel", "1"] if projetor else [
-            "-c", str(CONTEXTO_DA_AI * RESPOSTAS_JUNTAS), "--parallel", str(RESPOSTAS_JUNTAS)]
+            "-c", str(CONTEXTO_DA_AI * RESPOSTAS_JUNTAS), "--parallel", str(RESPOSTAS_JUNTAS), *RACIOCINIO]
         try:
             self._grupo = self._grupo or _grupo()
             self._processo = subprocess.Popen(

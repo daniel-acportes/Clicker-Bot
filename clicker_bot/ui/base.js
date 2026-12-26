@@ -15,12 +15,19 @@ function avisar(texto, perigo = false) {
 
 /** Abre o modal e devolve "ok" se ele foi confirmado. */
 function abrir(modal) {
+  modal.encerrar?.(); // o "close" da abertura anterior ainda não chegou: ela responde já, antes de o valor ser apagado
   modal.returnValue = "";
   const erro = modal.querySelector(".erro");
   if (erro) erro.hidden = true;
   modal.showModal();
   return new Promise((fechou) => {
-    modal.addEventListener("close", () => fechou(modal.returnValue), { once: true });
+    const aoFechar = () => modal.open || modal.encerrar?.(); // aberto de novo: o aviso atrasado é da vez anterior
+    modal.encerrar = () => {
+      modal.removeEventListener("close", aoFechar);
+      modal.encerrar = null;
+      fechou(modal.returnValue);
+    };
+    modal.addEventListener("close", aoFechar);
   });
 }
 

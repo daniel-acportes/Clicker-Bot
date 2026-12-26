@@ -11,7 +11,7 @@ from random import randint, randrange
 from threading import Event, Thread
 from types import SimpleNamespace
 
-from clicker_bot.ai import como_dado, conferir_lido, Duvida, ler_resposta, pedido
+from clicker_bot.ai import comeco_de, como_dado, conferir_lido, decidir, Duvida, pedido, sem_espacos_extras, VEZES
 from clicker_bot.contas import calcular, ErroNaConta, formatos_dos_numeros
 from clicker_bot.motor import Interrompido, PrazoEsgotado, TextoLongo
 from clicker_bot.numeros import como_decimal, EXATO, formato_do_resultado, formato_do_texto, LIMITE_COM_FORMATO
@@ -92,16 +92,6 @@ def proximo_valor(v, atual):
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
 
 
-def sem_espacos_extras(texto):
-    return " ".join(texto.split()).casefold()
-
-
-def comeco_de(texto):
-    """O começo do texto numa linha só, entre aspas, para o histórico."""
-    comeco = " ".join(texto[:200].split())
-    return f"“{comeco[:120]}{'…' if len(comeco) > 120 else ''}”"
-
-
 def achar_texto(linhas, texto):
     """O centro do retângulo que junta as palavras da primeira ocorrência de `texto` nas linhas do OCR (em ordem de leitura), numa linha só e
     sem diferenciar maiúsculas nem espaços extras; None se não achar. Cada linha é uma lista de palavras (texto, x, y, largura, altura)."""
@@ -145,7 +135,7 @@ class Execucao:
         self._fluxos, self._pontos = fluxos, pontos  # a pasta dos fluxos (e das imagens deles) e a dos pontos de parada
         self._temporarios, self._documentos = temporarios, documentos  # a pasta dos prints temporários; None: a Documentos do usuário
         self._motor, self._transcritor = motor, transcritor  # quem lê o que o Transcrever pede, e os arquivos do modelo dele
-        self._ai = ai  # (os arquivos do modelo em uso no bloco AI, as opções de raciocínio dele), ou None
+        self._ai = ai  # (os arquivos do modelo em uso no bloco AI, as opções dele {se raciocina: opções}), ou None
         # `_interromper` também acorda a espera quando o usuário avança; `_parar` diz qual dos dois foi.
         self._parar, self._interromper = Event(), Event()
         self._variaveis, self._prints, self._numeros = {}, {}, count()  # prints: nome -> (arquivo, quando), só do fluxo que está executando
@@ -356,8 +346,11 @@ class Execucao:
             conferir_lido(lido)
             instrucao, esquema = pedido(bloco)
             arquivos, raciocinio = self._ai
-            [resposta] = self._motor.responder(arquivos, instrucao, como_dado(lido), esquema, raciocinio, 1, min(resto, bloco["prazo"]), ex.interromper)
-            valores, motivo = ler_resposta(bloco, resposta)
+            vezes = VEZES if bloco["conferir"] else 1
+            respostas = self._motor.responder(
+                arquivos, instrucao, como_dado(lido), esquema, raciocinio[bloco["raciocinio"]], vezes, min(resto, bloco["prazo"]), ex.interromper
+            )
+            valores, motivo, iguais = decidir(bloco, respostas)
         except Interrompido:
             ex.interromper.clear()  # só depois confere `_parar`: um parar simultâneo acende o evento de novo
             ex.avancou = not ex.parar.is_set()
@@ -378,6 +371,8 @@ class Execucao:
             for nome, valor in valores.items():
                 self._variaveis[nome.casefold()][1] = valor
             ramo, conta = "respondeu", "; ".join(f"{nome} = {comeco_de(valor)}" for nome, valor in valores.items())
+            if iguais < vezes:
+                conta += f" (a mais votada, {iguais} de {vezes})"
         if self._registro:
             seguiu = {"respondeu": "RESPONDEU", "duvida": "EM DÚVIDA"}[ramo]
             self._registro.ai(f"AI: {conta} → {seguiu}.{motivo and f' Motivo: {motivo}'}", ramo)

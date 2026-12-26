@@ -158,8 +158,8 @@ body.arrastando-bloco, body.arrastando-bloco * { cursor: grabbing !important; }
 .escolher-teclas .icone { font-size: 22px; }
 .escolher-teclas[data-escolhendo] { border-color: var(--primary-color); box-shadow: var(--glow-strong); }
 .chip:has(input:disabled) { opacity: .45; }
-[data-tipo="clicar_em"] .campo-ciclos, [data-tipo="transcrever"] .campo-ciclos { flex-wrap: wrap; }
-[data-tipo="transcrever"] .chip-duplo { width: fit-content; margin-bottom: 14px; }
+[data-tipo="clicar_em"] .campo-ciclos, [data-tipo="transcrever"] .campo-ciclos, [data-tipo="ai"] .campo-ciclos { flex-wrap: wrap; }
+:is([data-tipo="transcrever"], [data-tipo="ai"]) .chip-duplo { width: fit-content; margin-bottom: 14px; }
 .chip {
   position: relative; display: flex; flex: none; align-items: center; gap: 6px; height: 47px; margin: 0; padding: 0 16px 0 12px;
   border-radius: 999px; border: 1px solid var(--border-medium); font-size: 16px; letter-spacing: .02em; text-transform: none; font-weight: 600;

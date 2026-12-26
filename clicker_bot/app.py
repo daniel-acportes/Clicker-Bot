@@ -468,7 +468,7 @@ class App:
             self._dispositivo, self._terminou, self._registro, em_fluxo, nome, lambda: self._pausa, self._abrir,
             fluxos=self._fluxos, pontos=self._pontos, temporarios=self._temporarios, documentos=self._documentos,
             motor=self._motor, transcritor=self._modelos.arquivos(modelos.TRANSCRITOR),
-            ai=em_uso and (self._modelos.arquivos(em_uso), modelos.raciocinio(em_uso)),
+            ai=em_uso and (self._modelos.arquivos(em_uso), {False: modelos.raciocinio(em_uso), True: modelos.raciocinio(em_uso, self._nivel(em_uso))}),
         )
         aviso = self._aviso_de_inicio(passos)
         janela = self._notificar("inicio", {"aviso": aviso}) if aviso else self._notificar("inicio")

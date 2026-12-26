@@ -11,9 +11,9 @@ from threading import Event, Thread
 from types import SimpleNamespace
 
 from clicker_bot.regras import (
-    AGORA, ARRAYS, CAMPOS_DE_VALOR, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
+    AGORA, ARRAYS, CAMPOS_DE_VALOR, casas_de, com_condicoes_proprias, com_lacos_proprios, com_valores_proprios, CONDICOES, ERROS_DE_LEITURA, escrever_json,
     identidade, itens_do_array, JUNCOES, ler_fluxo, marcada_na_tela, motivo_das_condicoes, motivo_dos_lacos, motivo_dos_valores, OPERADORES,
-    PRIMEIRO_DIA, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
+    PRIMEIRO_DIA, tipo_de, TIPOS_DE_VARIAVEL, ULTIMO_DIA, UNIDADES, USO_DE_VARIAVEL,
 )
 
 PRINTS = ("Clicker-Bot", "Prints")  # em Documentos: o app nunca apaga essa pasta
@@ -26,8 +26,8 @@ ESPERA_DO_LACO = 0.5  # segundos entre os testes de um "Repetir até" de corpo v
 
 
 def sortear(v):
-    """Um valor ao acaso entre o mínimo e o máximo (incluídos); o double, com 2 casas."""
-    escala = 100 if v["tipo"] == "double" else 1
+    """Um valor ao acaso entre o mínimo e o máximo (incluídos); a double, com as casas dela."""
+    escala = 10 ** casas_de(v) if v["tipo"] == "double" else 1
     n = randint(round(v["minimo"] * escala), round(v["maximo"] * escala))
     return n / escala if escala > 1 else n
 
@@ -58,7 +58,7 @@ def proximo_valor(v, atual):
     if v["regra"] == "aleatorio":
         return sortear(v)
     sobe = v["regra"] == "progressivo"
-    novo = round(atual + v["passo"] if sobe else atual - v["passo"], 2)  # doubles têm 2 casas: arredondar tira o erro do ponto flutuante
+    novo = round(atual + v["passo"] if sobe else atual - v["passo"], casas_de(v))  # arredondar nas casas tira o erro do ponto flutuante; no inteiro, não muda nada
     passou = v["limite"] is not None and (novo > v["limite"] if sobe else novo < v["limite"])
     passou = passou or v["tipo"] == "date" and not PRIMEIRO_DIA <= novo <= ULTIMO_DIA  # o dd/mm/aa só diz o ano de 2000 a 2099
     return v["inicial"] if passou else novo % 86400 if v["tipo"] == "time" else novo  # a hora dá a volta no dia
@@ -471,7 +471,7 @@ class Execucao:
         """O texto com cada `{nome}` trocado pelo valor que a variável tem agora."""
         def valor(m):
             v, atual = self._variaveis[m[1].casefold()]
-            return TIPOS_DE_VARIAVEL[v["tipo"]][1](atual)
+            return tipo_de(v)[1](atual)
 
         return USO_DE_VARIAVEL.sub(valor, texto)
 

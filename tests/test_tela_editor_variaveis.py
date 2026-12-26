@@ -21,13 +21,15 @@ def abrir_variaveis(pagina):
     expect(painel(pagina)).to_be_visible()
 
 
-def criar_variavel(pagina, nome, tipo="int", regra="Fixa", **campos):
+def criar_variavel(pagina, nome, tipo="int", regra="Fixa", Casas_decimais=None, **campos):
     """Preenche o formulário do painel e salva; `campos`: rótulo (com _ no lugar de espaço) -> valor."""
     p = painel(pagina)
     p.get_by_role("button", name="Nova variável").click()
     p.get_by_label("Nome da variável").fill(nome)
     p.get_by_label("Tipo", exact=True).select_option(tipo)
     p.get_by_role("radio", name=regra).check()
+    if Casas_decimais:
+        p.get_by_label("Casas decimais").select_option(Casas_decimais)
     for rotulo, valor in campos.items():
         p.get_by_label(rotulo.replace("_", " ").replace("Limite opcional", "Limite (opcional)"), exact=True).fill(valor)
     p.get_by_role("button", name="Salvar variável").click()
@@ -330,3 +332,28 @@ def test_repetir_ate_tambem_aceita_a_condicao_de_variavel(abrir_editor, tmp_path
     c.get_by_label("Variável", exact=True).select_option("n")
     c.get_by_label("Valor", exact=True).fill("5")
     assert resumos(pagina)[0] == "até n = 5"
+
+
+# ---- casas decimais ----
+
+
+def test_casas_decimais_so_na_double_comeca_em_2_e_vai_ao_arquivo(abrir_editor, tmp_path):
+    pagina = pronto(abrir_editor())
+    abrir_variaveis(pagina)
+    p = painel(pagina)
+    p.get_by_role("button", name="Nova variável").click()
+    casas = p.get_by_label("Casas decimais")
+    expect(casas).to_be_hidden()
+    p.get_by_label("Tipo", exact=True).select_option("double")
+    expect(casas).to_have_value("2")
+    p.get_by_role("button", name="Cancelar").click()
+    criar_variavel(pagina, "a", "double", Valor="0,5")
+    criar_variavel(pagina, "b", "double", Casas_decimais="5", Valor="0,00001")
+    ver_resumos(pagina, ["double · fixa em 0,5", "double · fixa em 0,00001"])
+    p.get_by_role("button", name="Editar b").click()
+    expect(casas).to_have_value("5")
+    p.get_by_role("button", name="Salvar variável").click()
+    adicionar_acao(pagina, "Esperar")
+    salvar_como(pagina)
+    salvo(pagina)
+    assert fluxo_salvo(tmp_path, "f")["variaveis"] == [fixa("a", 0.5, "double"), fixa("b", 0.00001, "double") | {"casas": 5}]

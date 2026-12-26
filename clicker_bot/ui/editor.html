@@ -197,7 +197,8 @@
     <button type="button" id="nova-variavel" class="botao escolher-teclas"><span class="icone" aria-hidden="true">add</span>Nova variável</button>
     <form id="form-variavel" class="condicao" novalidate hidden>
       <label class="rotulo-campo">Nome da variável<input type="text" id="variavel-nome" class="campo" maxlength="40" autocomplete="off" spellcheck="false"></label>
-      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (2 casas)</option><option value="string">String (texto)</option><option value="date">Date (dd/mm/aa)</option><option value="time">Time (hh:mm:ss)</option></select></label>
+      <label class="rotulo-campo">Tipo<select id="variavel-tipo" class="campo" aria-label="Tipo"><option value="int">int (inteiro)</option><option value="double">double (decimal)</option><option value="string">String (texto)</option><option value="date">Date (dd/mm/aa)</option><option value="time">Time (hh:mm:ss)</option></select></label>
+      <label class="rotulo-campo" id="rotulo-casas" hidden>Casas decimais<select id="v-casas" class="campo" aria-label="Casas decimais"><option>0</option><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <span class="rotulo-campo">Regra</span>
       <div class="campo-ciclos">
         <label class="chip"><input type="radio" name="regra-variavel" value="fixo">Fixa</label>

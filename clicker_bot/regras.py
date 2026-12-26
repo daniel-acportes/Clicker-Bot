@@ -229,16 +229,27 @@ def ler_hora(texto):
         return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])
 
 
+CASAS_PADRAO, MAX_CASAS = 2, 5
+
+
+def casas_de(v):
+    return v.get("casas", CASAS_PADRAO)
+
+
+def _double(casas):
+    return (
+        lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, casas) == n,
+        lambda n: f"{n:.{casas}f}".replace(".", ","),
+        f"números com até {casas} casas decimais, de até 1 bilhão",
+        lambda n: n,
+    )
+
+
 # tipo da variável -> (confere um valor desse tipo, como ele sai no texto, o que o painel diz de um valor ruim, valor salvo -> valor de trabalho).
 # Um tipo novo entra aqui.
 TIPOS_DE_VARIAVEL = {
     "int": (lambda n: type(n) is int and abs(n) <= LIMITE_DE_VARIAVEL, str, "números inteiros, de até 1 bilhão", lambda n: n),
-    "double": (
-        lambda n: type(n) in (int, float) and abs(n) <= LIMITE_DE_VARIAVEL and round(n, 2) == n,
-        lambda n: f"{n:.2f}".replace(".", ","),
-        "números com até 2 casas decimais, de até 1 bilhão",
-        lambda n: n,
-    ),
+    "double": _double(CASAS_PADRAO),
     "string": (lambda t: type(t) is str and len(t) <= 1000, str, "um texto de até 1000 caracteres", lambda t: t),
     "date": (lambda t: ler_data(t) is not None, lambda n: date.fromordinal(n).strftime("%d/%m/%y"), "datas no formato dd/mm/aa, como 31/01/26", ler_data),
     "time": (lambda t: ler_hora(t) is not None, lambda n: f"{n // 3600:02}:{n % 3600 // 60:02}:{n % 60:02}", "horas no formato hh:mm:ss, como 23:59:59", ler_hora),
@@ -263,6 +274,11 @@ OPERADORES = {"=": eq, "≠": ne, "<": lt, ">": gt, "≤": le, "≥": ge, "cont�
 OPERADORES_DA_STRING = ("=", "≠", "contém")
 
 
+def tipo_de(v):
+    """A linha de TIPOS_DE_VARIAVEL da variável; na double, com as casas dela."""
+    return _double(casas_de(v)) if v["tipo"] == "double" else TIPOS_DE_VARIAVEL[v["tipo"]]
+
+
 def motivo_do_array(v, outras):
     """Por que o array `v` (lista ou junção) ou a variável que percorre um array não serve, olhando as `outras` variáveis (dicts) do fluxo, ou None."""
     nome, tipo, regra = v["nome"], v["tipo"], v["regra"]
@@ -271,8 +287,8 @@ def motivo_do_array(v, outras):
         itens = v["itens"]
         if type(itens) is not list or not 1 <= len(itens) <= LIMITE_DE_ITENS:
             return f"{nome}: o array tem de 1 a {LIMITE_DE_ITENS} itens."
-        if not all(TIPOS_DE_VARIAVEL[tipo][0](x) for x in itens):
-            return f"{nome}: use {TIPOS_DE_VARIAVEL[tipo][2]}."
+        if not all(tipo_de(v)[0](x) for x in itens):
+            return f"{nome}: use {tipo_de(v)[2]}."
         return
     nomes = v["arrays"] if regra == "juncao" else [v["array"]]
     if regra == "juncao" and (type(nomes) is not list or len(nomes) < 2):
@@ -294,6 +310,8 @@ def motivo_do_array(v, outras):
             return f"{nome}: {a} não é um array do fluxo."
         if o.get("tipo") != tipo:
             return f"{nome}: o array {a} é {o.get('tipo')}, e {nome} é {tipo}."
+        if casas_de(o) > casas_de(v):
+            return f"{nome}: o array {a} tem {casas_de(o)} casas decimais; dê pelo menos essas casas a {nome}."
 
 
 def itens_do_array(v, por_nome):
@@ -306,7 +324,7 @@ def motivo_da_variavel(v, outras=()):
     if not isinstance(v, dict) or v.get("tipo") not in TIPOS_DE_VARIAVEL or v.get("regra") not in REGRAS_DE_VARIAVEL:
         return "A variável não está no formato esperado."
     unidade = {"unidade"} if v["tipo"] == "time" and v["regra"] in ("progressivo", "regressivo") else set()
-    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel"}:
+    if v.keys() != {"nome", "tipo", "regra"} | REGRAS_DE_VARIAVEL[v["regra"]] | unidade | v.keys() & {"editavel", "casas"}:
         return "A variável não está no formato esperado."
     nome = v["nome"]
     if type(nome) is not str or len(nome) > 40 or not NOME_DE_VARIAVEL.fullmatch(nome):
@@ -316,9 +334,11 @@ def motivo_da_variavel(v, outras=()):
     if nome.casefold() in {str(o["nome"] if isinstance(o, dict) and "nome" in o else o).casefold() for o in outras}:
         return f"Já existe uma variável chamada {nome}."
     tipo = v["tipo"]
+    if "casas" in v and (tipo != "double" or type(v["casas"]) is not int or not 0 <= v["casas"] <= MAX_CASAS):
+        return f"{nome}: só a double tem casas decimais, de 0 a {MAX_CASAS}."
     if v["regra"] in ARRAYS + ("percorrer",):
         return motivo_do_array(v, outras)
-    valido, _, dizer, ler = TIPOS_DE_VARIAVEL[tipo]
+    valido, _, dizer, ler = tipo_de(v)
     if tipo == "string" and v["regra"] != "fixo":
         return f"{nome}: a variável String só tem a regra fixa."
     palavra = AGORA.get(tipo, ("",))[0]
@@ -329,7 +349,8 @@ def motivo_da_variavel(v, outras=()):
         return f"{nome}: a unidade do passo é segundos, minutos ou horas."
     passo = v.get("passo", 1)
     if tipo in ("date", "time") and (type(passo) is not int or passo > LIMITE_DE_VARIAVEL) or tipo in ("int", "double") and not valido(passo):
-        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão."
+        casas = f", com até {casas_de(v)} casas decimais" if tipo == "double" else ""
+        return f"{nome}: o passo precisa ser um número {'inteiro ' if tipo in ('date', 'time') else ''}maior que zero, de até 1 bilhão{casas}."
     if passo <= 0:
         return f"{nome}: o passo precisa ser maior que zero."
     c = {k: ler(x) for k, x in valores.items() if x != palavra}  # com "hoje" ou "agora" não há como comparar antes de executar
@@ -347,7 +368,7 @@ def motivo_das_variaveis(variaveis):
             return motivo
 
 
-VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel"}  # o que um valor próprio nunca muda
+VALOR_FIXO_DA_VARIAVEL = {"nome", "tipo", "regra", "editavel", "casas"}  # o que um valor próprio nunca muda
 
 
 def motivo_dos_valores(valores, variaveis):

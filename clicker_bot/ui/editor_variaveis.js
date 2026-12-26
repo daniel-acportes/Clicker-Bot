@@ -20,7 +20,7 @@ const DICA_DA_REGRA = {
   fixo: "O valor não muda.",
   progressivo: "Cada “Próximo valor” soma o passo. Passou do limite, volta ao valor inicial.",
   regressivo: "Cada “Próximo valor” subtrai o passo. Passou do limite, volta ao valor inicial.",
-  aleatorio: "Cada “Próximo valor” sorteia um número entre o mínimo e o máximo, incluídos. Em double, com 2 casas.",
+  aleatorio: "Cada “Próximo valor” sorteia um número entre o mínimo e o máximo, incluídos. Em double, com as casas decimais dela.",
   lista: "Um item por linha, do tipo escolhido. O array não muda nem tem “Próximo valor”: outra variável do mesmo tipo o percorre.",
   juncao: "Os nomes dos arrays do mesmo tipo, em ordem, separados por vírgula. Mudar um deles muda a junção.",
   percorrer: "O primeiro valor é o primeiro item (progressiva), o último (regressiva) ou um sorteado (aleatória). Cada “Próximo valor” avança; no fim, volta ao começo.",
@@ -90,6 +90,7 @@ function mostrarCamposDaRegra() {
   $("#v-array").value = escolhido;
   const regra = formVariavel.querySelector("[name=regra-variavel]:checked").value;
   for (const campo of formVariavel.querySelectorAll("[data-regras]")) campo.hidden = !campo.dataset.regras.split(" ").includes(regra) || (campo.dataset.tipos && !campo.dataset.tipos.split(" ").includes(tipo));
+  $("#rotulo-casas").hidden = tipo !== "double";
   $("#v-editavel").closest("label").hidden = !$("#v-editavel").closest("label").dataset.regras.split(" ").includes(regra);
   $("#dica-regra").textContent = [DICA_DA_REGRA[regra], DICA_DO_TIPO[tipo]].filter(Boolean).join(" ");
 }
@@ -100,6 +101,7 @@ function abrirFormulario(indice) {
   $("#variavel-nome").value = v.nome;
   $("#variavel-tipo").value = tipoDoFormulario = v.tipo;
   $("#v-unidade").value = v.unidade ?? "segundos";
+  $("#v-casas").value = v.casas ?? 2;
   for (const r of formVariavel.querySelectorAll("[name=regra-variavel]")) r.checked = r.value === v.regra;
   preencherCampos(v, PADRAO_DOS_CAMPOS[grupoDe(v.tipo)]);
   $("#v-itens").value = (v.itens ?? []).map(mostrarValor).join("\n");
@@ -147,6 +149,7 @@ formVariavel.onsubmit = async (evento) => {
   if (regra === "juncao") v.arrays = $("#v-arrays").value.split(",").map((n) => n.trim()).filter(Boolean);
   if (regra === "percorrer") Object.assign(v, { array: $("#v-array").value, ordem: $("#v-ordem").value });
   if (v.tipo === "time" && ["progressivo", "regressivo"].includes(regra)) v.unidade = $("#v-unidade").value;
+  if (tipo === "double" && $("#v-casas").value !== "2") v.casas = Number($("#v-casas").value); // 2 é o padrão: não vai no arquivo
   if ($("#v-editavel").checked && !$("#v-editavel").closest("label").hidden) v.editavel = true;
   const motivo = await api().motivo_da_variavel(v, estado.variaveis.filter((_, i) => i !== emEdicao));
   if (motivo) {

@@ -396,3 +396,59 @@ def test_fluxo_com_variavel_nao_pergunta_pelo_ponto_de_parada(app, dispositivo, 
     eventos = esperar_fim()
     assert digitado(dispositivo) == "ab"
     assert not any(evento == "ponto" for evento, _ in eventos)
+
+
+# ---- casas decimais ----
+
+
+def com_casas(v, casas):
+    return v | {"casas": casas}
+
+
+@pytest.mark.parametrize("v", [
+    com_casas(fixa("n", 0.12345, "double"), 5),
+    com_casas(fixa("n", 3, "double"), 0),
+    com_casas(progressiva("n", 0, 0.00001, 1, "double"), 5),
+    com_casas(aleatoria("n", 0.001, 0.002, "double"), 3),
+    fixa("n", 0.12, "double"),  # sem o campo, vale 2
+])
+def test_a_double_aceita_as_casas_dela(app, v):
+    assert app.motivo_da_variavel(v, []) is None
+
+
+@pytest.mark.parametrize("v, casas", [
+    (fixa("n", 0.123, "double"), "2"),
+    (com_casas(fixa("n", 0.12, "double"), 1), "1"),
+    (com_casas(progressiva("n", 0, 0.001, None, "double"), 2), "2"),
+    (com_casas(progressiva("n", 0, 1, 2.5, "double"), 0), "0"),
+    (com_casas({"nome": "n", "tipo": "double", "regra": "lista", "itens": [0.5]}, 0), "0"),
+])
+def test_salvar_recusa_mais_casas_que_as_da_variavel(app, v, casas):
+    assert f"{casas} casas" in app.motivo_da_variavel(v, [])
+
+
+@pytest.mark.parametrize("v", [
+    com_casas(fixa("n", 1), 2),
+    com_casas(fixa("n", 1.0, "double"), 6),
+    com_casas(fixa("n", 1.0, "double"), -1),
+    com_casas(fixa("n", 1.0, "double"), 2.0),
+])
+def test_casas_so_na_double_e_de_0_a_5(app, v):
+    assert app.motivo_da_variavel(v, []) is not None
+
+
+def test_quem_percorre_um_array_precisa_de_pelo_menos_as_casas_dele(app):
+    l = com_casas({"nome": "l", "tipo": "double", "regra": "lista", "itens": [0.001]}, 3)
+    p = {"nome": "p", "tipo": "double", "regra": "percorrer", "array": "l", "ordem": "progressivo"}
+    assert "casas" in app.motivo_da_variavel(p, [l])
+    assert app.motivo_da_variavel(com_casas(p, 3), [l]) is None
+
+
+def test_dez_passos_de_um_centesimo_de_milesimo_dao_exatamente_um_decimo_de_milesimo(app, dispositivo, esperar_fim, rodar):
+    v = com_casas(progressiva("n", 0, 0.00001, None, "double"), 5)
+    assert digitar([v], app, dispositivo, esperar_fim, rodar, repetir(proximo(), vezes=10), texto("{n}")) == "0,00010"
+
+
+def test_o_sorteio_respeita_as_casas(app, dispositivo, esperar_fim, rodar):
+    v = com_casas(aleatoria("n", 0.00007, 0.00007, "double"), 5)
+    assert digitar([v], app, dispositivo, esperar_fim, rodar, texto("{n}")) == "0,00007"
